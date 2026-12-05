@@ -17,6 +17,7 @@ import {
 import { useRepoStore } from '../store/repoStore'
 import type { BranchOverview, CommitSummary, RepoChurn, TagInfo } from '../../../shared/git'
 import { BranchList, ChurnChart, ContributionCalendar, Hotspots, RecentCommits } from '../components/RepoInsights'
+import EmptyState from '../components/EmptyState'
 import type { Messages } from '../../../shared/i18n'
 import { useFormatters, useT } from '../lib/i18n'
 
@@ -978,13 +979,7 @@ function DashboardView(): JSX.Element {
         )}
 
         {stats && data && data.commits.length === 0 && (
-          <div className="flex h-80 flex-col items-center justify-center gap-3 text-center">
-            <span className="empty-medallion rise-in">
-              <CalendarDays size={20} aria-hidden />
-            </span>
-            <p className="text-title font-semibold text-primary-text">{t.noCommitsYet}</p>
-            <p className="max-w-sm text-body text-secondary-text">{t.noCommitsYetHint}</p>
-          </div>
+          <EmptyState icon={CalendarDays} title={t.noCommitsYet} hint={t.noCommitsYetHint} className="h-80 justify-center" />
         )}
 
         {stats && data && data.commits.length > 0 && (

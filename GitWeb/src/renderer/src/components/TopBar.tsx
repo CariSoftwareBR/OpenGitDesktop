@@ -590,27 +590,34 @@ function SyncCard({ compact }: { compact: boolean }): JSX.Element {
   let icon = <RefreshCw size={16} className="text-secondary-text" aria-hidden />
   let label = t.fetchOrigin
   let subtitle = timeAgo(t, lastFetchedAt)
+  // The segment takes the tint of a pending step, so it reads from any tab.
+  let tone: 'idle' | 'command' | 'warning' = 'idle'
 
   if (needsRepository) {
     icon = <Github size={16} className="text-command-blue" />
     label = tp.topBarLabel
     subtitle = tp.topBarHint
+    tone = 'command'
   } else if (status && !status.upstream) {
     icon = <UploadCloud size={16} className="text-command-blue" aria-hidden />
     label = t.publishBranch
     subtitle = t.notPublished
+    tone = 'command'
   } else if (status && status.behind > 0 && status.ahead > 0) {
     icon = <RefreshCw size={16} className="text-warning-amber" aria-hidden />
     label = t.syncDiverged(status.behind, status.ahead)
     subtitle = t.divergedFromRemote
+    tone = 'warning'
   } else if (status && status.behind > 0) {
     icon = <DownloadCloud size={16} className="text-warning-amber" aria-hidden />
     label = t.pullOrigin(status.behind)
     subtitle = t.commitsBehind(status.behind)
+    tone = 'warning'
   } else if (status && status.ahead > 0) {
     icon = <UploadCloud size={16} className="text-command-blue" aria-hidden />
     label = t.pushOrigin(status.ahead)
     subtitle = t.commitsAhead(status.ahead)
+    tone = 'command'
   }
 
   if (isBusy) icon = <Loader2 size={16} className="animate-spin text-secondary-text" aria-hidden />
@@ -638,7 +645,7 @@ function SyncCard({ compact }: { compact: boolean }): JSX.Element {
     <>
     {forcePushDialog}
     <PublishRepositoryDialog open={publishOpen} onClose={closePublish} />
-    <button type="button" className={STATUS_TRIGGER} onClick={() => void onActivate()} disabled={isBusy}>
+    <button type="button" className={`${STATUS_TRIGGER} sync-trigger`} data-tone={tone} onClick={() => void onActivate()} disabled={isBusy}>
       {icon}
       <span className="flex flex-col items-start gap-0.5 leading-tight">
         <span className="text-body font-medium text-primary-text">{label}</span>
