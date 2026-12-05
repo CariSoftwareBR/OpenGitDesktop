@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/CariSoftwareBR/OpenGitDesktop/main/
 
 <h3 align="center">Usa tu IA — o ninguna</h3>
 
-<img src="docs/readme/providers-es.svg" alt="Funciona con OpenAI, Claude, OpenRouter, Ollama o cualquier endpoint compatible con OpenAI" width="100%">
+<img src="docs/readme/providers-es.svg" alt="Funciona con OpenAI, Claude, OpenRouter, Ollama o cualquier endpoint compatible con OpenAI, o sin clave de API con Claude Code, Codex u opencode instalado en tu equipo" width="100%">
 
 <br>
 <br>

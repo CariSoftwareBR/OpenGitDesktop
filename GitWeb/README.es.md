@@ -15,7 +15,7 @@ Cliente Git multiplataforma (Windows, macOS, Linux), inspirado en GitDesktop —
 | Empaquetado | electron-builder |
 | Git | Git CLI (vía `child_process.spawn` en el proceso principal) |
 | GitHub | REST API (en el proceso principal) + OAuth Device Flow o PAT, ambos usados también para autenticar el `git` CLI |
-| IA | OpenAI, Claude, OpenRouter, Ollama o un endpoint local compatible con OpenAI |
+| IA | OpenAI, Claude, OpenRouter, Ollama o un endpoint local compatible con OpenAI; sin clave de API, Claude Code, Codex u opencode instalado en el equipo |
 | Credenciales | `safeStorage` de Electron (DPAPI en Windows, Keychain en macOS, libsecret en Linux), cifradas en `secrets.json` en la carpeta de datos de la app |
 
 ## Requisitos
@@ -118,6 +118,12 @@ Cerrar sesión borra el token de esta máquina, pero la autorización del OAuth 
 ## Tool-calling
 
 El tool-calling nativo se trata de forma unificada: schema compatible con OpenAI para OpenAI/OpenRouter/Ollama/local y Anthropic Messages API para Claude. Para los providers que rechazan `tools`, la app recurre a un fallback textual: las herramientas van descritas en el prompt y la llamada se lee de la respuesta.
+
+### Harness local (Claude Code, Codex, opencode)
+
+Si uno de estos CLIs está instalado y con sesión iniciada, la app lo encuentra (PATH y las carpetas de instalación habituales, incluidos los shims de npm en Windows) y aparece como proveedor "(instalado)", sin clave de API ni URL. Cada pedido ejecuta el CLI una vez en modo no interactivo (`claude -p`, `codex exec`, `opencode run`), con el prompt por la entrada estándar y la respuesta leída del JSON que imprime (`GitWeb/src/main/harness.ts`).
+
+Las herramientas propias del harness quedan desactivadas: lo que toca el repositorio sigue pasando por las herramientas de la app y sus tarjetas de aprobación, siempre por el fallback textual. En Codex, algunos modelos insisten en sus herramientas internas e ignoran ese protocolo; si el chat dice que la herramienta no está disponible, cambia de modelo.
 
 ## Estado
 
