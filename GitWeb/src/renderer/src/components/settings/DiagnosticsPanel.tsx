@@ -6,7 +6,7 @@ import { useLocale, useT } from '../../lib/i18n'
 import { listModels } from '../../lib/ai/providers'
 import { relativeTime } from '../../lib/relativeTime'
 import { useSettingsTabStore } from '../../lib/openAiSettings'
-import { resolveActiveConfig, type AiProvider } from '../../../../shared/ai'
+import { HARNESS_NAMES, isHarnessProvider, resolveActiveConfig, type AiProvider } from '../../../../shared/ai'
 import type { DiagnosticCheck, DiagnosticFixId, DiagnosticStatus } from '../../../../shared/diagnostics'
 
 function errorText(err: unknown): string {
@@ -78,7 +78,8 @@ const PROVIDER_NAMES: Record<AiProvider, string> = {
   claude: 'Claude',
   openrouter: 'OpenRouter',
   ollama: 'Ollama',
-  local: ''
+  local: '',
+  ...HARNESS_NAMES
 }
 
 /** The AI check runs here: the provider key lives in the renderer's settings store, not in main. */
@@ -106,7 +107,9 @@ function AiCheck(): JSX.Element {
   }
 
   const provider = PROVIDER_NAMES[settings.activeProvider] || all.aiSettings.localCompatible
-  const model = settings.providers[settings.activeProvider].model
+  const model =
+    settings.providers[settings.activeProvider].model ||
+    (isHarnessProvider(settings.activeProvider) ? all.aiSettings.harnessDefaultModel : '')
 
   async function run(): Promise<void> {
     if (!settings) return

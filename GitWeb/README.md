@@ -15,7 +15,7 @@ Cliente Git multiplataforma (Windows, macOS, Linux), inspirado no GitDesktop —
 | Empacotamento | electron-builder |
 | Git | Git CLI (via `child_process.spawn` no processo principal) |
 | GitHub | REST API (no processo principal) + OAuth Device Flow ou PAT, ambos também usados para autenticar o `git` CLI |
-| IA | OpenAI, Claude, OpenRouter, Ollama ou endpoint local compatível com OpenAI |
+| IA | OpenAI, Claude, OpenRouter, Ollama ou endpoint local compatível com OpenAI; sem chave de API, o Claude Code, o Codex ou o opencode instalado na máquina |
 | Credenciais | `safeStorage` do Electron (DPAPI no Windows, Keychain no macOS, libsecret no Linux), cifradas em `secrets.json` na pasta de dados do app |
 
 ## Requisitos
@@ -118,6 +118,12 @@ Sair apaga o token desta máquina, mas a autorização do OAuth App continua ati
 ## Tool-calling
 
 O tool-calling nativo é tratado de forma unificada: schema OpenAI-compatível para OpenAI/OpenRouter/Ollama/local e Anthropic Messages API para Claude. Para providers que rejeitam `tools`, o app cai num fallback textual: as ferramentas vão descritas no prompt e a chamada é lida da resposta.
+
+### Harness local (Claude Code, Codex, opencode)
+
+Se um desses CLIs estiver instalado e logado, o app o encontra (PATH e pastas de instalação comuns, inclusive os shims do npm no Windows) e ele aparece como provedor "(instalado)", sem chave de API nem URL. Cada pedido roda o CLI uma vez no modo não-interativo (`claude -p`, `codex exec`, `opencode run`), com o prompt pela entrada padrão e a resposta lida do JSON que ele imprime (`GitWeb/src/main/harness.ts`).
+
+As ferramentas próprias do harness ficam desligadas, e o que mexe no repositório continua passando pelas ferramentas do app e pelos cartões de aprovação, sempre pelo fallback textual. No Codex, alguns modelos insistem nas ferramentas internas e não usam esse protocolo; se o chat disser que a ferramenta está indisponível, troque de modelo.
 
 ## Status
 

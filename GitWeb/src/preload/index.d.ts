@@ -34,7 +34,7 @@ import type {
   SwitchBranchResult,
   WorktreeInfo
 } from '../shared/git'
-import type { AiSettings, ResolvedAiConfig } from '../shared/ai'
+import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
@@ -358,6 +358,8 @@ export interface Api {
     ) => Promise<ChatResponse>
     listModels: (config: ResolvedAiConfig, apiKey: string) => Promise<string[]>
     abortChatRequest: (requestId: string) => Promise<void>
+    /** Agent CLIs (Claude Code, opencode) installed on this machine. */
+    detectHarnesses: () => Promise<DetectedHarness[]>
     sendToolAwareChatRequest: (
       config: ResolvedAiConfig,
       apiKey: string,

@@ -1,4 +1,20 @@
-export type AiProvider = 'openai' | 'claude' | 'openrouter' | 'ollama' | 'local'
+export type AiProvider = 'openai' | 'claude' | 'openrouter' | 'ollama' | 'local' | HarnessId
+
+/** Agent CLIs installed on the machine, used through their own login instead of an API key (see main/harness.ts). */
+export type HarnessId = 'claude-code' | 'codex' | 'opencode'
+export const HARNESS_IDS: readonly HarnessId[] = ['claude-code', 'codex', 'opencode']
+export const HARNESS_NAMES: Record<HarnessId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', opencode: 'opencode' }
+
+export function isHarnessProvider(provider: AiProvider): provider is HarnessId {
+  return (HARNESS_IDS as readonly string[]).includes(provider)
+}
+
+/** A harness found on this machine. */
+export interface DetectedHarness {
+  id: HarnessId
+  path: string
+  version: string
+}
 // Values mirror OpenAI's `reasoning_effort`; 'off' means the field is omitted.
 export const REASONING_EFFORT_LEVELS = ['off', 'low', 'medium', 'high', 'xhigh'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORT_LEVELS)[number]

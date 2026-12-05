@@ -395,7 +395,7 @@ async function removeCreatedFolders(deepest: string, firstCreated: string | unde
 // On Windows child.kill() terminates only git.exe, orphaning the transport
 // helper it spawned (git-remote-https), which keeps holding the partial clone's
 // files open — taskkill /T takes the whole tree down.
-function killProcessTree(child: ChildProcess): void {
+export function killProcessTree(child: ChildProcess): void {
   if (child.pid == null) return
   if (process.platform === 'win32') {
     spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => undefined)

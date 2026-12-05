@@ -139,7 +139,14 @@ const ptBR = {
   ai: {
     sensitiveOmitted: '[conteúdo sensível omitido pelo OpenGitDesktop]',
     localBaseUrlRequired: 'Configure a URL base para o provedor local nas configurações de IA.',
-    listModelsFailed: (status: number) => `Não foi possível listar modelos (HTTP ${status}).`
+    listModelsFailed: (status: number) => `Não foi possível listar modelos (HTTP ${status}).`,
+    harnessNotFound: (name: string) => `${name} não foi encontrado neste computador. Instale-o ou escolha outro provedor nas configurações de IA.`,
+    harnessFailed: (name: string, exitCode: number | null, detail: string) =>
+      `${name} terminou com erro${exitCode === null ? '' : ` (código ${exitCode})`}${detail ? `: ${detail}` : '.'}`,
+    harnessInvalidModel: 'Nome de modelo inválido: não pode começar com "-".',
+    harnessUnsafeDir: (dir: string) =>
+      `A pasta ${dir} pertence a outro usuário ou pode ser lida por outros. Apague-a e tente de novo.`,
+    harnessNoNativeTools: 'O harness local não recebe ferramentas nativas; use o protocolo em texto.'
   },
   publish: {
     hasRemote: 'Este repositório já tem um remoto (origin). Use "Publicar branch" para enviá-lo.',
@@ -328,7 +335,13 @@ const en: MainMessages = {
   ai: {
     sensitiveOmitted: '[sensitive content omitted by OpenGitDesktop]',
     localBaseUrlRequired: 'Set the base URL for the local provider in the AI settings.',
-    listModelsFailed: (status) => `Could not list models (HTTP ${status}).`
+    listModelsFailed: (status) => `Could not list models (HTTP ${status}).`,
+    harnessNotFound: (name) => `${name} was not found on this computer. Install it or pick another provider in the AI settings.`,
+    harnessFailed: (name, exitCode, detail) =>
+      `${name} exited with an error${exitCode === null ? '' : ` (code ${exitCode})`}${detail ? `: ${detail}` : '.'}`,
+    harnessInvalidModel: 'Invalid model name: it cannot start with "-".',
+    harnessUnsafeDir: (dir) => `The folder ${dir} belongs to another user or can be read by others. Delete it and try again.`,
+    harnessNoNativeTools: 'The local harness takes no native tools; use the text protocol.'
   },
   publish: {
     hasRemote: 'This repository already has a remote (origin). Use "Publish branch" to push it.',
@@ -515,7 +528,13 @@ const es: MainMessages = {
   ai: {
     sensitiveOmitted: '[contenido sensible omitido por OpenGitDesktop]',
     localBaseUrlRequired: 'Configura la URL base del proveedor local en la configuración de IA.',
-    listModelsFailed: (status) => `No se pudieron listar los modelos (HTTP ${status}).`
+    listModelsFailed: (status) => `No se pudieron listar los modelos (HTTP ${status}).`,
+    harnessNotFound: (name) => `${name} no se encontró en este equipo. Instálalo o elige otro proveedor en la configuración de IA.`,
+    harnessFailed: (name, exitCode, detail) =>
+      `${name} terminó con un error${exitCode === null ? '' : ` (código ${exitCode})`}${detail ? `: ${detail}` : '.'}`,
+    harnessInvalidModel: 'Nombre de modelo no válido: no puede empezar con "-".',
+    harnessUnsafeDir: (dir) => `La carpeta ${dir} pertenece a otro usuario o la pueden leer otros. Bórrala e inténtalo de nuevo.`,
+    harnessNoNativeTools: 'El harness local no recibe herramientas nativas; usa el protocolo de texto.'
   },
   publish: {
     hasRemote: 'Este repositorio ya tiene un remoto (origin). Usa "Publicar rama" para enviarlo.',

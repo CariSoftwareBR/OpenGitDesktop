@@ -35,7 +35,7 @@ import type {
   SwitchBranchResult,
   WorktreeInfo
 } from '../shared/git'
-import type { AiSettings, ResolvedAiConfig } from '../shared/ai'
+import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
@@ -455,6 +455,7 @@ const api = {
     listModels: (config: ResolvedAiConfig, apiKey: string): Promise<string[]> =>
       invoke('ai:listModels', config, apiKey),
     abortChatRequest: (requestId: string): Promise<void> => invoke('ai:abortChatRequest', requestId),
+    detectHarnesses: (): Promise<DetectedHarness[]> => invoke('ai:detectHarnesses'),
     sendToolAwareChatRequest: (
       config: ResolvedAiConfig,
       apiKey: string,

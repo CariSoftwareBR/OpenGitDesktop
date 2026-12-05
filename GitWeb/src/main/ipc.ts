@@ -115,6 +115,7 @@ import { sensitiveFileKind } from '../shared/sensitiveFiles'
 import { getAiSettings, getSettings, setAiSettings, setAppSettings, setLastRepositoryPath } from './settings'
 import { applyLanguagePreference, systemLocale } from './language'
 import { sendChatRequest, sendToolAwareChatRequest, listModels, abortChatRequest } from './aiProxy'
+import { detectHarnesses } from './harness'
 import type { AiSettings, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ToolDefinition } from '../shared/aiChat'
 import type { RebaseStep } from '../shared/git'
@@ -556,6 +557,7 @@ export function registerIpcHandlers(): void {
   )
   handle('ai:listModels', (_e, config: ResolvedAiConfig, apiKey: string) => listModels(config, apiKey))
   handle('ai:abortChatRequest', (_e, requestId: string) => abortChatRequest(requestId))
+  handle('ai:detectHarnesses', () => detectHarnesses())
 
   // Structured outcome (never rejects) so the renderer can inspect the HTTP
   // status code and decide whether to retry with the textual tool-calling
