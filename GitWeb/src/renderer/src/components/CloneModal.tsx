@@ -652,6 +652,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
   useEffect(() => {
     if (!open) {
       clearError()
+      // oxlint-disable-next-line react/set-state-in-effect -- clears the errors when the dialog closes, so it reopens clean
       setOauthError(null)
       setTokenError(null)
       return
@@ -667,21 +668,25 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
   useEffect(() => {
     if (!open || cloneTab !== 'github' || !signedIn || loadingOauthRepos || oauthRepos.length > 0) return
     void loadOauthRepos()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies -- open, tab and session are the triggers; the loading and list guards are not, or a failed load would retry in a loop
   }, [open, cloneTab, signedIn])
 
   // Another account: its organizations and its login as the fork's owner.
   const viewerLogin = signedIn ? (user?.login ?? '') : ''
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- another account owns other organizations, so the choices start over
     setForkOwners([])
     setForkOwner('')
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- viewerLogin is the trigger: the account changed
   }, [viewerLogin])
 
   // Looks the typed repository up a moment after typing stops — again when
   // the account changes, since "your fork" and "your repository" depend on it.
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- drops the previous lookup while the new one runs over IPC
     setForkSource(null)
     setForkLookupError(null)
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- forkTargetKey stands for forkTarget, a new object on every render; viewerLogin is a trigger: the account changed
     if (!open || cloneTab !== 'fork' || !signedIn || !forkTarget) {
       setForkLooking(false)
       return
@@ -726,7 +731,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
     if (cloneTab !== 'fork' || !forkSource || !forkOwner) return
     const reuse = forkSource.existingFork && forkOwner === forkSource.viewerLogin ? forkSource.existingFork : null
     applyRepoName(reuse?.name ?? forkSource.name, forkOwner)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies -- applyRepoName is a per-render helper, not a trigger
   }, [cloneTab, forkSource, forkOwner])
 
   async function loadReposFor(host: string): Promise<void> {

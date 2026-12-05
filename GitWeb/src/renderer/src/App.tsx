@@ -130,9 +130,9 @@ function App(): JSX.Element {
       }
     })
     // Runs once on startup to restore the last-opened repository, mirroring
-    // RepositoryService's behavior in the WinUI app.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    // RepositoryService's behavior in the WinUI app. The dependencies are store
+    // actions, whose references never change.
+  }, [loadAppSettings, openRepository, setPanelOpen])
 
   useEffect(() => {
     if (currentRepoPath) detectRemote()
@@ -253,6 +253,7 @@ function App(): JSX.Element {
   const refreshInbox = useInboxStore((s) => s.refresh)
   useEffect(() => {
     void refreshInbox()
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- prLogin and startScreenLogin are the triggers: signing in or out changes whose invitations these are
   }, [prLogin, startScreenLogin, refreshInbox])
   useEffect(() => {
     const id = setInterval(() => void refreshInbox(), INBOX_POLL_MS)
