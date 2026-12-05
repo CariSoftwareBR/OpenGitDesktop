@@ -165,9 +165,10 @@ export default function DiagnosticsPanel(): JSX.Element {
   }, [currentRepoPath, t])
 
   useEffect(() => {
-    void run()
     // Once per visit: re-running on every translation change is not wanted.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/set-state-in-effect, react/exhaustive-effect-dependencies -- runs the checks over IPC; currentRepoPath is the trigger, run would also follow the language
+    void run()
+    // oxlint-disable-next-line react/exhaustive-deps -- currentRepoPath is the trigger, not run
   }, [currentRepoPath])
 
   // Keeps "verificado há 2 min" honest while the tab stays open.

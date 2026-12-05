@@ -67,9 +67,8 @@ function GithubLoginModal({
   useEffect(() => {
     if (!open) return
     clearDeviceFlow()
-    // Only re-run when the modal opens; clearDeviceFlow is stable enough for this lifecycle effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+    // Runs when the modal opens; clearDeviceFlow is a store action, whose reference never changes.
+  }, [open, clearDeviceFlow])
 
   if (!open) return null
 

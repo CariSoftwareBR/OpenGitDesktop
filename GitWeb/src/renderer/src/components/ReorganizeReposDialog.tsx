@@ -56,12 +56,14 @@ export default function ReorganizeReposDialog({ open, onClose }: { open: boolean
 
   useEffect(() => {
     if (!open) return
+    // oxlint-disable-next-line react/set-state-in-effect -- starts from the last clone folder each time the dialog opens
     setRoot(settings?.lastCloneBaseFolder ?? null)
     setResult(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react/exhaustive-deps, react/exhaustive-effect-dependencies -- open is the trigger: confirm() saves the folder to settings after a move, and that must not wipe the result on screen
   }, [open])
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- drops the previous preview while the new one loads over IPC
     setPlan(null)
     setError(null)
     if (!open || !root) return
