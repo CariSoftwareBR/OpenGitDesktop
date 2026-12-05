@@ -48,6 +48,7 @@ import { isConflicted, type CaseCollision, type FileLineStat, type StatusEntry }
 import { relativeTime } from '../lib/relativeTime'
 import { useLocale, useT } from '../lib/i18n'
 import CommitIdentityNotice from '../components/CommitIdentityNotice'
+import EmptyState from '../components/EmptyState'
 
 type FlatEntry =
   | { kind: 'conflict'; entry: StatusEntry }
@@ -186,9 +187,7 @@ function LastCommitMenu({
         // commit button, rounded on the outside. No press scale, so the two
         // halves never pull apart. While the commit half is disabled this one
         // stays usable but dims to match it, lighting up on hover/focus.
-        className={`btn-primary rounded-l-none px-2.5 transition-opacity active:scale-100 ${
-          muted && !open ? 'opacity-40 hover:opacity-100 focus-visible:opacity-100' : ''
-        }`}
+        className={`btn-primary rounded-l-none px-2.5 active:scale-100 ${muted && !open ? 'is-muted' : ''}`}
       >
         <MoreHorizontal size={16} aria-hidden />
       </button>
@@ -1221,18 +1220,13 @@ function ChangesView(): JSX.Element {
           // Hold the empty state until then so it arrives with the crumble.
           <div className="min-h-0 flex-1" />
         ) : totalCount === 0 ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center">
-            <span className="empty-medallion rise-in mb-1 text-success-green">
-              <Check size={20} aria-hidden />
-            </span>
-            <p className="text-title font-semibold text-primary-text">{t.cleanTree}</p>
-            <p className="max-w-[240px] text-caption text-secondary-text">{t.cleanTreeHint}</p>
+          <EmptyState icon={Check} tone="success" title={t.cleanTree} hint={t.cleanTreeHint} className="min-h-0 flex-1 justify-center px-4 py-8">
             {log[0] && (
               <p className="mt-2 max-w-[260px] truncate text-caption text-tertiary-text" title={log[0].summary}>
                 {t.lastCommitLine(log[0].summary, relativeTime(aiLanguage, log[0].date))}
               </p>
             )}
-          </div>
+          </EmptyState>
         ) : (
           <div
             ref={listRef}
@@ -1608,19 +1602,14 @@ function ChangesView(): JSX.Element {
           {selectedFile?.conflicted && conflictContent !== null ? (
             <ConflictResolver path={selectedFile.path} content={conflictContent} />
           ) : totalCount > 0 && !selectedFile ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-              <span className="empty-medallion rise-in mb-1">
-                <FileDiff size={20} aria-hidden />
-              </span>
-              <p className="text-title font-semibold text-primary-text">{t.reviewTitle}</p>
-              <p className="max-w-sm text-caption text-secondary-text">{t.reviewHint}</p>
+            <EmptyState icon={FileDiff} tone="command" title={t.reviewTitle} hint={t.reviewHint} className="h-full justify-center p-6">
               {flatEntries.length > 0 && (
-                <button type="button" onClick={() => selectFlat(0)} className="btn-secondary mt-2">
+                <button type="button" onClick={() => selectFlat(0)} className="btn-secondary mt-3">
                   <FileDiff size={14} aria-hidden />
                   {t.reviewFirst}
                 </button>
               )}
-            </div>
+            </EmptyState>
           ) : (
             <DiffViewer
               diffText={diffText}

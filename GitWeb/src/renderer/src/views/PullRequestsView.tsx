@@ -42,6 +42,7 @@ import { relativeTime } from '../lib/relativeTime'
 import type { Formatters, Messages } from '../../../shared/i18n'
 import { useFormatters, useLocale, useT } from '../lib/i18n'
 import SegmentThumb from '../components/SegmentThumb'
+import EmptyState from '../components/EmptyState'
 
 type PrMessages = Messages['pullRequests']
 
@@ -2037,23 +2038,20 @@ function PullRequestsView(): JSX.Element {
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
           <PostMergeActions />
-          <span className="empty-medallion rise-in mb-1">
-            <GitPullRequest size={20} aria-hidden />
-          </span>
-          <p className="text-title font-semibold text-primary-text">{t.emptyTitle}</p>
-          <p className="max-w-sm text-caption text-secondary-text">{t.emptyHint}</p>
-          {stateFilter === 'open' && pullRequests.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-1.5">
-              <span className="pr-count-chip is-open">{t.openCount(pullRequests.filter((pr) => !pr.draft).length)}</span>
-              {pullRequests.some((pr) => pr.draft) && <span className="pr-count-chip">{t.draftCount(pullRequests.filter((pr) => pr.draft).length)}</span>}
-              {pullRequests.some((pr) => pr.authorLogin.toLowerCase() === user.login.toLowerCase()) && (
-                <span className="pr-count-chip">{t.mineCount(pullRequests.filter((pr) => pr.authorLogin.toLowerCase() === user.login.toLowerCase()).length)}</span>
-              )}
-            </div>
-          )}
-          <button type="button" onClick={() => setShowNewForm(true)} className="btn-secondary mt-2">
-            <Plus size={14} aria-hidden /> {t.newPr}
-          </button>
+          <EmptyState icon={GitPullRequest} title={t.emptyTitle} hint={t.emptyHint} className="px-0">
+            {stateFilter === 'open' && pullRequests.length > 0 && (
+              <div className="mt-1 flex flex-wrap justify-center gap-1.5">
+                <span className="pr-count-chip is-open">{t.openCount(pullRequests.filter((pr) => !pr.draft).length)}</span>
+                {pullRequests.some((pr) => pr.draft) && <span className="pr-count-chip">{t.draftCount(pullRequests.filter((pr) => pr.draft).length)}</span>}
+                {pullRequests.some((pr) => pr.authorLogin.toLowerCase() === user.login.toLowerCase()) && (
+                  <span className="pr-count-chip">{t.mineCount(pullRequests.filter((pr) => pr.authorLogin.toLowerCase() === user.login.toLowerCase()).length)}</span>
+                )}
+              </div>
+            )}
+            <button type="button" onClick={() => setShowNewForm(true)} className="btn-secondary mt-3">
+              <Plus size={14} aria-hidden /> {t.newPr}
+            </button>
+          </EmptyState>
         </div>
       )}
     </div>

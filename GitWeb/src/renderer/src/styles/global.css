@@ -14,8 +14,8 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --color-midnight-base: #0a0a0b;
-  --color-obsidian-panel: #131315;
-  --color-coal-raised: #1b1b1e;
+  --color-obsidian-panel: #151518;
+  --color-coal-raised: #1f1f23;
   --color-hover-overlay: #ffffff0d;
   --color-active-overlay: #479ffa14;
   --color-primary-text: #ffffff;
@@ -274,7 +274,7 @@
 /* Data-viz tokens (Dashboard only). Charts are the one place colour encodes
    identity rather than action/state, so they get their own categorical set —
    validated with the dataviz validator against the real panel surfaces
-   (#131315 dark: all checks pass; #ffffff light: pass, with three slots under
+   (#151518 dark: all checks pass; #ffffff light: pass, with three slots under
    3:1, so every categorical mark ships with a visible text label). Dark and
    light are separate steps of the same hues, never an automatic flip. */
 :root {
@@ -785,6 +785,13 @@
   .btn-primary:active:not(:disabled) {
     @apply brightness-90;
   }
+  /* A faded light slab reads as a muddy grey block; a disabled primary
+     instead steps back to an outlined, recessed control that is plainly off. */
+  .btn-primary:disabled,
+  .btn-primary.is-muted:not(:hover):not(:focus-visible) {
+    @apply bg-coal-raised text-tertiary-text opacity-100;
+    box-shadow: inset 0 0 0 1px var(--color-default-border);
+  }
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-1.5 rounded-button border border-default-border bg-hover-overlay px-4 text-body font-medium text-primary-text transition-[background-color,border-color,transform] duration-150 h-[34px] hover:bg-primary-text/[0.08] hover:border-primary-text/25 active:scale-[0.97] active:bg-primary-text/15;
     box-shadow: var(--shadow-raised);
@@ -1238,6 +1245,60 @@
   .empty-medallion {
     @apply flex size-11 items-center justify-center rounded-md border border-default-border bg-coal-raised text-secondary-text;
     box-shadow: var(--shadow-raised);
+  }
+
+  /* Empty states (EmptyState.tsx): the pane's waiting slot. The mark is a
+     raised tile held by two still concentric rings — the About emblem's ring,
+     doubled — tinted by the state it reports. Title at Metric size, so an
+     empty pane still has a clear first read. */
+  .empty-state {
+    @apply flex flex-col items-center gap-2 px-6 text-center;
+    --empty-tone: var(--color-secondary-text);
+    --empty-ring: color-mix(in srgb, var(--color-primary-text) 16%, transparent);
+  }
+  .empty-state[data-tone='success'] {
+    --empty-tone: var(--color-success-green);
+    --empty-ring: color-mix(in srgb, var(--color-success-green) 40%, transparent);
+  }
+  .empty-state[data-tone='command'] {
+    --empty-tone: var(--color-command-blue);
+    --empty-ring: color-mix(in srgb, var(--color-command-blue) 40%, transparent);
+  }
+  .empty-state[data-tone='danger'] {
+    --empty-tone: var(--color-danger-red);
+    --empty-ring: color-mix(in srgb, var(--color-danger-red) 40%, transparent);
+  }
+  .empty-state-mark {
+    @apply relative mb-6 flex size-14 items-center justify-center rounded-lg border bg-coal-raised;
+    color: var(--empty-tone);
+    border-color: var(--empty-ring);
+    box-shadow: var(--shadow-raised);
+    animation: rise-in 420ms var(--ease-out-expo) backwards;
+  }
+  .empty-state-mark::before,
+  .empty-state-mark::after {
+    content: '';
+    position: absolute;
+    border: 1px solid var(--empty-ring);
+    pointer-events: none;
+  }
+  .empty-state-mark::before {
+    inset: -9px;
+    border-radius: 22px;
+    opacity: 0.85;
+  }
+  .empty-state-mark::after {
+    inset: -19px;
+    border-radius: 30px;
+    opacity: 0.4;
+  }
+  .empty-state-title {
+    @apply text-metric font-semibold text-primary-text;
+    text-wrap: balance;
+  }
+  .empty-state-hint {
+    @apply max-w-[38ch] text-body text-secondary-text;
+    text-wrap: pretty;
   }
 
   .ai-emblem {
@@ -2580,7 +2641,7 @@
   /* Miniatures carry their own palette so each shows its theme whatever the app's. */
   .theme-mock {
     --m-bg: #0a0a0b;
-    --m-panel: #131315;
+    --m-panel: #151518;
     --m-raised: #232327;
     --m-line: #ffffff14;
     --m-text: #868f97;
@@ -3242,4 +3303,21 @@
   .inbox-ghost {
     animation: none;
   }
+}
+
+/* Header sync segment: while origin waits on a step (push, publish, pull,
+   diverged), the whole segment carries that state's soft tint, so the next
+   action reads from any tab. At rest it stays as quiet as its neighbours.
+   Unlayered on purpose: it has to win over the trigger's hover utility. */
+.sync-trigger[data-tone='command'] {
+  background-color: var(--color-command-blue-soft);
+}
+.sync-trigger[data-tone='command']:hover {
+  background-color: color-mix(in srgb, var(--color-command-blue) 20%, transparent);
+}
+.sync-trigger[data-tone='warning'] {
+  background-color: var(--color-warning-amber-soft);
+}
+.sync-trigger[data-tone='warning']:hover {
+  background-color: color-mix(in srgb, var(--color-warning-amber) 20%, transparent);
 }

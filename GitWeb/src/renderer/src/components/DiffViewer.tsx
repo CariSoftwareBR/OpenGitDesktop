@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { FileDiff, Plus } from 'lucide-react'
 import { annotateDiff, parseFileDiff, type AnnotatedDiffLine } from '../../../shared/patch'
 import { useT } from '../lib/i18n'
+import EmptyState from './EmptyState'
 
 interface DiffViewerProps {
   diffText: string
@@ -249,13 +250,7 @@ function DiffViewer({
 
   if (!diffText) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-        <span className="empty-medallion rise-in mb-1">
-          <FileDiff size={20} aria-hidden />
-        </span>
-        <p className="text-body font-medium text-primary-text">{t.selectFileForDiff}</p>
-        <p className="max-w-sm text-caption text-tertiary-text">{t.selectFileForDiffHint}</p>
-      </div>
+      <EmptyState icon={FileDiff} title={t.selectFileForDiff} hint={t.selectFileForDiffHint} className="h-full justify-center p-6" />
     )
   }
 

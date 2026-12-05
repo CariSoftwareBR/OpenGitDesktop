@@ -29,6 +29,7 @@ import { sanitizeBranchInput, validateBranchName } from '../lib/branchName'
 import Pagination from '../components/Pagination'
 import CommitGraphCell, { graphColumnWidth } from '../components/CommitGraphCell'
 import RefChips from '../components/RefChips'
+import EmptyState from '../components/EmptyState'
 import { computeGraphLayout, type GraphRow } from '../lib/commitGraph'
 import { relativeTime } from '../lib/relativeTime'
 import { useFormatters, useLocale, useT } from '../lib/i18n'
@@ -768,12 +769,7 @@ function HistoryView(): JSX.Element {
       <h1 className="sr-only">{t.title}</h1>
       {commitList}
       {detail ?? (
-        <div className="flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-3 text-body text-secondary-text">
-          <span className="empty-medallion rise-in">
-            <GitCommitHorizontal size={20} aria-hidden />
-          </span>
-          {t.selectCommit}
-        </div>
+        <EmptyState icon={GitCommitHorizontal} title={t.selectCommit} className="h-full min-w-0 flex-1 justify-center" />
       )}
       {dialogs}
     </div>

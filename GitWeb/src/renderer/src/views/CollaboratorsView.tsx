@@ -25,6 +25,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import Combobox from '../components/Combobox'
 import UserSearchField from '../components/UserSearchField'
 import { Avatar, LoginForm } from './PullRequestsView'
+import EmptyState from '../components/EmptyState'
 import { usePullRequestStore } from '../store/pullRequestStore'
 import { sessionKeyOf, useCollaboratorStore } from '../store/collaboratorStore'
 import { useLocale, useT } from '../lib/i18n'
@@ -73,17 +74,6 @@ function NameBadge({ children }: { children: ReactNode }): JSX.Element {
     <span className="inline-flex shrink-0 items-center rounded-pill bg-command-blue-soft px-2 py-px text-label font-medium text-command-blue">
       {children}
     </span>
-  )
-}
-
-/** Full-pane message for when there is no list to show. */
-function PaneMessage({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }): JSX.Element {
-  return (
-    <div className="rise-in flex flex-col items-center gap-3 py-12 text-center">
-      <span className="empty-medallion">{icon}</span>
-      <h2 className="text-body font-medium text-primary-text">{title}</h2>
-      {children}
-    </div>
   )
 }
 
@@ -276,23 +266,21 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
         </header>
 
         {loadError ? (
-          <PaneMessage icon={<AlertCircle size={20} className="text-danger-red" aria-hidden />} title={t.loadFailedTitle}>
+          <EmptyState icon={AlertCircle} tone="danger" heading title={t.loadFailedTitle} className="py-12">
             <p role="alert" className="max-w-md break-words text-caption text-secondary-text">
               {loadError}
             </p>
-            <button type="button" onClick={() => void load()} disabled={isLoading} className="btn-secondary mt-1">
+            <button type="button" onClick={() => void load()} disabled={isLoading} className="btn-secondary mt-3">
               {t.retry}
             </button>
-          </PaneMessage>
+          </EmptyState>
         ) : !data ? (
           <p role="status" className="flex items-center justify-center gap-2 py-12 text-body text-secondary-text">
             <Loader2 size={14} className="animate-spin" aria-hidden />
             {t.loading}
           </p>
         ) : !data.canView ? (
-          <PaneMessage icon={<Lock size={20} aria-hidden />} title={t.noAccessTitle}>
-            <p className="max-w-sm text-caption text-secondary-text">{t.noAccess}</p>
-          </PaneMessage>
+          <EmptyState icon={Lock} heading title={t.noAccessTitle} hint={t.noAccess} className="py-12" />
         ) : (
           // Wide: people on the left, the invite card held beside them. Narrow:
           // one column, inviting first.
@@ -358,7 +346,7 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
                   {t.peopleTitle}
                 </h2>
                 {data.collaborators.length === 0 ? (
-                  <PaneMessage icon={<Users size={20} aria-hidden />} title={t.empty} />
+                  <EmptyState icon={Users} heading title={t.empty} className="py-12" />
                 ) : (
                   <ul className="settings-group overflow-visible">
                     {data.collaborators.map((collaborator, index) => {

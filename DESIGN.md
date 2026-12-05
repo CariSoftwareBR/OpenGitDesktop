@@ -3,8 +3,8 @@ name: OpenGitDesktop
 description: Design system for OpenGitDesktop — a cross-platform desktop Git client with supervised AI assistance.
 colors:
   midnight-base: "#0a0a0b"
-  obsidian-panel: "#131315"
-  coal-raised: "#1b1b1e"
+  obsidian-panel: "#151518"
+  coal-raised: "#1f1f23"
   hover-overlay: "#ffffff0d"
   active-overlay: "#479ffa14"
   primary-text: "#ffffff"
@@ -270,8 +270,8 @@ The palette is restrained at rest and categorical in motion: neutrals carry the 
 
 ### Neutral
 - **Midnight Base** (`#0a0a0b`): the application canvas and recessed control background.
-- **Obsidian Panel** (`#131315`): the default panel, menu, and card surface.
-- **Coal Raised** (`#1b1b1e`): the raised layer for selected blocks and secondary surfaces.
+- **Obsidian Panel** (`#151518`): the default panel, menu, and card surface.
+- **Coal Raised** (`#1f1f23`): the raised layer for selected blocks and secondary surfaces.
 - **Primary Text** (`#ffffff`): headings, key values, and active control content.
 - **Secondary Text** (`#868f97`): body copy, descriptions, and supporting data.
 - **Tertiary Text** (`#999999`): compact metadata and placeholders where contrast remains compliant.
@@ -374,6 +374,7 @@ Components are compact and decisive. Every control must expose a familiar afford
 - **Shape:** primary, secondary and semantic actions use the button radius (`8px`) — a softened rectangle, never the full pill, which stays reserved for chips, badges, switches and progress tracks. Compact icon and ghost controls use the small or medium radius (`6px` to `10px`). A split button (action + attached menu trigger) squares the two inner corners where the halves meet and keeps the button radius on the outer ones.
 - **Primary:** Action Surface with black text, `7px 16px` padding, and a `34px` default height.
 - **Hover / Focus:** hover increases surface contrast; keyboard focus is a two-pixel solid Focus Border (Command Blue) outline, which must hold 3:1 against every surface it lands on — never a translucent ring. State transitions complete in `100ms` to `150ms`.
+- **Disabled primary:** drops the Action Surface for Coal Raised with Tertiary Text and a Default Border edge, at full opacity: it reads as "not yet", never as a faded copy of the live button. The attached half of a split button borrows the same look while its partner is disabled and lights up on hover or focus.
 - **Secondary / Ghost / Semantic:** secondary remains transparent with a quiet border; ghost controls recede to secondary text; danger variants are reserved for destructive actions and fill with Danger Fill under On Danger text (≥4.5:1 in every theme); Danger Red stays the text/icon hue.
 
 ### Chips
@@ -386,6 +387,11 @@ Components are compact and decisive. Every control must expose a familiar afford
 - **Shadow Strategy:** flat by default; use the Floating Surface shadow only for true overlays.
 - **Border:** one-pixel Default Border separates panels where tonal contrast is insufficient.
 - **Internal Padding:** `16px` to `20px`; dense rows use `8px` to `12px` vertical rhythm.
+
+### Empty States
+- **One component** (`EmptyState`): a `56px` Coal Raised mark with the icon, ringed by two concentric outlines at `-9px` and `-19px` that fade outward — the app's quiet signature for "nothing here yet". Under it a Metric-size semibold title (balanced) and an optional hint capped at `38ch`.
+- **Tone:** neutral by default; Success Green when the empty state is a finished result (clean tree, inbox zero), Command Blue when it invites the next action, Danger Red for a failed load. Only the rings and icon take the tone.
+- **Header sync segment:** while origin waits on a step, the sync segment of the status cluster carries the state's soft fill (Command Blue Soft for push/publish, Warning Amber Soft for pull/diverged); at rest it is as quiet as its neighbours.
 
 ### Inputs / Fields
 - **Style:** Midnight Base, Primary Text, a one-pixel Field Border (3:1 against both the fill and the surrounding panel, so an empty field is findable at rest), `6px` radius, and `10px 12px` padding. Hover strengthens the edge to half-strength Primary Text.

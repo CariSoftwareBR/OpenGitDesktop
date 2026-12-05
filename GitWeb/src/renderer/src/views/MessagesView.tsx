@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
@@ -23,6 +23,7 @@ import ActivitySky from '../components/ActivitySky'
 import ConfirmDialog from '../components/ConfirmDialog'
 import Github from '../components/icons/Github'
 import { Avatar } from './PullRequestsView'
+import EmptyState from '../components/EmptyState'
 import { isNewStar, useInboxStore } from '../store/inboxStore'
 import { useGithubAuthStore } from '../store/githubAuthStore'
 import { usePullRequestStore } from '../store/pullRequestStore'
@@ -138,16 +139,6 @@ function StarRow({ star, isNew, active, style, onActivate }: RowProps & { star: 
         {relativeTime(locale, star.starredAt)}
       </time>
     </li>
-  )
-}
-
-function PaneMessage({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }): JSX.Element {
-  return (
-    <div className="flex flex-col items-center gap-3 pb-10 text-center">
-      <span className="empty-medallion">{icon}</span>
-      <h2 className="text-title font-semibold text-primary-text">{title}</h2>
-      <p className="max-w-sm text-body text-secondary-text">{children}</p>
-    </div>
   )
 }
 
@@ -321,9 +312,7 @@ function MessagesView(): JSX.Element {
         )}
 
         {signedIn === false ? (
-          <PaneMessage icon={<Github size={20} aria-hidden />} title={t.signedOutTitle}>
-            {t.signedOut}
-          </PaneMessage>
+          <EmptyState icon={Github} heading title={t.signedOutTitle} hint={t.signedOut} className="pb-10" />
         ) : hasMessages ? (
           <>
             {(invitations.length > 0 || joined) && (
@@ -438,9 +427,7 @@ function MessagesView(): JSX.Element {
         ) : signedIn === null ? (
           isLoading && <LoadingRows label={t.loading} />
         ) : (
-          <PaneMessage icon={<CheckCircle2 size={20} className="text-success-green" aria-hidden />} title={t.emptyTitle}>
-            {t.empty}
-          </PaneMessage>
+          <EmptyState icon={CheckCircle2} tone="success" heading title={t.emptyTitle} hint={t.empty} className="pb-10" />
         )}
       </div>
 
