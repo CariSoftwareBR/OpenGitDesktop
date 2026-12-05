@@ -2,7 +2,7 @@ import { spawn } from 'child_process'
 import { constants } from 'fs'
 import { access, lstat, mkdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { homedir, tmpdir } from 'os'
-import { delimiter, dirname, join } from 'path'
+import { delimiter, join, win32 } from 'path'
 import { HARNESS_IDS, HARNESS_NAMES, type DetectedHarness, type HarnessId, type ResolvedAiConfig } from '../shared/ai'
 import type { ChatMessage } from '../shared/aiChat'
 import { killProcessTree } from './gitProcess'
@@ -53,7 +53,8 @@ export function npmShimTarget(shimPath: string, shimContent: string): string | n
   const targets = [...shimContent.matchAll(/"%dp0%\\?([^"]+?\.(?:exe|c?js|mjs))"/gi)]
     .map((m) => m[1])
     .filter((target) => target.toLowerCase() !== 'node.exe')
-  return targets.length > 0 ? join(dirname(shimPath), targets[targets.length - 1]) : null
+  // A .cmd shim only exists on Windows, so its paths follow Windows rules wherever this runs.
+  return targets.length > 0 ? win32.join(win32.dirname(shimPath), targets[targets.length - 1]) : null
 }
 
 /** A program to spawn, with the arguments that come before the harness's own. */

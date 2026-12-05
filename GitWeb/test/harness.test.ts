@@ -1,4 +1,4 @@
-import { join } from 'path'
+import { win32 } from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import type { ResolvedAiConfig } from '../src/shared/ai'
 
@@ -80,8 +80,8 @@ describe('parseOpencodeOutput', () => {
 describe('npmShimTarget', () => {
   it('finds the .exe an npm shim launches', () => {
     const shim = '@ECHO off\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe"   %*\r\n'
-    expect(npmShimTarget(join('C:', 'npm', 'opencode.cmd'), shim)).toBe(
-      join('C:', 'npm', 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe')
+    expect(npmShimTarget(win32.join('C:', 'npm', 'opencode.cmd'), shim)).toBe(
+      win32.join('C:', 'npm', 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe')
     )
   })
 
@@ -94,13 +94,13 @@ describe('npmShimTarget', () => {
       ')',
       'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*'
     ].join('\r\n')
-    expect(npmShimTarget(join('C:', 'npm', 'codex.cmd'), shim)).toBe(
-      join('C:', 'npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
+    expect(npmShimTarget(win32.join('C:', 'npm', 'codex.cmd'), shim)).toBe(
+      win32.join('C:', 'npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
     )
   })
 
   it('ignores shims that point at nothing it can run', () => {
-    expect(npmShimTarget(join('C:', 'npm', 'x.cmd'), '@echo off\r\ncall other %*')).toBeNull()
+    expect(npmShimTarget(win32.join('C:', 'npm', 'x.cmd'), '@echo off\r\ncall other %*')).toBeNull()
   })
 })
 
