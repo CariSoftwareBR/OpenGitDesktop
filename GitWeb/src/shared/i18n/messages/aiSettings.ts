@@ -1,6 +1,11 @@
 const ptBR = {
   ollamaLocal: 'Ollama (local)',
   localCompatible: 'Local (compatível OpenAI)',
+  harnessOption: (name: string) => `${name} (instalado)`,
+  harnessDefaultModel: 'Modelo padrão do harness',
+  harnessHint: (name: string, version: string, path: string) =>
+    `Usa o login do próprio ${name}, sem chave de API. As ferramentas dele ficam desligadas: o que mexe no repositório continua passando pela sua aprovação. Cada resposta abre o programa de novo, então demora alguns segundos a mais. Encontrado em ${path} — ${version}.`,
+  harnessMissing: (name: string) => `${name} não foi encontrado neste computador. Instale-o ou escolha outro provedor.`,
   reasoning: { off: 'Desligado', low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto' },
   doNotUse: 'Não usar',
   samplingMode: { system: 'Padrão do sistema', user: 'Padrão do usuário', none: 'Sem padrão' },
@@ -47,6 +52,11 @@ type M = typeof ptBR
 const en: M = {
   ollamaLocal: 'Ollama (local)',
   localCompatible: 'Local (OpenAI-compatible)',
+  harnessOption: (name) => `${name} (installed)`,
+  harnessDefaultModel: 'Harness default model',
+  harnessHint: (name, version, path) =>
+    `Uses ${name}'s own sign-in, no API key. Its tools stay off: anything that touches the repository still goes through your approval. Each answer starts the program again, so it takes a few seconds longer. Found at ${path} — ${version}.`,
+  harnessMissing: (name) => `${name} was not found on this computer. Install it or pick another provider.`,
   reasoning: { off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high' },
   doNotUse: 'Don’t use',
   samplingMode: { system: 'System default', user: 'User default', none: 'No default' },
@@ -91,6 +101,11 @@ const en: M = {
 const es: M = {
   ollamaLocal: 'Ollama (local)',
   localCompatible: 'Local (compatible con OpenAI)',
+  harnessOption: (name) => `${name} (instalado)`,
+  harnessDefaultModel: 'Modelo predeterminado del harness',
+  harnessHint: (name, version, path) =>
+    `Usa el inicio de sesión del propio ${name}, sin clave de API. Sus herramientas quedan desactivadas: lo que toca el repositorio sigue pasando por tu aprobación. Cada respuesta vuelve a abrir el programa, así que tarda unos segundos más. Encontrado en ${path} — ${version}.`,
+  harnessMissing: (name) => `${name} no se encontró en este equipo. Instálalo o elige otro proveedor.`,
   reasoning: { off: 'Desactivado', low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto' },
   doNotUse: 'No usar',
   samplingMode: { system: 'Predeterminado del sistema', user: 'Predeterminado del usuario', none: 'Sin predeterminado' },

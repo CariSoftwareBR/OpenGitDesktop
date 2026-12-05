@@ -1,6 +1,7 @@
-import type { ResolvedAiConfig, SamplingParams } from '../shared/ai'
+import { isHarnessProvider, type HarnessId, type ResolvedAiConfig, type SamplingParams } from '../shared/ai'
 import type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolCallRequest, ToolDefinition } from '../shared/aiChat'
 import { toToolArguments } from '../shared/aiChat'
+import { listHarnessModels, runHarnessChat } from './harness'
 import { httpFetch } from './httpFetch'
 import { tMain } from './i18n'
 
@@ -67,6 +68,10 @@ function defaultBaseUrl(settings: ResolvedAiConfig): string {
       return 'https://api.anthropic.com/v1'
     case 'local':
       throw new Error(tMain().ai.localBaseUrlRequired)
+    case 'claude-code':
+    case 'codex':
+    case 'opencode':
+      throw new Error(`${settings.provider} has no base URL`)
   }
 }
 
@@ -275,6 +280,24 @@ async function sendClaude(
 const samplingUnsupported = new Set<string>()
 const UNSUPPORTED_SAMPLING_STATUS_CODES = new Set([400, 422])
 
+// A harness has no native tool calling for the app's tools: 501 is one of the
+// statuses the chat reads as "use the textual tool protocol" (aiStore.ts), so
+// it retries that way — and remembers it — without running the CLI first.
+async function sendHarness(
+  id: HarnessId,
+  settings: ResolvedAiConfig,
+  messages: ChatMessage[],
+  tools: ToolDefinition[],
+  signal: AbortSignal
+): Promise<ChatResponse> {
+  if (tools.length > 0) throw new AiRequestError(501, tMain().ai.harnessNoNativeTools)
+  const outcome = await runHarnessChat(id, settings, messages, { signal, timeoutMs: CHAT_TIMEOUT_MS })
+  if (!outcome.ok) {
+    throw outcome.statusCode !== undefined ? new AiRequestError(outcome.statusCode, outcome.message) : new Error(outcome.message)
+  }
+  return { content: stripThinkTags(outcome.content), toolCalls: [] }
+}
+
 export async function sendChatRequest(
   settings: ResolvedAiConfig,
   apiKey: string,
@@ -284,6 +307,14 @@ export async function sendChatRequest(
 ): Promise<ChatResponse> {
   const controller = new AbortController()
   if (requestId) activeRequests.set(requestId, controller)
+
+  if (isHarnessProvider(settings.provider)) {
+    try {
+      return await sendHarness(settings.provider, settings, messages, tools, controller.signal)
+    } finally {
+      if (requestId) activeRequests.delete(requestId)
+    }
+  }
 
   const key = `${settings.provider}|${settings.apiBaseUrl}|${settings.model}`
   const config = samplingUnsupported.has(key) ? { ...settings, sampling: undefined } : settings
@@ -338,6 +369,7 @@ const CLAUDE_MODELS = ['claude-opus-5', 'claude-sonnet-5', 'claude-fable-5', 'cl
 
 export async function listModels(settings: ResolvedAiConfig, apiKey: string): Promise<string[]> {
   if (settings.provider === 'claude') return CLAUDE_MODELS
+  if (isHarnessProvider(settings.provider)) return listHarnessModels(settings.provider)
 
   const baseUrl = defaultBaseUrl(settings)
   const response = await httpFetch(`${baseUrl}/models`, { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {} })

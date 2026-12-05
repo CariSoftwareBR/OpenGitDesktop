@@ -50,7 +50,10 @@ const AI_DEFAULTS: AiSettings = {
     claude: { model: '', apiBaseUrl: '' },
     openrouter: { model: '', apiBaseUrl: '' },
     ollama: { model: 'llama3.2', apiBaseUrl: 'http://localhost:11434/v1' },
-    local: { model: '', apiBaseUrl: '' }
+    local: { model: '', apiBaseUrl: '' },
+    'claude-code': { model: '', apiBaseUrl: '' },
+    codex: { model: '', apiBaseUrl: '' },
+    opencode: { model: '', apiBaseUrl: '' }
   }
 }
 
@@ -915,6 +918,7 @@ function installBrowserApiStub(): void {
       }),
       listModels: async () => ['llama3.2', 'qwen2.5'],
       abortChatRequest: async () => undefined,
+      detectHarnesses: async () => [],
       sendToolAwareChatRequest: async () => ({
         ok: true,
         response: {

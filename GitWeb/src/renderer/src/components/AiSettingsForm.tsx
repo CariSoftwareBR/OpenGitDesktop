@@ -2,11 +2,14 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Bot, Check, Lock, RotateCcw } from 'lucide-react'
 import {
   DEFAULT_MAX_DIFF_CHARS,
+  HARNESS_NAMES,
+  isHarnessProvider,
   normalizeMaxDiffChars,
   REASONING_EFFORT_LEVELS,
   SYSTEM_SAMPLING,
   type AiProvider,
   type AiSettings,
+  type DetectedHarness,
   type ReasoningEffort,
   type SamplingMode,
   type SamplingParams,
@@ -19,13 +22,22 @@ import { useT } from '../lib/i18n'
 
 type AiSettingsMessages = Messages['aiSettings']
 
-function providerOptions(t: AiSettingsMessages): { value: AiProvider; label: string }[] {
+// Harnesses are listed only when installed — plus the active one, so a saved
+// choice whose CLI has since gone still shows as selected.
+function providerOptions(
+  t: AiSettingsMessages,
+  harnesses: DetectedHarness[],
+  active: AiProvider
+): { value: AiProvider; label: string }[] {
+  const harnessIds = harnesses.map((h) => h.id)
+  if (isHarnessProvider(active) && !harnessIds.includes(active)) harnessIds.push(active)
   return [
     { value: 'openai', label: 'OpenAI' },
     { value: 'claude', label: 'Claude' },
     { value: 'openrouter', label: 'OpenRouter' },
     { value: 'ollama', label: t.ollamaLocal },
-    { value: 'local', label: t.localCompatible }
+    { value: 'local', label: t.localCompatible },
+    ...harnessIds.map((id) => ({ value: id, label: t.harnessOption(HARNESS_NAMES[id]) }))
   ]
 }
 
@@ -250,6 +262,8 @@ function AiSettingsForm(): JSX.Element | null {
   const [apiKeyDraft, setApiKeyDraft] = useState('')
   const [savedFlash, setSavedFlash] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
+  // null while the detection runs, so a harness is not reported missing before it is looked for.
+  const [harnesses, setHarnesses] = useState<DetectedHarness[] | null>(null)
   const apiKeyHintId = useId()
   const baseUrlHintId = useId()
   const maxDiffHintId = useId()
@@ -258,6 +272,10 @@ function AiSettingsForm(): JSX.Element | null {
   useEffect(() => {
     if (!settings) void loadSettings()
   }, [settings, loadSettings])
+
+  useEffect(() => {
+    void window.api.ai.detectHarnesses().then(setHarnesses)
+  }, [])
 
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- seeds the editable draft once settings arrive from the store
@@ -295,7 +313,7 @@ function AiSettingsForm(): JSX.Element | null {
 
   async function handleSave(): Promise<void> {
     if (!draft) return
-    await window.api.secrets.save(credentialKey(draft.activeProvider), apiKeyDraft)
+    if (!isHarnessProvider(draft.activeProvider)) await window.api.secrets.save(credentialKey(draft.activeProvider), apiKeyDraft)
     await saveSettings(draft)
     // saveSettings applies the floor; show the value that was really saved.
     setDraft((d) => (d ? { ...d, maxDiffChars: normalizeMaxDiffChars(d.maxDiffChars) } : d))
@@ -314,6 +332,13 @@ function AiSettingsForm(): JSX.Element | null {
   }
 
   const activeProviderConfig = draft.providers[draft.activeProvider]
+  const activeHarness = isHarnessProvider(draft.activeProvider) ? draft.activeProvider : null
+  const detectedHarness = harnesses?.find((h) => h.id === activeHarness)
+  const modelOptions = models.map((m) => ({ value: m, label: m }))
+  if (activeProviderConfig.model && !models.includes(activeProviderConfig.model)) {
+    modelOptions.unshift({ value: activeProviderConfig.model, label: activeProviderConfig.model })
+  }
+  if (activeHarness) modelOptions.unshift({ value: '', label: t.harnessDefaultModel })
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-default-border bg-obsidian-panel p-4">
@@ -321,47 +346,59 @@ function AiSettingsForm(): JSX.Element | null {
         <Combobox
           value={draft.activeProvider}
           onChange={(v) => update('activeProvider', v as AiProvider)}
-          options={providerOptions(t)}
+          options={providerOptions(t, harnesses ?? [], draft.activeProvider)}
           ariaLabel={t.providerAria}
         />
       </Field>
 
-      <Field label={t.apiKey} hint={t.apiKeyHint} hintId={apiKeyHintId}>
-        <div className="relative">
-          <input
-            type="password"
-            aria-describedby={apiKeyHintId}
-            value={apiKeyDraft}
-            onChange={(e) => setApiKeyDraft(e.target.value)}
-            placeholder="sk-…"
-            className="field pr-8"
-            autoComplete="off"
-          />
-          <span
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-tertiary-text"
-            title={t.apiKeyStored}
-            aria-hidden
-          >
-            <Lock size={13} />
-          </span>
-        </div>
-      </Field>
+      {activeHarness ? (
+        harnesses && (
+          <p className="text-caption text-secondary-text">
+            {detectedHarness
+              ? t.harnessHint(HARNESS_NAMES[activeHarness], detectedHarness.version, detectedHarness.path)
+              : t.harnessMissing(HARNESS_NAMES[activeHarness])}
+          </p>
+        )
+      ) : (
+        <>
+          <Field label={t.apiKey} hint={t.apiKeyHint} hintId={apiKeyHintId}>
+            <div className="relative">
+              <input
+                type="password"
+                aria-describedby={apiKeyHintId}
+                value={apiKeyDraft}
+                onChange={(e) => setApiKeyDraft(e.target.value)}
+                placeholder="sk-…"
+                className="field pr-8"
+                autoComplete="off"
+              />
+              <span
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-tertiary-text"
+                title={t.apiKeyStored}
+                aria-hidden
+              >
+                <Lock size={13} />
+              </span>
+            </div>
+          </Field>
 
-      <Field
-        label={t.baseUrl}
-        hint={t.baseUrlHint}
-        hintId={baseUrlHintId}
-      >
-        <input
-          type="text"
-          aria-describedby={baseUrlHintId}
-          placeholder="https://…"
-          title={t.baseUrlTitle}
-          value={activeProviderConfig.apiBaseUrl}
-          onChange={(e) => updateProvider('apiBaseUrl', e.target.value)}
-          className="field"
-        />
-      </Field>
+          <Field
+            label={t.baseUrl}
+            hint={t.baseUrlHint}
+            hintId={baseUrlHintId}
+          >
+            <input
+              type="text"
+              aria-describedby={baseUrlHintId}
+              placeholder="https://…"
+              title={t.baseUrlTitle}
+              value={activeProviderConfig.apiBaseUrl}
+              onChange={(e) => updateProvider('apiBaseUrl', e.target.value)}
+              className="field"
+            />
+          </Field>
+        </>
+      )}
 
       <Field label={t.model}>
         <div className="flex gap-2">
@@ -369,14 +406,10 @@ function AiSettingsForm(): JSX.Element | null {
             className="flex-1"
             value={activeProviderConfig.model}
             onChange={(v) => updateProvider('model', v)}
-            disabled={models.length === 0 && !activeProviderConfig.model}
+            disabled={modelOptions.length === 0}
             placeholder={t.loadModelsPlaceholder}
             ariaLabel={t.modelAria}
-            options={
-              activeProviderConfig.model && !models.includes(activeProviderConfig.model)
-                ? [{ value: activeProviderConfig.model, label: activeProviderConfig.model }, ...models.map((m) => ({ value: m, label: m }))]
-                : models.map((m) => ({ value: m, label: m }))
-            }
+            options={modelOptions}
           />
           <button
             type="button"

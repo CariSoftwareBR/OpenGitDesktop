@@ -119,7 +119,11 @@ const AI_DEFAULTS: AiSettings = {
     ollama: { model: 'llama3', apiBaseUrl: 'http://localhost:11434/v1' },
     // Same starting point as Ollama — the most common "local server" case —
     // the user overwrites it with their own address if they run something else.
-    local: { model: '', apiBaseUrl: 'http://localhost:11434/v1' }
+    local: { model: '', apiBaseUrl: 'http://localhost:11434/v1' },
+    // No model = the one the harness itself is set to use; no URL, it is a local program.
+    'claude-code': { model: '', apiBaseUrl: '' },
+    codex: { model: '', apiBaseUrl: '' },
+    opencode: { model: '', apiBaseUrl: '' }
   }
 }
 

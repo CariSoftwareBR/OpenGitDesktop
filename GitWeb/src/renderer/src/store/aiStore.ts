@@ -5,6 +5,7 @@ import { sanitizeRepositoryName } from '../../../shared/github'
 import type { SensitiveFinding } from '../../../shared/sensitiveFiles'
 import {
   DEFAULT_CHAT_REASONING_EFFORT,
+  isHarnessProvider,
   normalizeMaxDiffChars,
   resolveActiveConfig,
   type AiProvider,
@@ -194,6 +195,8 @@ const KEYLESS_PROVIDERS = new Set<AiProvider>(['ollama', 'local'])
 // 401 from the provider.
 export function isAiConfigured(settings: AiSettings | null, apiKey: string): boolean {
   if (!settings) return false
+  // A local harness signs in on its own, and no model means the one it is set to use.
+  if (isHarnessProvider(settings.activeProvider)) return true
   const hasModel = Boolean(settings.providers[settings.activeProvider].model.trim())
   if (!hasModel) return false
   if (KEYLESS_PROVIDERS.has(settings.activeProvider)) return true
