@@ -764,32 +764,31 @@ function ChangesView(): JSX.Element {
     setCommitting(true)
     setAiError(null)
     try {
-      // Asked here as well as in the store so the answer is a dialog that
-      // offers the way out, not just an error banner.
-      const block = await directPushBlock(status)
+      // The checks and the snapshot of the staged rows don't depend on each
+      // other, so they run side by side: one after another they added up to a
+      // visible pause between the click and the commit.
+      // - Branch protection is asked here as well as in the store so the answer
+      //   is a dialog that offers the way out, not just an error banner.
+      // - A merge being concluded only records what both histories already
+      //   hold. If the scan itself fails the commit goes on: in block mode the
+      //   main process scans again and refuses, so nothing slips through.
+      // - The snapshot is the dust the rows turn into once they leave the list
+      //   (layout effect below); a check that stops the commit drops it unseen.
+      const scan = sensitiveCheck && !canConcludeMerge && currentRepoPath && options?.skipSensitiveCheck !== true
+      const rect = prefersReducedMotion() ? null : stagedRowsRect()
+      const [block, findings, dust] = await Promise.all([
+        directPushBlock(status),
+        scan ? window.api.git.scanSensitive(currentRepoPath, 'staged').catch(() => []) : [],
+        rect ? captureDust(rect, { mount: false }).catch(() => null) : null
+      ])
+      commitDustRef.current = dust && { dust, paths: new Set(staged.map((e) => e.path)), left: false }
       if (block) {
         setProtectedBlock(block)
         return
       }
-
-      // A merge being concluded only records what both histories already hold.
-      // If the scan itself fails the commit goes on: in block mode the main
-      // process scans again and refuses, so nothing slips through either way.
-      if (sensitiveCheck && !canConcludeMerge && currentRepoPath && options?.skipSensitiveCheck !== true) {
-        const findings = await window.api.git.scanSensitive(currentRepoPath, 'staged').catch(() => [])
-        if (findings.length > 0) {
-          setSensitiveFindings(findings)
-          return
-        }
-      }
-
-      // Snapshot the staged rows before committing. When they leave the list
-      // the snapshot freezes in their place (layout effect below), and they
-      // only turn to dust once the whole operation — push included — is done.
-      const rect = prefersReducedMotion() ? null : stagedRowsRect()
-      if (rect) {
-        const dust = await captureDust(rect, { mount: false }).catch(() => null)
-        commitDustRef.current = dust && { dust, paths: new Set(staged.map((e) => e.path)), left: false }
+      if (findings.length > 0) {
+        setSensitiveFindings(findings)
+        return
       }
       await commitChanges(summary.trim(), description.trim())
       if (useRepoStore.getState().error) return
@@ -802,23 +801,24 @@ function ChangesView(): JSX.Element {
     } finally {
       committingRef.current = false
       setCommitting(false)
-      // Dust in step with the button coming back. If the rows left, the commit
-      // landed (even if a push after it failed); if not, it failed: no dust.
+      // Rows that never left mean the commit didn't land: no dust.
       const pending = commitDustRef.current
       commitDustRef.current = null
-      if (pending?.left) void pending.dust.play()
-      else pending?.dust.discard()
+      if (!pending?.left) pending?.dust.discard()
     }
   }
 
-  // Before paint, so the rows never blink out ahead of their frozen snapshot.
-  // Only once none of the snapshotted files is staged any more — a status
-  // refresh from elsewhere mid-commit mustn't set it off early.
+  // The rows crumble the moment they leave the list, that is, as soon as the
+  // commit lands. A push after it (commit-and-push) runs on under the button's
+  // own progress instead of holding the rows frozen for the whole network trip.
+  // Before paint, so the rows never blink out ahead of their snapshot. Only
+  // once none of the snapshotted files is staged any more — a status refresh
+  // from elsewhere mid-commit mustn't set it off early.
   useLayoutEffect(() => {
     const pending = commitDustRef.current
     if (!pending || pending.left || staged.some((e) => pending.paths.has(e.path))) return
     pending.left = true
-    pending.dust.mount()
+    void pending.dust.play()
   }, [staged])
 
   async function handleGenerateWithAi(): Promise<void> {
@@ -1039,8 +1039,12 @@ function ChangesView(): JSX.Element {
     return t.discardLost(subject, trashNote)
   }
 
+  // Once the staged rows are gone the commit has landed: what's left of the
+  // wait is the push, so the button says so while the rows crumble.
   const commitLabel = committing
-    ? t.committing
+    ? commitAndPush && !canConcludeMerge && staged.length === 0
+      ? t.pushingAfterCommit
+      : t.committing
     : justCommitted
       ? t.commitCreated
       : canConcludeMerge
