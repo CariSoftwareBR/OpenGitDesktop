@@ -1385,11 +1385,13 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // only loaded once the Stash view or the Dashboard has been opened.
       const repoPath = await requireCurrentRepo()
       await assertNoOperation(repoPath)
-      const ref = a.stash_ref || (await window.api.git.stashList(repoPath))[0]?.ref
-      if (!ref) throw new Error(t.noStash)
+      const stashes = await window.api.git.stashList(repoPath)
+      const entry = a.stash_ref ? stashes.find((s) => s.ref === a.stash_ref) : stashes[0]
+      if (!entry) throw new Error(a.stash_ref ? t.stashNotFound(a.stash_ref) : t.noStash)
       return {
-        preview: { headline: t.stashPopHeadline, fields: [{ label: 'Ref', value: ref }] },
-        resolvedArgs: { ...a, stash_ref: ref }
+        preview: { headline: t.stashPopHeadline, fields: [{ label: 'Ref', value: `${entry.ref} — ${entry.message}` }] },
+        // The stash shown: if stash@{n} names another one by approval time, main refuses.
+        resolvedArgs: { ...a, stash_ref: entry.ref, stash_hash: entry.hash }
       }
     }
 
@@ -2196,7 +2198,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const repoPath = await requireCurrentRepo()
       // Only conflicts this pop made count: git refuses a pop over unresolved ones.
       const before = new Set((await window.api.git.status(repoPath)).entries.filter(isConflicted).map((e) => e.path))
-      await repo.popStash(ref)
+      await repo.popStash(ref, a.stash_hash || undefined)
       const error = useRepoStore.getState().error
       if (error) {
         // git applies what it can and stops on conflicts, keeping the stash.

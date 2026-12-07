@@ -31,8 +31,8 @@ function StashesView(): JSX.Element {
   const isAiBusy = useAiStore((s) => s.isBusy)
 
   const [message, setMessage] = useState('')
-  const [dropTarget, setDropTarget] = useState<string | null>(null)
-  const [popTarget, setPopTarget] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<StashEntry | null>(null)
+  const [popTarget, setPopTarget] = useState<StashEntry | null>(null)
   const [preview, setPreview] = useState<StashPreview | null>(null)
   const currentRepoPath = useRepoStore((s) => s.currentRepoPath)
   const t = useT().stashes
@@ -144,13 +144,13 @@ function StashesView(): JSX.Element {
               >
                 <Bot size={14} />
               </button>
-              <button type="button" onClick={() => applyStash(stash.ref)} disabled={isBusy} title={t.applyTitle} className="btn-ghost">
+              <button type="button" onClick={() => applyStash(stash.ref, stash.hash)} disabled={isBusy} title={t.applyTitle} className="btn-ghost">
                 <ArrowDownToLine size={14} />
                 {t.apply}
               </button>
               <button
                 type="button"
-                onClick={() => setPopTarget(stash.ref)}
+                onClick={() => setPopTarget(stash)}
                 disabled={isBusy}
                 title={t.popTitle}
                 aria-label={t.popAria(stash.ref)}
@@ -161,7 +161,7 @@ function StashesView(): JSX.Element {
               </button>
               <button
                 type="button"
-                onClick={() => setDropTarget(stash.ref)}
+                onClick={() => setDropTarget(stash)}
                 disabled={isBusy}
                 title={t.drop}
                 aria-label={t.dropAria(stash.ref)}
@@ -216,27 +216,27 @@ function StashesView(): JSX.Element {
       <ConfirmDialog
         open={popTarget !== null}
         title={t.popDialogTitle}
-        message={popTarget ? t.popDialogMessage(popTarget) : ''}
+        message={popTarget ? t.popDialogMessage(popTarget.ref) : ''}
         confirmLabel={t.pop}
         danger
         onCancel={() => setPopTarget(null)}
         onConfirm={() => {
-          const ref = popTarget
+          const target = popTarget
           setPopTarget(null)
-          if (ref) void popStash(ref)
+          if (target) void popStash(target.ref, target.hash)
         }}
       />
       <ConfirmDialog
         open={dropTarget !== null}
         title={t.dropDialogTitle}
-        message={dropTarget ? t.dropDialogMessage(dropTarget) : ''}
+        message={dropTarget ? t.dropDialogMessage(dropTarget.ref) : ''}
         confirmLabel={t.drop}
         danger
         onCancel={() => setDropTarget(null)}
         onConfirm={() => {
-          const ref = dropTarget
+          const target = dropTarget
           setDropTarget(null)
-          if (ref) void dropStash(ref)
+          if (target) void dropStash(target.ref, target.hash)
         }}
       />
       </div>

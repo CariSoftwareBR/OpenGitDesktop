@@ -2155,18 +2155,30 @@ export async function getStashPatch(cwd: string, ref: string): Promise<string> {
   return plain.stdout
 }
 
-export async function applyStash(cwd: string, ref: string): Promise<void> {
+/**
+ * stash@{n} shifts when a stash is created or removed (here, in a terminal, by
+ * another tool): with the stash commit the user picked, the action only runs
+ * if the ref still names it.
+ */
+async function assertStashAt(cwd: string, ref: string, expectedHash?: string): Promise<void> {
   assertNotOption(ref, tMain().git.labels.stashRef)
+  if (!expectedHash) return
+  const current = await readGit(['rev-parse', '--verify', '--quiet', ref], cwd)
+  if (current.exitCode !== 0 || current.stdout.trim() !== expectedHash) throw new Error(tMain().git.stashMoved(ref))
+}
+
+export async function applyStash(cwd: string, ref: string, expectedHash?: string): Promise<void> {
+  await assertStashAt(cwd, ref, expectedHash)
   throwOnFailure(await runGit(['stash', 'apply', ref], cwd), ['stash', 'apply'])
 }
 
-export async function popStash(cwd: string, ref: string): Promise<void> {
-  assertNotOption(ref, tMain().git.labels.stashRef)
+export async function popStash(cwd: string, ref: string, expectedHash?: string): Promise<void> {
+  await assertStashAt(cwd, ref, expectedHash)
   throwOnFailure(await runGit(['stash', 'pop', ref], cwd), ['stash', 'pop'])
 }
 
-export async function dropStash(cwd: string, ref: string): Promise<void> {
-  assertNotOption(ref, tMain().git.labels.stashRef)
+export async function dropStash(cwd: string, ref: string, expectedHash?: string): Promise<void> {
+  await assertStashAt(cwd, ref, expectedHash)
   throwOnFailure(await runGit(['stash', 'drop', ref], cwd), ['stash', 'drop'])
 }
 
@@ -2425,8 +2437,14 @@ export async function writeRepoFile(cwd: string, relativePath: string, content: 
   await writeFile(target, content, 'utf-8')
 }
 
+// Windows separators become /, but a backslash that escapes a glob character,
+// #, !, a space or itself stays: it is how a literal name is written
+// (toIgnorePattern writes "file\[1\].txt"). An escaped trailing space is kept.
 function normalizeGitIgnorePattern(pattern: string): string {
-  let normalized = pattern.replace(/\\/g, '/').trim()
+  let normalized = pattern
+    .replace(/\\(?![[\]*?#! \\])/g, '/')
+    .replace(/^\s+/, '')
+    .replace(/(?<!\\)\s+$/, '')
   while (normalized.startsWith('./')) normalized = normalized.slice(2)
   return normalized
 }

@@ -64,10 +64,20 @@ export function isInsidePath(parent: string, child: string): boolean {
   return pathKey(child).startsWith(`${prefix}/`)
 }
 
-/** A repository path as an anchored .gitignore pattern: `src/.env` → `/src/.env`. */
+/**
+ * A repository path as an anchored .gitignore pattern: `src/.env` → `/src/.env`.
+ * The name is literal: glob characters are escaped (`file[1].txt` would also
+ * match file1.txt) and so are trailing spaces, which git otherwise drops. The
+ * leading / already keeps a name starting with # or ! from reading as a
+ * comment or a negation.
+ */
 export function toIgnorePattern(path: string): string {
   const normalized = path.replace(/\\/g, '/').replace(/^\.\//, '')
-  return normalized.startsWith('/') ? normalized : `/${normalized}`
+  // One pass: glob characters, the backslash itself (none is left after the
+  // line above, but an escaper that skipped it would turn a "\" into an escape)
+  // and each space that only has spaces after it.
+  const escaped = normalized.replace(/[\\*?[\]]| (?= *$)/g, (c) => `\\${c}`)
+  return escaped.startsWith('/') ? escaped : `/${escaped}`
 }
 
 /** A folder as the OS writes it: git prints worktree paths with forward slashes, even on Windows. */

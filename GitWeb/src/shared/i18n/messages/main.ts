@@ -71,6 +71,8 @@ const ptBR = {
     lastCommitChanged: 'O último commit mudou desde a aprovação. Peça de novo para ver o commit atual.',
     mergeInProgress: 'Há um merge em andamento. Conclua ou aborte o merge antes de desfazer um commit.',
     noOperationInProgress: 'Não há merge, rebase, cherry-pick nem revert em andamento para abortar.',
+    stashMoved: (ref: string) =>
+      `Nada foi feito: ${ref} já não é o stash escolhido (outro stash foi criado ou removido nesse meio-tempo). Confira a lista e tente de novo.`,
     nothingToContinue: 'Não há rebase, cherry-pick nem revert em andamento para continuar. Um merge termina com um commit.',
     skipNotEmpty: 'O commit em que a operação parou ainda tem mudanças: pular jogaria fora essas mudanças. Continue em vez de pular.',
     notConflicted: (path: string) => `"${path}" não está em conflito.`,
@@ -272,6 +274,8 @@ const en: MainMessages = {
     lastCommitChanged: 'The last commit changed since it was approved. Ask again to see the current commit.',
     mergeInProgress: 'A merge is in progress. Finish or abort the merge before undoing a commit.',
     noOperationInProgress: 'No merge, rebase, cherry-pick or revert is in progress to abort.',
+    stashMoved: (ref) =>
+      `Nothing was done: ${ref} is no longer the chosen stash (another stash was created or removed meanwhile). Check the list and try again.`,
     nothingToContinue: 'No rebase, cherry-pick or revert is in progress to continue. A merge ends with a commit.',
     skipNotEmpty: 'The commit the operation stopped on still has changes: skipping would throw them away. Continue instead of skipping.',
     notConflicted: (path) => `"${path}" is not in conflict.`,
@@ -469,6 +473,8 @@ const es: MainMessages = {
     lastCommitChanged: 'El último commit cambió desde la aprobación. Pídelo de nuevo para ver el commit actual.',
     mergeInProgress: 'Hay un merge en curso. Termina o aborta el merge antes de deshacer un commit.',
     noOperationInProgress: 'No hay merge, rebase, cherry-pick ni revert en curso para abortar.',
+    stashMoved: (ref) =>
+      `No se hizo nada: ${ref} ya no es el stash elegido (se creó o eliminó otro stash mientras tanto). Revisa la lista e inténtalo de nuevo.`,
     nothingToContinue: 'No hay rebase, cherry-pick ni revert en curso para continuar. Un merge termina con un commit.',
     skipNotEmpty: 'El commit en el que se detuvo la operación todavía tiene cambios: saltarlo los descartaría. Continúa en lugar de saltarlo.',
     notConflicted: (path) => `"${path}" no está en conflicto.`,

@@ -187,9 +187,10 @@ export interface Api {
 
     stashList: (cwd: string) => Promise<StashEntry[]>
     stashPush: (cwd: string, message: string) => Promise<void>
-    stashApply: (cwd: string, ref: string) => Promise<void>
-    stashPop: (cwd: string, ref: string) => Promise<void>
-    stashDrop: (cwd: string, ref: string) => Promise<void>
+    /** hash: the stash commit chosen; refused if ref no longer names it. */
+    stashApply: (cwd: string, ref: string, hash?: string) => Promise<void>
+    stashPop: (cwd: string, ref: string, hash?: string) => Promise<void>
+    stashDrop: (cwd: string, ref: string, hash?: string) => Promise<void>
     addToGitIgnore: (cwd: string, patterns: string[]) => Promise<{ success: boolean; message: string }>
     stopTracking: (cwd: string, paths: string[]) => Promise<{ success: boolean; message: string }>
     /** Keeps one path of a case collision; `source` is a version's path or CASE_COLLISION_DISK_SOURCE. */
