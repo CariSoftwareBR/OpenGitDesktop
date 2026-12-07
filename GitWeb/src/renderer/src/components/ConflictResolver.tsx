@@ -46,20 +46,17 @@ function WholeFileConflict({ path, text }: { path: string; text: string | null }
   const resolveConflict = useRepoStore((s) => s.resolveConflict)
   const isBusy = useRepoStore((s) => s.isBusy)
   const setError = useRepoStore((s) => s.setError)
+  const rebasing = useRepoStore((s) => s.status?.operation === 'rebase')
   const t = useT().ui
   const [sides, setSides] = useState<ConflictSides | null>(null)
-  const [rebasing, setRebasing] = useState(false)
 
   useEffect(() => {
     if (!repoPath) return
     let current = true
     // No fallback: buttons that guessed the sides could write over the wrong one.
-    Promise.all([window.api.git.conflictSides(repoPath, path), window.api.git.operationInProgress(repoPath)])
-      .then(([found, operation]) => {
-        if (!current) return
-        setSides(found)
-        setRebasing(operation === 'rebase')
-      })
+    window.api.git
+      .conflictSides(repoPath, path)
+      .then((found) => current && setSides(found))
       .catch((err: unknown) => current && setError(err instanceof Error ? err.message : String(err)))
     return () => {
       current = false

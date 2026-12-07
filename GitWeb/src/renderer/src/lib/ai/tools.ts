@@ -678,7 +678,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'merge_abort': {
       const repoPath = await requireCurrentRepo()
-      const [status, operation] = await Promise.all([window.api.git.status(repoPath), window.api.git.operationInProgress(repoPath)])
+      const status = await window.api.git.status(repoPath)
+      const operation = status.operation ?? null
       const conflicted = status.entries.filter(isConflicted).map((e) => e.path)
       // Conflicts with nothing in progress come from a stash that was applied.
       if (!operation) throw new Error(conflicted.length > 0 ? t.stashConflictNoAbort : t.noOperationToAbort)
@@ -697,7 +698,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'continue_operation': {
       const repoPath = await requireCurrentRepo()
-      const [status, operation] = await Promise.all([window.api.git.status(repoPath), window.api.git.operationInProgress(repoPath)])
+      const status = await window.api.git.status(repoPath)
+      const operation = status.operation ?? null
       if (operation === null || operation === 'merge') throw new Error(t.nothingToContinue)
       const conflicted = status.entries.filter(isConflicted).map((e) => e.path)
       if (conflicted.length > 0) throw new Error(t.continueUnresolved(conflicted.join(', ')))
