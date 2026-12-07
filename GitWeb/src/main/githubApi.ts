@@ -322,12 +322,15 @@ export async function listPullRequests(
   host: string,
   owner: string,
   repo: string,
-  state: PullRequestState = 'open'
+  state: PullRequestState = 'open',
+  /** Only PRs from this branch of owner/repo, however old. */
+  headBranch?: string
 ): Promise<PullRequest[]> {
   const token = await requireToken(host)
+  const head = headBranch ? `&head=${encodeURIComponent(`${owner}:${headBranch}`)}` : ''
   const prs = await request<ApiPullRequest[]>(
     host,
-    `/repos/${owner}/${repo}/pulls?state=${state}&per_page=50`,
+    `/repos/${owner}/${repo}/pulls?state=${state}&per_page=50${head}`,
     token
   )
   return prs.map(toPullRequest)
@@ -639,12 +642,14 @@ export async function mergePullRequest(
   number: number,
   method: MergeMethod,
   commitTitle?: string,
-  commitMessage?: string
+  commitMessage?: string,
+  /** GitHub refuses the merge (409) if the PR head is no longer this commit. */
+  sha?: string
 ): Promise<void> {
   const token = await requireToken(host)
   await request(host, `/repos/${owner}/${repo}/pulls/${number}/merge`, token, {
     method: 'PUT',
-    body: JSON.stringify({ merge_method: method, commit_title: commitTitle, commit_message: commitMessage })
+    body: JSON.stringify({ merge_method: method, commit_title: commitTitle, commit_message: commitMessage, sha })
   })
 }
 

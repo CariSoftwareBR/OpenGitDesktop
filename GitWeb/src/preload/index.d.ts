@@ -257,7 +257,7 @@ export interface Api {
     removeCollaborator: (host: string, owner: string, repo: string, username: string) => Promise<void>
     cancelRepositoryInvitation: (host: string, owner: string, repo: string, invitationId: number) => Promise<void>
 
-    listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState) => Promise<PullRequest[]>
+    listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>
     getPullRequestStatus: (host: string, owner: string, repo: string, number: number) => Promise<PullRequestStatus>
@@ -282,7 +282,8 @@ export interface Api {
       number: number,
       method: MergeMethod,
       title?: string,
-      message?: string
+      message?: string,
+      sha?: string
     ) => Promise<void>
     setPullRequestState: (
       host: string,

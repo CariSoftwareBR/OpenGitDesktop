@@ -494,7 +494,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
     case 'merge_pull_request': {
       const number = Number(a.pull_request_number)
       if (!number) throw new Error(t.paramRequired('pull_request_number'))
-      const mergeMethod = (a.merge_method as 'merge' | 'squash' | 'rebase' | undefined) ?? 'merge'
+      const mergeMethod = a.merge_method || 'merge'
+      if (!['merge', 'squash', 'rebase'].includes(mergeMethod)) throw new Error(t.mergeMethodInvalid(mergeMethod))
       const { host, owner, repo } = requireGitHubRemote()
       const pr = await window.api.github.getPullRequest(host, owner, repo, number)
       const status = pr.draft ? 'draft' : pr.state
@@ -534,11 +535,14 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
             { label: t.sourceTarget, value: `${pr.headRef} -> ${pr.baseRef}` },
             { label: t.mergeable, value: mergeability },
             { label: t.method, value: mergeMethod },
-            { label: t.fieldCommitTitle, value: a.commit_title || t.githubDefault }
+            { label: t.fieldCommitTitle, value: a.commit_title || t.githubDefault },
+            { label: t.fieldCommitMessage, value: a.commit_message || t.githubDefault }
           ],
           warning
         },
-        resolvedArgs: a
+        // The head shown here: anything pushed to the PR after the card
+        // appeared makes GitHub refuse the merge instead of landing unseen.
+        resolvedArgs: { ...a, merge_method: mergeMethod, head_sha: pr.headSha }
       }
     }
 
@@ -730,7 +734,26 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
       const autoStage = staged.length === 0
       const filesToShow = autoStage ? unstaged : staged
-      if (filesToShow.length === 0) throw new Error(t.nothingToCommit)
+      const appSettingsForPush = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
+      // The commit-and-push setting makes the commit push too: the card says so.
+      const pushNote = appSettingsForPush.commitAndPush ? t.commitAlsoPushes(status.branch ?? '?') : undefined
+      if (filesToShow.length === 0) {
+        // Every conflict resolved by keeping the current branch's side leaves
+        // nothing to stage, yet the merge still needs its commit. git has the
+        // message ready ("Merge branch …"); an empty summary makes it use it.
+        if (!status.mergeInProgress) throw new Error(t.nothingToCommit)
+        return {
+          preview: {
+            headline: t.concludeMergeHeadline,
+            fields: [
+              { label: t.fieldBranch, value: status.branch ?? '?' },
+              { label: t.messageSummary, value: t.gitMergeMessage }
+            ],
+            warning: pushNote
+          },
+          resolvedArgs: { summary: '', description: '', auto_stage: 'false', paths: '[]' }
+        }
+      }
 
       // Also before the approval card. Auto-stage scans what it is about to
       // add, untracked files included. Block: the model hears why and can
@@ -766,9 +789,16 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
             { label: t.messageSummary, value: suggestion.summary },
             { label: t.description, value: suggestion.description || t.emptyFeminine }
           ],
-          warning: [sensitiveWarning, autoStage ? t.autoStageWarning : undefined].filter(Boolean).join(' ') || undefined
+          warning: [sensitiveWarning, autoStage ? t.autoStageWarning : undefined, pushNote].filter(Boolean).join(' ') || undefined
         },
-        resolvedArgs: { summary: suggestion.summary, description: suggestion.description, auto_stage: autoStage ? 'true' : 'false' }
+        // Exactly the files the card lists: a file that shows up while the
+        // card waits (a new .env) is not staged along with them.
+        resolvedArgs: {
+          summary: suggestion.summary,
+          description: suggestion.description,
+          auto_stage: autoStage ? 'true' : 'false',
+          paths: JSON.stringify(autoStage ? filesToShow.map((f) => f.path) : [])
+        }
       }
     }
 
@@ -1589,8 +1619,13 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       // swallows API errors into a stale list. It also must not move the
       // user's filter.
       const { host, owner, repo: repoName } = requireGitHubRemote()
-      let list = await window.api.github.listPullRequests(host, owner, repoName, prStateArg(a.state))
-      if (a.head_branch) list = list.filter((p) => p.headRef === a.head_branch)
+      const state = prStateArg(a.state)
+      let list = await window.api.github.listPullRequests(host, owner, repoName, state, a.head_branch || undefined)
+      // GitHub's head filter only covers branches in this repo: a fork's PR
+      // with that branch name is looked for in the newest page instead.
+      if (a.head_branch && list.length === 0) {
+        list = (await window.api.github.listPullRequests(host, owner, repoName, state)).filter((p) => p.headRef === a.head_branch)
+      }
       if (list.length === 0) return t.noPrsFound
       return list.map((p) => `#${p.number} [${p.draft ? 'draft' : p.state}] ${p.title} (${p.headRef} -> ${p.baseRef})`).join('\n')
     }
@@ -1725,8 +1760,17 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'merge_pull_request': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.pull_request_number)
-      const method = (a.merge_method as 'merge' | 'squash' | 'rebase' | undefined) ?? 'merge'
-      await window.api.github.mergePullRequest(host, owner, repoName, number, method, a.commit_title || undefined, a.commit_message || undefined)
+      const method = a.merge_method as 'merge' | 'squash' | 'rebase'
+      await window.api.github.mergePullRequest(
+        host,
+        owner,
+        repoName,
+        number,
+        method,
+        a.commit_title || undefined,
+        a.commit_message || undefined,
+        a.head_sha || undefined
+      )
       return t.prMergedOk(number)
     }
 
@@ -1757,6 +1801,8 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'merge_branch': {
       await repo.mergeBranch(a.source_branch)
       const mergeError = useRepoStore.getState().error
+      // Conflicts are a result the model works from; anything else is a refusal.
+      if (mergeError && !(useRepoStore.getState().status?.entries ?? []).some(isConflicted)) throw new Error(mergeError)
       return mergeError ? t.mergeProblems(mergeError) : t.branchMerged(a.source_branch)
     }
 
@@ -1781,16 +1827,23 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'commit': {
+      const repoPath = await requireCurrentRepo()
+      // An error banner left from an earlier action would read as this one failing.
+      useRepoStore.setState({ error: null })
       if (a.auto_stage === 'true') {
-        const repoPath = await requireCurrentRepo()
-        const status = await window.api.git.status(repoPath)
-        const unstagedPaths = status.entries.filter((e) => e.index === ' ' || e.index === '?').map((e) => e.path)
-        await repo.stagePaths(unstagedPaths)
+        await repo.stagePaths(JSON.parse(a.paths || '[]') as string[])
         if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.stageFailed)
       }
+      const [before] = await window.api.git.log(repoPath, 1)
       await repo.commitChanges(a.summary, a.description ?? '')
-      if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.commitFailed)
-      return t.commitCreated(a.summary)
+      const error = useRepoStore.getState().error
+      const [after] = await window.api.git.log(repoPath, 1)
+      // The commit landed even if the push that follows it (commit-and-push) failed.
+      if (after && after.hash !== before?.hash) {
+        const created = a.summary ? t.commitCreated(a.summary) : t.mergeConcluded
+        return error ? `${created}\n${error}` : created
+      }
+      throw new Error(error ?? t.commitFailed)
     }
 
     case 'undo_last_commit': {

@@ -132,6 +132,11 @@ export interface UiToolCall {
   // branch, etc.) — this, not the model's raw arguments, is what actually
   // gets executed on approval.
   resolvedArgs: Record<string, string>
+  /**
+   * The repository open when the card was prepared. Execute acts on whatever
+   * repo is open: approving after switching would run it on another one.
+   */
+  repoPath: string | null
   status: ToolCallStatus
   result?: string
   /** Card the chat draws for the result; the model only ever sees `result`. */
@@ -904,6 +909,12 @@ async function runToolCall(
 ): Promise<{ blocked: boolean }> {
   updateToolCall(set, messageId, callId, 'running', uiCall.result ?? '')
 
+  const openRepo = useRepoStore.getState().currentRepoPath
+  if (toolSeverity(uiCall.call.name) !== 'read' && uiCall.repoPath !== openRepo) {
+    updateToolCall(set, messageId, callId, 'failed', getT().stores.actionRepoChanged(uiCall.repoPath ?? '—'))
+    return { blocked: false }
+  }
+
   let result: string
   let visual: ToolVisual | undefined
   let status: ToolCallStatus
@@ -994,14 +1005,16 @@ async function continueIfAllResolved(
 async function buildUiToolCalls(calls: ToolCallRequest[]): Promise<UiToolCall[]> {
   return Promise.all(
     calls.map(async (call): Promise<UiToolCall> => {
+      const repoPath = useRepoStore.getState().currentRepoPath
       try {
         const { preview, resolvedArgs } = await prepareToolCall(call)
-        return { call, preview, resolvedArgs, status: 'pending' }
+        return { call, preview, resolvedArgs, repoPath, status: 'pending' }
       } catch (err) {
         const failed: UiToolCall = {
           call,
           preview: { headline: getT().tools.label[call.name] ?? call.name, fields: [], severity: toolSeverity(call.name) },
           resolvedArgs: call.arguments,
+          repoPath,
           status: 'failed',
           result: err instanceof Error ? err.message : String(err),
           sensitive: err instanceof SensitiveBlockedError ? err.findings : undefined
