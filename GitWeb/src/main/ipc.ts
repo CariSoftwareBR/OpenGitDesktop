@@ -49,6 +49,7 @@ import {
   getStagedDiffAll,
   listRepoFiles,
   readFileForAgent,
+  realRepoRelativePath,
   getStatus,
   getUnstagedDiffAll,
   initRepository,
@@ -333,7 +334,9 @@ export function registerIpcHandlers(): void {
 
   handle('git:listFiles', (_e, cwd: string, pattern?: string) => listRepoFiles(cwd, pattern))
   handle('git:readFileForAgent', async (_e, cwd: string, path: string) => {
-    await assertAgentMayRead(path, sensitiveFileKind(path) !== null)
+    // The name the model gave and the file it really reads (a link or a Windows short name).
+    const real = await realRepoRelativePath(cwd, path)
+    await assertAgentMayRead(path, sensitiveFileKind(path) !== null || sensitiveFileKind(real) !== null)
     return readFileForAgent(cwd, path)
   })
 
