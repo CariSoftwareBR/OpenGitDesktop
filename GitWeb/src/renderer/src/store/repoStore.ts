@@ -12,6 +12,7 @@ import {
 import type {
   BranchInfo,
   CommitFile,
+  ConflictSide,
   GraphCommit,
   RebaseStep,
   RecentReposData,
@@ -33,6 +34,7 @@ import {
 import { useAppSettingsStore } from './appSettingsStore'
 import { getT } from '../lib/i18n'
 import { directPushBlock } from '../lib/branchProtection'
+import { readConflictedFile } from '../lib/conflicts'
 import { displayFolder, isInsidePath, joinPath, pathKey } from '../lib/path'
 import { extractHunkPatch, parseFileDiff } from '../../../shared/patch'
 
@@ -201,6 +203,8 @@ interface RepoState {
   popStash: (ref: string) => Promise<void>
   dropStash: (ref: string) => Promise<void>
   resolveConflict: (path: string, content: string) => Promise<void>
+  /** Keeps one side's whole file (or its deletion): for conflicts with no text blocks. */
+  resolveConflictWithSide: (path: string, side: ConflictSide) => Promise<void>
   selectCommit: (hash: string) => Promise<void>
   clearSelectedCommit: () => void
   selectCommitFile: (path: string) => Promise<void>
@@ -730,7 +734,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
 
     try {
       if (conflicted) {
-        const content = await window.api.fs.readRepoFile(repoPath, path)
+        // Missing when one side deleted the file: the resolver then offers whole sides.
+        const content = (await readConflictedFile(repoPath, path)) ?? ''
         if (!stillCurrent()) return
         set({ conflictContent: content })
         return
@@ -1271,7 +1276,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
-      await window.api.git.mergeAbort(currentRepoPath)
+      await window.api.git.abortOperation(currentRepoPath)
       set({ selectedFile: null, diffText: '', conflictContent: null })
       await get().refreshStatus()
     } catch (err) {
@@ -1457,6 +1462,21 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       await window.api.git.stage([path], currentRepoPath)
       // Status first: clearing the selection while the list still shows the
       // file as conflicted let the auto-select re-open it with its new content.
+      await get().refreshStatus()
+      set({ selectedFile: null, conflictContent: null })
+    } catch (err) {
+      set({ error: describeError(err) })
+    } finally {
+      set({ isBusy: false })
+    }
+  },
+
+  resolveConflictWithSide: async (path: string, side: ConflictSide) => {
+    const { currentRepoPath } = get()
+    if (!currentRepoPath) return
+    set({ isBusy: true, error: null })
+    try {
+      await window.api.git.resolveConflictWithSide(currentRepoPath, path, side)
       await get().refreshStatus()
       set({ selectedFile: null, conflictContent: null })
     } catch (err) {

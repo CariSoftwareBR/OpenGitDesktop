@@ -27,6 +27,9 @@ import type {
   TagInfo,
   GitIdentity,
   GitResult,
+  GitOperation,
+  ConflictSide,
+  ConflictSides,
   RecentReposData,
   RepoStatus,
   RepoUpdateResult,
@@ -237,7 +240,12 @@ const api = {
       invoke('git:updateToDefaultBranch', cwd),
 
     merge: (branchName: string, cwd: string): Promise<GitResult> => invoke('git:merge', branchName, cwd),
-    mergeAbort: (cwd: string): Promise<void> => invoke('git:mergeAbort', cwd),
+    abortOperation: (cwd: string): Promise<void> => invoke('git:abortOperation', cwd),
+    operationInProgress: (cwd: string): Promise<GitOperation | null> => invoke('git:operationInProgress', cwd),
+    continueOperation: (cwd: string): Promise<GitResult> => invoke('git:continueOperation', cwd),
+    conflictSides: (cwd: string, path: string): Promise<ConflictSides> => invoke('git:conflictSides', cwd, path),
+    resolveConflictWithSide: (cwd: string, path: string, side: ConflictSide): Promise<void> =>
+      invoke('git:resolveConflictWithSide', cwd, path, side),
     conflictDiff3: (cwd: string, path: string): Promise<string | null> => invoke('git:conflictDiff3', cwd, path),
 
     stashList: (cwd: string): Promise<StashEntry[]> => invoke('git:stashList', cwd),

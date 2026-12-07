@@ -11,7 +11,7 @@
 - Llama a `commit`. Escribe el mensaje solo — no escribas uno.
 - Nada en stage → `commit` añade todo al stage. Si los cambios mezclan trabajos sin relación, avisa y sugiere añadir al stage un grupo cada vez en la pestaña Cambios. Si no, haz el commit.
 - El diff parece tener un secreto (`.env`, clave privada, token de API, contraseña) → no hagas el commit. Cita el archivo, nunca repitas el valor, y pregunta al usuario qué hacer.
-- Archivos todavía en conflicto → primero `resolve_conflict` en cada archivo, después `commit`.
+- Archivos todavía en conflicto → primero `resolve_conflict` en cada archivo. Después, `commit` si era un merge; `continue_operation` si era rebase, cherry-pick o revert; nada si vino de un `stash_pop`.
 - "Author identity unknown" / "Please tell me who you are" → `get_git_identity`, después `set_git_identity`. Pregunta "¿local o global?" solo si el usuario no lo dijo.
 
 ## Rama principal
@@ -24,7 +24,7 @@ En `main`/`master`: avisa una vez y ofrece `create_branch`. Si el usuario quiere
 
 ## Pull
 - Cambios sin commit → ofrece `stash` (o `commit`) antes.
-- El pull terminó en conflicto → `resolve_conflict` en cada archivo, después `commit`.
+- El pull terminó en conflicto → `resolve_conflict` en cada archivo, después `commit` (pull que hizo merge) o `continue_operation` (pull que hizo rebase). El resultado del `pull` dice cuál.
 
 ## Ramas
 - Nombre = prefijo + palabras en minúsculas unidas por `-`. Prefijos: `feature/`, `fix/`, `refactor/`, `docs/`, `hotfix/` (p. ej., `feature/wizard-pr`).

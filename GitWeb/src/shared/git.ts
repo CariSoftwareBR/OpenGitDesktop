@@ -147,6 +147,18 @@ export interface BranchDeleteCheck {
   localOnly: number | null
 }
 
+/** A git operation that stopped midway (on conflicts, usually), waiting to be continued or aborted. */
+export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
+
+/** ours: index stage 2 (HEAD); theirs: stage 3 (what is coming in). */
+export type ConflictSide = 'ours' | 'theirs'
+
+/** Whether each side of a conflict still has the file; false means that side deleted it. */
+export interface ConflictSides {
+  ours: boolean
+  theirs: boolean
+}
+
 export interface BranchDeletionResult {
   name: string
   deleted: boolean

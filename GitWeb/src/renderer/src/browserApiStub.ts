@@ -539,7 +539,11 @@ function installBrowserApiStub(): void {
         commitsPulled: 3
       }),
       merge: async () => okGit(),
-      mergeAbort: async () => undefined,
+      abortOperation: async () => undefined,
+      operationInProgress: async () => null,
+      continueOperation: async () => ({ stdout: '', stderr: '', exitCode: 0 }),
+      conflictSides: async () => ({ ours: true, theirs: true }),
+      resolveConflictWithSide: async () => undefined,
       conflictDiff3: async () => null,
       stashList: async () => [],
       stashPush: async () => undefined,

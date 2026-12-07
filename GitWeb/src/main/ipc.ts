@@ -1,6 +1,10 @@
 import { ipcMain, app, BrowserWindow, Notification, type WebContents, type WebFrameMain } from 'electron'
 import {
-  abortMerge,
+  abortOperation,
+  getOperationInProgress,
+  continueOperation,
+  getConflictSides,
+  resolveConflictWithSide,
   getConflictDiff3,
   applyPatch,
   applyStash,
@@ -118,7 +122,7 @@ import { sendChatRequest, sendToolAwareChatRequest, listModels, abortChatRequest
 import { detectHarnesses } from './harness'
 import type { AiSettings, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ToolDefinition } from '../shared/aiChat'
-import type { RebaseStep } from '../shared/git'
+import type { ConflictSide, RebaseStep } from '../shared/git'
 import { withProjectCoAuthor, type AppSettings } from '../shared/settings'
 import { checkForUpdates, getUpdateStatus, quitAndInstall } from './updater'
 import { applyProfileToRepo, getIdentityOverview, saveIdentityProfiles, setGlobalIdentity, setIdentityKeepingProfiles } from './gitIdentity'
@@ -348,7 +352,13 @@ export function registerIpcHandlers(): void {
 
   handle('git:merge', (_e, branchName: string, cwd: string) => mergeBranch(branchName, cwd))
   handle('git:revertCommit', (_e, hash: string, cwd: string) => revertCommit(hash, cwd))
-  handle('git:mergeAbort', (_e, cwd: string) => abortMerge(cwd))
+  handle('git:abortOperation', (_e, cwd: string) => abortOperation(cwd))
+  handle('git:operationInProgress', (_e, cwd: string) => getOperationInProgress(cwd))
+  handle('git:continueOperation', (_e, cwd: string) => continueOperation(cwd))
+  handle('git:conflictSides', (_e, cwd: string, path: string) => getConflictSides(cwd, path))
+  handle('git:resolveConflictWithSide', (_e, cwd: string, path: string, side: ConflictSide) =>
+    resolveConflictWithSide(cwd, path, side)
+  )
   handle('git:conflictDiff3', (_e, cwd: string, path: string) => getConflictDiff3(cwd, path))
 
   handle('git:stashList', (_e, cwd: string) => listStashes(cwd))

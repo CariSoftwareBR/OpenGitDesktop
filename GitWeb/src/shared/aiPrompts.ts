@@ -1092,7 +1092,7 @@ const SCM_SKILL_TRIGGERS: { id: ScmSkillId; tools: Set<string>; pattern: RegExp;
   },
   {
     id: 'merge-branch',
-    tools: new Set(['merge_branch', 'merge_abort', 'resolve_conflict']),
+    tools: new Set(['merge_branch', 'merge_abort', 'continue_operation', 'resolve_conflict']),
     pattern: /\b(merge\w*|mescl\w*|fusion\w*|fusi[oó]n|conflit\w*|conflict\w*)\b/i
   },
   {

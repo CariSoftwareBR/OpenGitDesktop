@@ -33,6 +33,9 @@ import type {
   TagInfo,
   GitIdentity,
   GitResult,
+  GitOperation,
+  ConflictSide,
+  ConflictSides,
   RepoStatus,
   RepoUpdateResult,
   RepoUpdateStatus,
@@ -1945,8 +1948,92 @@ export async function mergeBranch(branchName: string, cwd: string): Promise<GitR
   return runGit(['merge', '--no-edit', branchName], cwd)
 }
 
-export async function abortMerge(cwd: string): Promise<void> {
-  throwOnFailure(await runGit(['merge', '--abort'], cwd), ['merge', '--abort'])
+/**
+ * The merge, rebase, cherry-pick or revert that stopped midway (on conflicts,
+ * usually), or null. A rebase is told by its folder only: git leaves
+ * REBASE_HEAD behind after the rebase is over.
+ */
+export async function getOperationInProgress(cwd: string): Promise<GitOperation | null> {
+  const gitDir = await readGit(['rev-parse', '--absolute-git-dir'], cwd)
+  if (gitDir.exitCode === 0) {
+    for (const dir of ['rebase-merge', 'rebase-apply']) {
+      try {
+        await access(join(gitDir.stdout.trim(), dir))
+        // rebase-apply is also `git am`'s folder; this app neither starts nor continues one.
+        if (dir === 'rebase-apply' && (await access(join(gitDir.stdout.trim(), dir, 'applying')).then(() => true, () => false))) break
+        return 'rebase'
+      } catch {
+        // not present
+      }
+    }
+  }
+  const heads: [string, GitOperation][] = [
+    ['MERGE_HEAD', 'merge'],
+    ['CHERRY_PICK_HEAD', 'cherry-pick'],
+    ['REVERT_HEAD', 'revert']
+  ]
+  for (const [ref, operation] of heads) {
+    if ((await readGit(['rev-parse', '-q', '--verify', ref], cwd)).exitCode === 0) return operation
+  }
+  return null
+}
+
+/** Aborts the operation in progress, back to where it started (`git <operation> --abort`). */
+export async function abortOperation(cwd: string): Promise<void> {
+  const operation = await getOperationInProgress(cwd)
+  if (!operation) throw new Error(tMain().git.noOperationInProgress)
+  const args = [operation, '--abort']
+  throwOnFailure(await runGit(args, cwd), args)
+}
+
+/**
+ * Continues a rebase, cherry-pick or revert once its conflicts are resolved,
+ * keeping each commit's own message (GIT_EDITOR=true skips the editor). A
+ * merge is not continued here: it ends with a commit. The result comes back
+ * as is: a rebase can stop again on the next commit's conflicts.
+ */
+export async function continueOperation(cwd: string): Promise<GitResult> {
+  const operation = await getOperationInProgress(cwd)
+  if (operation === null || operation === 'merge') throw new Error(tMain().git.nothingToContinue)
+  return runGit([operation, '--continue'], cwd, { extraEnv: { GIT_EDITOR: 'true' } })
+}
+
+/** A pathspec that matches this one path: `[ab].txt` or `*.png` are file names here, not globs. */
+function literalPath(relativePath: string): string {
+  return `:(literal)${relativePath}`
+}
+
+/**
+ * Which sides of a conflicted path still have the file: index stage 2 (ours,
+ * HEAD) and 3 (theirs, what is coming in). A missing side deleted it.
+ */
+export async function getConflictSides(cwd: string, relativePath: string): Promise<ConflictSides> {
+  const listed = await readGit(['ls-files', '-u', '-z', '--', literalPath(relativePath)], cwd)
+  throwOnFailure(listed, ['ls-files', '-u'])
+  // Each record: "<mode> <object> <stage><TAB><path>".
+  const stages = new Set(
+    listed.stdout
+      .split('\0')
+      .filter(Boolean)
+      .map((record) => record.split('\t')[0].split(' ')[2])
+  )
+  if (stages.size === 0) throw new Error(tMain().git.notConflicted(relativePath))
+  return { ours: stages.has('2'), theirs: stages.has('3') }
+}
+
+/**
+ * Ends a conflict by keeping one side's whole file — for what has no text
+ * blocks to pick from (binary files, one side deleted the file). When that
+ * side deleted it, keeping it means accepting the deletion.
+ */
+export async function resolveConflictWithSide(cwd: string, relativePath: string, side: ConflictSide): Promise<void> {
+  const sides = await getConflictSides(cwd, relativePath)
+  if (sides[side]) {
+    throwOnFailure(await runGit(['checkout', `--${side}`, '--', literalPath(relativePath)], cwd), ['checkout', `--${side}`])
+    throwOnFailure(await runGit(['add', '--', literalPath(relativePath)], cwd), ['add'])
+  } else {
+    throwOnFailure(await runGit(['rm', '-q', '--', literalPath(relativePath)], cwd), ['rm'])
+  }
 }
 
 /**
@@ -2569,23 +2656,6 @@ export async function getLatestTag(cwd: string, ref = 'HEAD', strict = false): P
 
 const MAX_LOCAL_REBASE_COMMITS = 100
 
-async function operationInProgress(cwd: string): Promise<boolean> {
-  for (const ref of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD']) {
-    if ((await readGit(['rev-parse', '-q', '--verify', ref], cwd)).exitCode === 0) return true
-  }
-  const gitDir = await readGit(['rev-parse', '--absolute-git-dir'], cwd)
-  if (gitDir.exitCode === 0) {
-    for (const dir of ['rebase-merge', 'rebase-apply']) {
-      try {
-        await access(join(gitDir.stdout.trim(), dir))
-        return true
-      } catch {
-        // not present
-      }
-    }
-  }
-  return false
-}
 
 export async function getLocalRebaseInfo(cwd: string): Promise<LocalRebaseInfo> {
   const branchResult = await readGit(['symbolic-ref', '--short', '-q', 'HEAD'], cwd)
@@ -2608,7 +2678,7 @@ export async function getLocalRebaseInfo(cwd: string): Promise<LocalRebaseInfo> 
   if (parent.exitCode !== 0) return { ...info, blocked: 'root' }
   const withBase = { ...info, base: parent.stdout.trim() }
 
-  if (await operationInProgress(cwd)) return { ...withBase, blocked: 'operationInProgress' }
+  if ((await getOperationInProgress(cwd)) !== null) return { ...withBase, blocked: 'operationInProgress' }
   const dirty = await readGit(['status', '--porcelain', '--untracked-files=no'], cwd)
   if (dirty.stdout.trim()) return { ...withBase, blocked: 'dirty' }
   return withBase

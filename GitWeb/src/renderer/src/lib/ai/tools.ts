@@ -21,7 +21,7 @@ import {
   type WorktreeInfo
 } from '../../../../shared/git'
 import { defaultCaseChoice } from '../../components/CaseCollisionDialog'
-import { attachBaseLines, parseConflictBlocks, renderResolvedWithChoices, type ConflictBlock } from '../conflicts'
+import { attachBaseLines, parseConflictBlocks, readConflictedFile, renderResolvedWithChoices, type ConflictBlock } from '../conflicts'
 import type { ToolCallRequest } from '../../../../shared/aiChat'
 import { getFmt, getT } from '../i18n'
 import { parseRebasePlan, validateRebasePlan, type RebasePlanProblem } from '../../../../shared/gitParsing'
@@ -63,6 +63,7 @@ const WRITE_TOOLS = new Set([
   'ignore_files',
   'fix_case_collision',
   'merge_abort',
+  'continue_operation',
   'resolve_conflict',
   'create_branch',
   'switch_branch',
@@ -85,7 +86,7 @@ const WRITE_TOOLS = new Set([
 // Tools that add commits to, move or publish the current branch. The
 // protected-branch rule (Settings › Ações da IA) refuses them before the
 // approval card exists — approval cannot override it.
-const CURRENT_BRANCH_WRITE_TOOLS = new Set(['commit', 'undo_last_commit', 'push', 'merge_branch', 'reorganize_local_commits'])
+const CURRENT_BRANCH_WRITE_TOOLS = new Set(['commit', 'continue_operation', 'undo_last_commit', 'push', 'merge_branch', 'reorganize_local_commits'])
 
 /** A Settings rule stopped the action; the chat shows it like any failed proposal, and the log records it as blocked. */
 export class AiRuleBlockedError extends Error {
@@ -100,6 +101,15 @@ export class AiRuleBlockedError extends Error {
 function currentBranchName(): string | null {
   const repo = useRepoStore.getState()
   return repo.status?.branch ?? repo.branches.find((b) => b.isCurrent)?.name ?? null
+}
+
+/**
+ * Moving HEAD in the middle of a merge, rebase, cherry-pick or revert tangles
+ * it (an undo mid-rebase folds into the stopped commit): finish or abort first.
+ */
+async function assertNoOperation(repoPath: string): Promise<void> {
+  const operation = await window.api.git.operationInProgress(repoPath)
+  if (operation) throw new Error(getT().tools.operationInProgressBlocked(operation))
 }
 
 function protectedBranches(): string[] {
@@ -632,6 +642,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const source = a.source_branch
       if (!source) throw new Error(t.paramRequired('source_branch'))
       const repoPath = await requireCurrentRepo()
+      await assertNoOperation(repoPath)
       const status = await window.api.git.status(repoPath)
       const current = status.branch ?? '?'
 
@@ -667,21 +678,32 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'merge_abort': {
       const repoPath = await requireCurrentRepo()
-      const status = await window.api.git.status(repoPath)
+      const [status, operation] = await Promise.all([window.api.git.status(repoPath), window.api.git.operationInProgress(repoPath)])
       const conflicted = status.entries.filter(isConflicted).map((e) => e.path)
-      if (conflicted.length === 0) {
-        throw new Error(t.noMergeToAbort)
-      }
+      // Conflicts with nothing in progress come from a stash that was applied.
+      if (!operation) throw new Error(conflicted.length > 0 ? t.stashConflictNoAbort : t.noOperationToAbort)
       return {
         preview: {
-          headline: t.abortHeadline,
+          headline: t.abortHeadline(operation),
           fields: [
             { label: t.fieldBranch, value: status.branch ?? '?' },
-            { label: t.conflictedFiles(conflicted.length), value: formatFileList(conflicted) }
+            ...(conflicted.length > 0 ? [{ label: t.conflictedFiles(conflicted.length), value: formatFileList(conflicted) }] : [])
           ],
-          warning: t.abortWarning
+          warning: t.abortWarning(operation)
         },
-        resolvedArgs: a
+        resolvedArgs: { operation }
+      }
+    }
+
+    case 'continue_operation': {
+      const repoPath = await requireCurrentRepo()
+      const [status, operation] = await Promise.all([window.api.git.status(repoPath), window.api.git.operationInProgress(repoPath)])
+      if (operation === null || operation === 'merge') throw new Error(t.nothingToContinue)
+      const conflicted = status.entries.filter(isConflicted).map((e) => e.path)
+      if (conflicted.length > 0) throw new Error(t.continueUnresolved(conflicted.join(', ')))
+      return {
+        preview: { headline: t.continueHeadline(operation), fields: [], warning: t.continueWarning(operation) },
+        resolvedArgs: { operation }
       }
     }
 
@@ -691,6 +713,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (status.entries.some(isConflicted)) {
         throw new Error(t.unresolvedConflicts)
       }
+      const operation = await window.api.git.operationInProgress(repoPath)
+      if (operation && operation !== 'merge') throw new Error(t.commitDuringOperation(operation))
       // Before the approval card, so the model hears it and can offer
       // create_branch instead of the user approving a commit that cannot land.
       const block = await directPushBlock(status)
@@ -752,6 +776,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'undo_last_commit': {
       const repoPath = await requireCurrentRepo()
+      await assertNoOperation(repoPath)
       const status = await window.api.git.status(repoPath)
       if (status.mergeInProgress || status.entries.some(isConflicted)) {
         throw new Error(t.mergeInProgressUndo)
@@ -897,7 +922,27 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
         throw new Error(t.notConflicted(path))
       }
 
-      const content = await window.api.fs.readRepoFile(repoPath, path)
+      // A whole side instead of block by block: binary files, a side that deleted the file.
+      const keep = a.keep === 'ours' || a.keep === 'theirs' ? a.keep : null
+      if (keep) {
+        const sides = await window.api.git.conflictSides(repoPath, path)
+        const side = keep === 'ours' ? t.keepOurs : t.keepTheirs
+        return {
+          preview: {
+            headline: t.keepHeadline(path),
+            fields: [
+              { label: t.file, value: path },
+              { label: t.keepLabel, value: sides[keep] ? side : t.keepDeletion(side) }
+            ],
+            warning: t.keepWarning
+          },
+          resolvedArgs: { path, keep }
+        }
+      }
+
+      // Missing on disk: the side that deleted it won (modify/delete), so only a whole side fits.
+      const content = await readConflictedFile(repoPath, path)
+      if (content === null) throw new Error(t.noTextMarkers(path))
       // Binary guard: readRepoFile always decodes as utf-8, so a real binary
       // file yields garbled text rather than throwing — NUL bytes are the
       // same heuristic git itself uses to call a file "binary".
@@ -908,7 +953,21 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const parsed = parseConflictBlocks(content)
       const conflictBlocks = parsed.filter((b): b is ConflictBlock => b.type === 'conflict')
       if (conflictBlocks.length === 0) {
-        throw new Error(t.noTextMarkers(path))
+        // Both sides still have it and no markers are left: resolved by hand, staged as it is.
+        const sides = await window.api.git.conflictSides(repoPath, path)
+        if (!sides.ours || !sides.theirs) throw new Error(t.noTextMarkers(path))
+        const { settings } = await getActiveAiConfig()
+        return {
+          preview: {
+            headline: t.resolveHeadline(path),
+            fields: [
+              { label: t.file, value: path },
+              { label: t.proposedContent, value: '```\n' + truncate(content, settings.maxDiffChars) + '\n```' }
+            ],
+            warning: t.resolveAsIsWarning
+          },
+          resolvedArgs: { path, resolved_content: content }
+        }
       }
       // The merge base tells the model which side actually changed each value.
       // Optional: without it (add/add, an older git) the proposal still works.
@@ -916,7 +975,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const blocks = diff3 ? attachBaseLines(parsed, diff3) : parsed
 
       const { settings, apiKey } = await getActiveAiConfig()
-      const suggestion = await generateConflictResolution(chatToolAiConfig(settings), apiKey, path, blocks)
+      const instructions = a.instructions?.trim() || undefined
+      const suggestion = await generateConflictResolution(chatToolAiConfig(settings), apiKey, path, blocks, instructions)
 
       const choices = decisionsToChoices(suggestion.decisions.filter((d) => conflictBlocks.some((b) => b.id === d.id)))
       const resolvedContent = renderResolvedWithChoices(blocks, choices)
@@ -936,6 +996,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           headline: t.resolveHeadline(path),
           fields: [
             { label: t.file, value: path },
+            ...(instructions ? [{ label: t.instructionsLabel, value: instructions }] : []),
             { label: t.conflictBlocks(conflictBlocks.length), value: decisionLines.join('\n') },
             { label: t.aiSummary, value: suggestion.summary },
             { label: t.proposedContent, value: '```\n' + truncate(resolvedContent, settings.maxDiffChars) + '\n```' }
@@ -1230,6 +1291,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'pull': {
       const repoPath = await requireCurrentRepo()
+      await assertNoOperation(repoPath)
       const status = await window.api.git.status(repoPath)
       const branch = status.branch ?? '?'
       const localChanges = status.entries.length
@@ -1259,6 +1321,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const target = a.branch_name
       if (!target) throw new Error(t.paramRequired('branch_name'))
       const repoPath = await requireCurrentRepo()
+      await assertNoOperation(repoPath)
       const [status, branches] = await Promise.all([window.api.git.status(repoPath), window.api.git.branches(repoPath)])
       const current = status.branch ?? '?'
       if (current.toLowerCase() === target.toLowerCase()) throw new Error(t.alreadyOnBranch(target))
@@ -1292,7 +1355,9 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
     case 'stash_pop': {
       // Without a ref, the newest stash — read from git: the store's list is
       // only loaded once the Stash view or the Dashboard has been opened.
-      const ref = a.stash_ref || (await window.api.git.stashList(await requireCurrentRepo()))[0]?.ref
+      const repoPath = await requireCurrentRepo()
+      await assertNoOperation(repoPath)
+      const ref = a.stash_ref || (await window.api.git.stashList(repoPath))[0]?.ref
       if (!ref) throw new Error(t.noStash)
       return {
         preview: { headline: t.stashPopHeadline, fields: [{ label: 'Ref', value: ref }] },
@@ -1701,7 +1766,17 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       await repo.abortMerge()
       const error = useRepoStore.getState().error
       if (error) throw new Error(error)
-      return t.mergeAborted
+      return t.operationAborted(a.operation ?? 'merge')
+    }
+
+    case 'continue_operation': {
+      const repoPath = await requireCurrentRepo()
+      const result = await window.api.git.continueOperation(repoPath)
+      await Promise.all([repo.refreshStatus(), repo.refreshLog(), repo.refreshBranches()])
+      const conflicted = (useRepoStore.getState().status?.entries ?? []).filter(isConflicted).map((e) => e.path)
+      if (conflicted.length > 0) return t.operationStoppedAgain(a.operation, conflicted.join(', '))
+      if (result.exitCode !== 0) throw new Error(result.stderr.trim() || t.continueFailed)
+      return t.operationContinued(a.operation)
     }
 
     case 'commit': {
@@ -1749,6 +1824,11 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'resolve_conflict': {
+      if (a.keep === 'ours' || a.keep === 'theirs') {
+        await repo.resolveConflictWithSide(a.path, a.keep)
+        if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.resolveFailed)
+        return t.conflictResolvedKeeping(a.path, a.keep === 'ours' ? t.keepOurs : t.keepTheirs)
+      }
       await repo.resolveConflict(a.path, a.resolved_content)
       if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.resolveFailed)
       return t.conflictResolved(a.path)
@@ -2037,7 +2117,8 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       await Promise.all([repo.refreshStatus(), repo.refreshLog()])
       if (result.exitCode !== 0) {
         const hasConflicts = useRepoStore.getState().status?.entries.some(isConflicted)
-        if (hasConflicts) return t.pullConflicts
+        // pull.rebase in the user's config makes the pull a rebase, which ends differently.
+        if (hasConflicts) return (await window.api.git.operationInProgress(repoPath)) === 'rebase' ? t.pullRebaseConflicts : t.pullConflicts
         throw new Error(result.stderr.trim() || t.pullFailed)
       }
       return t.pullDone
@@ -2058,8 +2139,22 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'stash_pop': {
       const ref = a.stash_ref || useRepoStore.getState().stashes[0]?.ref
       if (!ref) return t.noStash
+      const repoPath = await requireCurrentRepo()
+      // Only conflicts this pop made count: git refuses a pop over unresolved ones.
+      const before = new Set((await window.api.git.status(repoPath)).entries.filter(isConflicted).map((e) => e.path))
       await repo.popStash(ref)
-      if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.stashPopFailed)
+      const error = useRepoStore.getState().error
+      if (error) {
+        // git applies what it can and stops on conflicts, keeping the stash.
+        const status = await window.api.git.status(repoPath)
+        const conflicted = status.entries.filter((e) => isConflicted(e) && !before.has(e.path)).map((e) => e.path)
+        if (conflicted.length > 0) {
+          repo.setError(null)
+          await repo.refreshStatus()
+          return t.stashPopConflicts(ref, conflicted.join(', '))
+        }
+        throw new Error(error)
+      }
       return t.stashPopped(ref)
     }
 
