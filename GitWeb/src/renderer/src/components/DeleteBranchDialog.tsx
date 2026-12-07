@@ -177,7 +177,13 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
               <span className="min-w-0 [overflow-wrap:anywhere]">{t.deleteAlsoRemote(check.branch.upstream ?? '')}</span>
             </label>
           ) : (
-            <p className="min-w-0 flex-1 text-caption text-tertiary-text">{safe ? null : t.deleteLocalNote}</p>
+            <p className="min-w-0 flex-1 text-caption text-tertiary-text">
+              {!safe
+                ? t.deleteLocalNote
+                : check.remoteOnly
+                  ? t.deleteRemoteKept(check.branch.upstream ?? '', check.remoteOnly, check.base)
+                  : null}
+            </p>
           )}
           <div className="flex shrink-0 gap-2">
             <button type="button" onClick={confirm} disabled={state.status === 'loading'} className="btn-danger">
