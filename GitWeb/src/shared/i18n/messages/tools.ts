@@ -43,7 +43,8 @@ const ptBR = {
     review_pull_request: 'Revisar pull request',
     comment_pull_request: 'Comentar no pull request',
     set_pull_request_state: 'Fechar ou reabrir pull request',
-    merge_abort: 'Abortar merge',
+    merge_abort: 'Abortar merge ou rebase',
+    continue_operation: 'Continuar rebase ou cherry-pick',
     list_files: 'Listar arquivos',
     read_file: 'Ler arquivo',
     read_changes: 'Ler alterações',
@@ -198,10 +199,21 @@ const ptBR = {
     `Você tem ${n} arquivo(s) modificado(s). O git recusa o merge se ele precisar sobrescrever algum deles — considere stash antes. Conflitos também podem exigir resolução manual.`,
   mergeConflictWarning: 'Conflitos de merge podem aparecer e exigir resolução manual.',
 
-  noMergeToAbort: 'Não há merge em andamento com conflitos para abortar.',
-  abortHeadline: 'Abortar o merge em andamento',
+  noOperationToAbort: 'Não há merge, rebase, cherry-pick nem revert em andamento para abortar.',
+  stashConflictNoAbort:
+    'Estes conflitos vieram de um stash aplicado, não de um merge ou rebase: não há o que abortar. Resolva cada arquivo com resolve_conflict e não faça commit; o stash continua guardado na lista.',
+  abortHeadline: (operation: string) => `Abortar o ${operation} em andamento`,
   conflictedFiles: (n: number) => `Arquivos em conflito (${n})`,
-  abortWarning: 'Descarta a mesclagem inteira e volta o repositório ao estado anterior ao merge.',
+  abortWarning: (operation: string) => `Descarta o ${operation} inteiro e volta o repositório ao estado de antes dele.`,
+  commitDuringOperation: (operation: string) =>
+    `Há um ${operation} em andamento: ele termina com continue_operation, não com commit, que criaria um commit avulso no meio dele.`,
+  operationInProgressBlocked: (operation: string) =>
+    `Há um ${operation} em andamento. Termine (continue_operation, ou commit se for merge) ou aborte (merge_abort) antes.`,
+  nothingToContinue: 'Não há rebase, cherry-pick nem revert em andamento para continuar. Um merge termina com commit.',
+  continueUnresolved: (list: string) => `Ainda há arquivos em conflito: ${list}. Resolva cada um com resolve_conflict antes de continuar.`,
+  continueHeadline: (operation: string) => `Continuar o ${operation}`,
+  continueWarning: (operation: string) =>
+    `Cria os próximos commits do ${operation} com as mensagens originais. Pode parar de novo em novos conflitos.`,
 
   unresolvedConflicts: 'Há conflitos de merge não resolvidos. Resolva antes de commitar.',
   nothingToCommit: 'Nenhuma mudança para commitar.',
@@ -248,9 +260,18 @@ const ptBR = {
   noConflicts: 'Não há arquivos em conflito neste repositório.',
   specifyConflict: (n: number, list: string) => `Há ${n} arquivos em conflito. Especifique qual resolver: ${list}`,
   notConflicted: (path: string) => `"${path}" não está em conflito no momento.`,
-  binaryConflict: (path: string) => `"${path}" parece ser um arquivo binário. Resolva manualmente pela interface.`,
+  binaryConflict: (path: string) =>
+    `"${path}" parece ser um arquivo binário: não há blocos de texto para mesclar. Chame resolve_conflict com keep "ours" (a versão atual) ou "theirs" (a que está entrando).`,
   noTextMarkers: (path: string) =>
-    `"${path}" está marcado como conflito pelo Git, mas não contém marcadores de conflito de texto (provavelmente um conflito de rename/delete). Resolva manualmente pela interface.`,
+    `"${path}" está em conflito, mas sem blocos de texto (provavelmente um lado apagou o arquivo). Chame resolve_conflict com keep "ours" (a versão atual) ou "theirs" (a que está entrando); o lado que apagou o arquivo aceita a exclusão.`,
+  resolveAsIsWarning: 'Os marcadores de conflito já foram tirados deste arquivo: ele é marcado como resolvido (staged) do jeito que está.',
+  keepHeadline: (path: string) => `Resolver "${path}" mantendo um lado inteiro`,
+  keepLabel: 'Manter',
+  keepOurs: 'a versão atual (HEAD)',
+  keepTheirs: 'a versão que está entrando',
+  keepDeletion: (side: string) => `${side}, que apagou o arquivo: a exclusão é aceita`,
+  keepWarning: 'A outra versão deste arquivo é descartada, e o arquivo fica marcado como resolvido (staged).',
+  instructionsLabel: 'Orientação',
   custom: 'customizado',
   resolveWarning:
     'O arquivo será sobrescrito com o conteúdo abaixo e marcado como resolvido (staged). Revise antes de aprovar.',
@@ -424,7 +445,15 @@ const ptBR = {
   prStateChanged: (n: number, closed: boolean) => `PR #${n} ${closed ? 'fechado' : 'reaberto'}.`,
   mergeProblems: (error: string) => `Merge com problemas: ${error}`,
   branchMerged: (branch: string) => `Branch "${branch}" mesclada.`,
-  mergeAborted: 'Merge abortado; o repositório voltou ao estado anterior.',
+  operationAborted: (operation: string) => `O ${operation} foi abortado; o repositório voltou ao estado anterior.`,
+  operationContinued: (operation: string) => `O ${operation} foi concluído.`,
+  operationStoppedAgain: (operation: string, list: string) =>
+    `O ${operation} avançou e parou em novos conflitos: ${list}. Resolva cada um com resolve_conflict e chame continue_operation de novo.`,
+  operationStepEmpty: (operation: string) =>
+    `O ${operation} parou num commit que ficou vazio depois da resolução. Para seguir, chame continue_operation com skip "true": ele descarta esse commit vazio, e nada se perde.`,
+  skipHeadline: (operation: string) => `Pular o commit vazio do ${operation}`,
+  skipWarning: 'O commit em que a operação parou ficou vazio e é descartado. O app recusa se ainda houver mudanças nele.',
+  continueFailed: 'Falha ao continuar.',
   stageFailed: 'Falha ao fazer stage.',
   commitFailed: 'Falha ao commitar.',
   commitCreated: (summary: string) => `Commit criado: "${summary}".`,
@@ -441,6 +470,7 @@ const ptBR = {
   addedToGitignore: (list: string, note: string) => `Adicionado ao .gitignore: ${list}. O .gitignore está no stage.${note}`,
   resolveFailed: 'Falha ao aplicar a resolução de conflito.',
   conflictResolved: (path: string) => `Conflito em "${path}" resolvido e marcado como staged.`,
+  conflictResolvedKeeping: (path: string, side: string) => `Conflito em "${path}" resolvido mantendo ${side}.`,
   noIncoming: 'Nenhum commit novo no remoto.',
   identityLine: (scope: string, name: string, email: string) => `${scope}: nome="${name}", email="${email}"`,
   nameField: (name: string) => `nome="${name}"`,
@@ -476,6 +506,8 @@ const ptBR = {
   branchPublished: (branch: string) => `Branch "${branch}" publicada.`,
   pushDone: (branch: string) => `Push de "${branch}" concluído.`,
   pullConflicts: 'Pull com conflitos. Resolva os arquivos marcados em Alterações.',
+  pullRebaseConflicts:
+    'O pull fez rebase e parou em conflitos. Resolva cada arquivo com resolve_conflict e depois chame continue_operation, não commit. Para desistir, merge_abort aborta o rebase.',
   pullDone: 'Pull concluído.',
   switchFailed: 'Falha ao trocar de branch.',
   switchedTo: (branch: string) => `Trocado para a branch "${branch}".`,
@@ -484,6 +516,8 @@ const ptBR = {
   noStash: 'Nenhum stash para aplicar.',
   stashPopFailed: 'Falha ao aplicar stash.',
   stashPopped: (ref: string) => `Stash "${ref}" aplicado e removido.`,
+  stashPopConflicts: (ref: string, list: string) =>
+    `O stash "${ref}" foi aplicado com conflitos em: ${list}. Resolva cada arquivo com resolve_conflict e não faça commit: as mudanças voltam a ser alterações locais. O git manteve o stash na lista.`,
   unknownTool: (name: string) => `Tool desconhecida: ${name}`
 }
 
@@ -533,7 +567,8 @@ const en: M = {
     review_pull_request: 'Review pull request',
     comment_pull_request: 'Comment on pull request',
     set_pull_request_state: 'Close or reopen pull request',
-    merge_abort: 'Abort merge',
+    merge_abort: 'Abort merge or rebase',
+    continue_operation: 'Continue rebase or cherry-pick',
     list_files: 'List files',
     read_file: 'Read file',
     read_changes: 'Read changes',
@@ -680,10 +715,21 @@ const en: M = {
     `You have ${n} modified file(s). Git refuses the merge if it would overwrite any of them — consider stashing first. Conflicts may also need manual resolution.`,
   mergeConflictWarning: 'Merge conflicts may appear and need manual resolution.',
 
-  noMergeToAbort: 'There is no merge with conflicts in progress to abort.',
-  abortHeadline: 'Abort the merge in progress',
+  noOperationToAbort: 'No merge, rebase, cherry-pick or revert is in progress to abort.',
+  stashConflictNoAbort:
+    'These conflicts came from an applied stash, not from a merge or rebase: there is nothing to abort. Resolve each file with resolve_conflict and do not commit; the stash is still kept in the list.',
+  abortHeadline: (operation) => `Abort the ${operation} in progress`,
   conflictedFiles: (n) => `Conflicted files (${n})`,
-  abortWarning: 'Discards the whole merge and returns the repository to its state before the merge.',
+  abortWarning: (operation) => `Discards the whole ${operation} and returns the repository to its state before it.`,
+  commitDuringOperation: (operation) =>
+    `A ${operation} is in progress: it ends with continue_operation, not with commit, which would add a stray commit in the middle of it.`,
+  operationInProgressBlocked: (operation) =>
+    `A ${operation} is in progress. Finish it (continue_operation, or commit for a merge) or abort it (merge_abort) first.`,
+  nothingToContinue: 'No rebase, cherry-pick or revert is in progress to continue. A merge ends with a commit.',
+  continueUnresolved: (list) => `Some files are still in conflict: ${list}. Resolve each one with resolve_conflict before continuing.`,
+  continueHeadline: (operation) => `Continue the ${operation}`,
+  continueWarning: (operation) =>
+    `Creates the next commits of the ${operation} with their original messages. It can stop again on new conflicts.`,
 
   unresolvedConflicts: 'There are unresolved merge conflicts. Resolve them before committing.',
   nothingToCommit: 'No changes to commit.',
@@ -728,9 +774,18 @@ const en: M = {
   noConflicts: 'There are no conflicted files in this repository.',
   specifyConflict: (n, list) => `There are ${n} conflicted files. Specify which one to resolve: ${list}`,
   notConflicted: (path) => `"${path}" is not in conflict right now.`,
-  binaryConflict: (path) => `"${path}" looks like a binary file. Resolve it manually in the interface.`,
+  binaryConflict: (path) =>
+    `"${path}" looks like a binary file: there are no text blocks to merge. Call resolve_conflict with keep "ours" (the current version) or "theirs" (the incoming one).`,
   noTextMarkers: (path) =>
-    `"${path}" is marked as conflicted by Git but has no text conflict markers (probably a rename/delete conflict). Resolve it manually in the interface.`,
+    `"${path}" is in conflict but has no text blocks (one side probably deleted the file). Call resolve_conflict with keep "ours" (the current version) or "theirs" (the incoming one); the side that deleted the file accepts the deletion.`,
+  resolveAsIsWarning: 'The conflict markers were already removed from this file: it is marked as resolved (staged) as it is.',
+  keepHeadline: (path) => `Resolve "${path}" by keeping one whole side`,
+  keepLabel: 'Keep',
+  keepOurs: 'the current version (HEAD)',
+  keepTheirs: 'the incoming version',
+  keepDeletion: (side) => `${side}, which deleted the file: the deletion is accepted`,
+  keepWarning: 'The other version of this file is discarded, and the file is marked as resolved (staged).',
+  instructionsLabel: 'Guidance',
   custom: 'custom',
   resolveWarning: 'The file will be overwritten with the content below and marked as resolved (staged). Review before approving.',
   truncatedPreview: ' The preview below was truncated — review the full file after applying.',
@@ -897,7 +952,15 @@ const en: M = {
   prStateChanged: (n, closed) => `PR #${n} ${closed ? 'closed' : 'reopened'}.`,
   mergeProblems: (error) => `Merge had problems: ${error}`,
   branchMerged: (branch) => `Branch "${branch}" merged.`,
-  mergeAborted: 'Merge aborted; the repository is back to its previous state.',
+  operationAborted: (operation) => `The ${operation} was aborted; the repository is back to its previous state.`,
+  operationContinued: (operation) => `The ${operation} is done.`,
+  operationStoppedAgain: (operation, list) =>
+    `The ${operation} moved on and stopped on new conflicts: ${list}. Resolve each one with resolve_conflict and call continue_operation again.`,
+  operationStepEmpty: (operation) =>
+    `The ${operation} stopped on a commit that is empty after the resolution. To go on, call continue_operation with skip "true": it drops that empty commit, and nothing is lost.`,
+  skipHeadline: (operation) => `Skip the empty commit of the ${operation}`,
+  skipWarning: 'The commit the operation stopped on became empty and is dropped. The app refuses if it still has changes.',
+  continueFailed: 'Could not continue.',
   stageFailed: 'Could not stage.',
   commitFailed: 'Could not commit.',
   commitCreated: (summary) => `Commit created: "${summary}".`,
@@ -912,6 +975,7 @@ const en: M = {
   addedToGitignore: (list, note) => `Added to .gitignore: ${list}. .gitignore is staged.${note}`,
   resolveFailed: 'Could not apply the conflict resolution.',
   conflictResolved: (path) => `Conflict in "${path}" resolved and staged.`,
+  conflictResolvedKeeping: (path, side) => `Conflict in "${path}" resolved by keeping ${side}.`,
   noIncoming: 'No new commits on the remote.',
   identityLine: (scope, name, email) => `${scope}: name="${name}", email="${email}"`,
   nameField: (name) => `name="${name}"`,
@@ -945,6 +1009,8 @@ const en: M = {
   branchPublished: (branch) => `Branch "${branch}" published.`,
   pushDone: (branch) => `Push of "${branch}" finished.`,
   pullConflicts: 'Pull has conflicts. Resolve the marked files in Changes.',
+  pullRebaseConflicts:
+    'The pull rebased and stopped on conflicts. Resolve each file with resolve_conflict, then call continue_operation, not commit. To give up, merge_abort aborts the rebase.',
   pullDone: 'Pull finished.',
   switchFailed: 'Could not switch branch.',
   switchedTo: (branch) => `Switched to the branch "${branch}".`,
@@ -953,6 +1019,8 @@ const en: M = {
   noStash: 'No stash to apply.',
   stashPopFailed: 'Could not apply the stash.',
   stashPopped: (ref) => `Stash "${ref}" applied and dropped.`,
+  stashPopConflicts: (ref, list) =>
+    `Stash "${ref}" was applied with conflicts in: ${list}. Resolve each file with resolve_conflict and do not commit: the changes go back to being local changes. Git kept the stash in the list.`,
   unknownTool: (name) => `Unknown tool: ${name}`
 }
 
@@ -1000,7 +1068,8 @@ const es: M = {
     review_pull_request: 'Revisar pull request',
     comment_pull_request: 'Comentar en el pull request',
     set_pull_request_state: 'Cerrar o reabrir pull request',
-    merge_abort: 'Abortar merge',
+    merge_abort: 'Abortar merge o rebase',
+    continue_operation: 'Continuar rebase o cherry-pick',
     list_files: 'Listar archivos',
     read_file: 'Leer archivo',
     read_changes: 'Leer cambios',
@@ -1150,10 +1219,21 @@ const es: M = {
     `Tienes ${n} archivo(s) modificado(s). Git rechaza la fusión si necesita sobrescribir alguno — considera hacer stash antes. Los conflictos también pueden requerir resolución manual.`,
   mergeConflictWarning: 'Pueden aparecer conflictos de fusión que requieran resolución manual.',
 
-  noMergeToAbort: 'No hay ninguna fusión con conflictos en curso para abortar.',
-  abortHeadline: 'Abortar la fusión en curso',
+  noOperationToAbort: 'No hay merge, rebase, cherry-pick ni revert en curso para abortar.',
+  stashConflictNoAbort:
+    'Estos conflictos vienen de un stash aplicado, no de un merge o rebase: no hay nada que abortar. Resuelve cada archivo con resolve_conflict y no hagas commit; el stash sigue guardado en la lista.',
+  abortHeadline: (operation) => `Abortar el ${operation} en curso`,
   conflictedFiles: (n) => `Archivos en conflicto (${n})`,
-  abortWarning: 'Descarta la fusión completa y devuelve el repositorio al estado anterior.',
+  abortWarning: (operation) => `Descarta el ${operation} completo y devuelve el repositorio al estado de antes.`,
+  commitDuringOperation: (operation) =>
+    `Hay un ${operation} en curso: termina con continue_operation, no con commit, que crearía un commit suelto en medio de él.`,
+  operationInProgressBlocked: (operation) =>
+    `Hay un ${operation} en curso. Termínalo (continue_operation, o commit si es un merge) o abórtalo (merge_abort) antes.`,
+  nothingToContinue: 'No hay rebase, cherry-pick ni revert en curso para continuar. Un merge termina con un commit.',
+  continueUnresolved: (list) => `Todavía hay archivos en conflicto: ${list}. Resuelve cada uno con resolve_conflict antes de continuar.`,
+  continueHeadline: (operation) => `Continuar el ${operation}`,
+  continueWarning: (operation) =>
+    `Crea los siguientes commits del ${operation} con sus mensajes originales. Puede detenerse de nuevo en nuevos conflictos.`,
 
   unresolvedConflicts: 'Hay conflictos de fusión sin resolver. Resuélvelos antes de hacer commit.',
   nothingToCommit: 'No hay cambios para hacer commit.',
@@ -1200,9 +1280,18 @@ const es: M = {
   noConflicts: 'No hay archivos en conflicto en este repositorio.',
   specifyConflict: (n, list) => `Hay ${n} archivos en conflicto. Indica cuál resolver: ${list}`,
   notConflicted: (path) => `"${path}" no está en conflicto en este momento.`,
-  binaryConflict: (path) => `"${path}" parece un archivo binario. Resuélvelo manualmente en la interfaz.`,
+  binaryConflict: (path) =>
+    `"${path}" parece un archivo binario: no hay bloques de texto que fusionar. Llama a resolve_conflict con keep "ours" (la versión actual) o "theirs" (la que entra).`,
   noTextMarkers: (path) =>
-    `"${path}" está marcado como conflicto por Git, pero no contiene marcadores de conflicto de texto (probablemente un conflicto de rename/delete). Resuélvelo manualmente en la interfaz.`,
+    `"${path}" está en conflicto pero sin bloques de texto (probablemente un lado borró el archivo). Llama a resolve_conflict con keep "ours" (la versión actual) o "theirs" (la que entra); el lado que borró el archivo acepta el borrado.`,
+  resolveAsIsWarning: 'Ya se quitaron los marcadores de conflicto de este archivo: se marca como resuelto (stage) tal como está.',
+  keepHeadline: (path) => `Resolver "${path}" conservando un lado entero`,
+  keepLabel: 'Conservar',
+  keepOurs: 'la versión actual (HEAD)',
+  keepTheirs: 'la versión que entra',
+  keepDeletion: (side) => `${side}, que borró el archivo: se acepta el borrado`,
+  keepWarning: 'La otra versión de este archivo se descarta, y el archivo queda marcado como resuelto (stage).',
+  instructionsLabel: 'Indicaciones',
   custom: 'personalizado',
   resolveWarning: 'El archivo se sobrescribirá con el contenido de abajo y se marcará como resuelto (stage). Revísalo antes de aprobar.',
   truncatedPreview: ' La vista previa de abajo se truncó — revisa el archivo completo después de aplicar.',
@@ -1372,7 +1461,15 @@ const es: M = {
   prStateChanged: (n, closed) => `PR #${n} ${closed ? 'cerrada' : 'reabierta'}.`,
   mergeProblems: (error) => `Merge con problemas: ${error}`,
   branchMerged: (branch) => `Rama "${branch}" fusionada.`,
-  mergeAborted: 'Merge abortado; el repositorio volvió al estado anterior.',
+  operationAborted: (operation) => `El ${operation} se abortó; el repositorio volvió al estado anterior.`,
+  operationContinued: (operation) => `El ${operation} terminó.`,
+  operationStoppedAgain: (operation, list) =>
+    `El ${operation} avanzó y se detuvo en nuevos conflictos: ${list}. Resuelve cada uno con resolve_conflict y vuelve a llamar a continue_operation.`,
+  operationStepEmpty: (operation) =>
+    `El ${operation} se detuvo en un commit que quedó vacío tras la resolución. Para seguir, llama a continue_operation con skip "true": descarta ese commit vacío, y no se pierde nada.`,
+  skipHeadline: (operation) => `Saltar el commit vacío del ${operation}`,
+  skipWarning: 'El commit en el que se detuvo la operación quedó vacío y se descarta. La app lo rechaza si todavía tiene cambios.',
+  continueFailed: 'No se pudo continuar.',
   stageFailed: 'No se pudo añadir al stage.',
   commitFailed: 'No se pudo hacer commit.',
   commitCreated: (summary) => `Commit creado: "${summary}".`,
@@ -1388,6 +1485,7 @@ const es: M = {
   addedToGitignore: (list, note) => `Añadido a .gitignore: ${list}. .gitignore está en el stage.${note}`,
   resolveFailed: 'No se pudo aplicar la resolución del conflicto.',
   conflictResolved: (path) => `Conflicto en "${path}" resuelto y añadido al stage.`,
+  conflictResolvedKeeping: (path, side) => `Conflicto en "${path}" resuelto conservando ${side}.`,
   noIncoming: 'No hay commits nuevos en el remoto.',
   identityLine: (scope, name, email) => `${scope}: nombre="${name}", email="${email}"`,
   nameField: (name) => `nombre="${name}"`,
@@ -1422,6 +1520,8 @@ const es: M = {
   branchPublished: (branch) => `Rama "${branch}" publicada.`,
   pushDone: (branch) => `Push de "${branch}" terminado.`,
   pullConflicts: 'Pull con conflictos. Resuelve los archivos marcados en Cambios.',
+  pullRebaseConflicts:
+    'El pull hizo rebase y se detuvo en conflictos. Resuelve cada archivo con resolve_conflict y después llama a continue_operation, no a commit. Para desistir, merge_abort aborta el rebase.',
   pullDone: 'Pull terminado.',
   switchFailed: 'No se pudo cambiar de rama.',
   switchedTo: (branch) => `Cambiado a la rama "${branch}".`,
@@ -1430,6 +1530,8 @@ const es: M = {
   noStash: 'No hay ningún stash para aplicar.',
   stashPopFailed: 'No se pudo aplicar el stash.',
   stashPopped: (ref) => `Stash "${ref}" aplicado y eliminado.`,
+  stashPopConflicts: (ref, list) =>
+    `El stash "${ref}" se aplicó con conflictos en: ${list}. Resuelve cada archivo con resolve_conflict y no hagas commit: los cambios vuelven a ser cambios locales. Git mantuvo el stash en la lista.`,
   unknownTool: (name) => `Herramienta desconocida: ${name}`
 }
 

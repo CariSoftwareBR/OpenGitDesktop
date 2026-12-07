@@ -6,6 +6,7 @@ import {
   CloudUpload,
   CircleFadingArrowUp,
   CircleX,
+  StepForward,
   ClipboardCheck,
   FileCode,
   FolderTree,
@@ -97,6 +98,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   comment_pull_request: MessageSquare,
   set_pull_request_state: GitPullRequestClosed,
   merge_abort: CircleX,
+  continue_operation: StepForward,
   list_files: FolderTree,
   read_file: FileCode,
   read_changes: FileDiff

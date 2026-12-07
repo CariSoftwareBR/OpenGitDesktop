@@ -11,7 +11,7 @@ Use quando o usuário pedir commit, push, pull, criar ou trocar de branch, stash
 - Chame `commit`. Ele escreve a mensagem sozinho — não escreva uma.
 - Nada no stage → `commit` coloca tudo no stage. Se as mudanças misturam trabalhos sem relação, avise e sugira fazer stage de um grupo por vez na aba Alterações. Senão, só faça o commit.
 - O diff parece ter um segredo (`.env`, chave privada, token de API, senha) → não faça o commit. Cite o arquivo, nunca repita o valor, e pergunte ao usuário o que fazer.
-- Arquivos ainda em conflito → primeiro `resolve_conflict` em cada arquivo, depois `commit`.
+- Arquivos ainda em conflito → primeiro `resolve_conflict` em cada arquivo. Depois, `commit` se era um merge; `continue_operation` se era rebase, cherry-pick ou revert; nada se veio de um `stash_pop`.
 - "Author identity unknown" / "Please tell me who you are" → `get_git_identity`, depois `set_git_identity`. Pergunte "local ou global?" só se o usuário não disse.
 
 ## Branch principal
@@ -24,7 +24,7 @@ Em `main`/`master`: avise uma vez e ofereça `create_branch`. Se o usuário quis
 
 ## Pull
 - Mudanças não commitadas → ofereça `stash` (ou `commit`) antes.
-- O pull terminou em conflito → `resolve_conflict` em cada arquivo, depois `commit`.
+- O pull terminou em conflito → `resolve_conflict` em cada arquivo, depois `commit` (pull com merge) ou `continue_operation` (pull com rebase). O resultado do `pull` diz qual.
 
 ## Branches
 - Nome = prefixo + palavras em minúsculas ligadas por `-`. Prefixos: `feature/`, `fix/`, `refactor/`, `docs/`, `hotfix/` (ex.: `feature/wizard-pr`).

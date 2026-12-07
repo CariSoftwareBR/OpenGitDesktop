@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, GitMerge } from 'lucide-react'
 import { parseConflictBlocks, renderResolved, type Resolution } from '../lib/conflicts'
 import { useRepoStore } from '../store/repoStore'
 import { useT } from '../lib/i18n'
+import type { ConflictSide, ConflictSides } from '../../../shared/git'
 
 interface ConflictResolverProps {
   path: string
@@ -35,6 +36,67 @@ function ChoiceButton({
   )
 }
 
+// Binary files and modify/delete conflicts have no blocks to pick from: one
+// whole side stays, or its deletion. Saving the block editor there would write
+// the binary back decoded as text. A text file both sides still have, with no
+// markers left, was resolved by hand: it can also be marked resolved as it is.
+function WholeFileConflict({ path, text }: { path: string; text: string | null }): JSX.Element {
+  const repoPath = useRepoStore((s) => s.currentRepoPath)
+  const resolveConflictWithSide = useRepoStore((s) => s.resolveConflictWithSide)
+  const resolveConflict = useRepoStore((s) => s.resolveConflict)
+  const isBusy = useRepoStore((s) => s.isBusy)
+  const setError = useRepoStore((s) => s.setError)
+  const rebasing = useRepoStore((s) => s.status?.operation === 'rebase')
+  const t = useT().ui
+  const [sides, setSides] = useState<ConflictSides | null>(null)
+
+  useEffect(() => {
+    if (!repoPath) return
+    let current = true
+    // No fallback: buttons that guessed the sides could write over the wrong one.
+    window.api.git
+      .conflictSides(repoPath, path)
+      .then((found) => current && setSides(found))
+      .catch((err: unknown) => current && setError(err instanceof Error ? err.message : String(err)))
+    return () => {
+      current = false
+    }
+  }, [repoPath, path, setError])
+
+  const option = (side: ConflictSide, keepLabel: string, deleteLabel: string): JSX.Element => (
+    <button
+      type="button"
+      onClick={() => void resolveConflictWithSide(path, side)}
+      disabled={!sides || isBusy}
+      className="btn-secondary"
+    >
+      {sides && !sides[side] ? deleteLabel : keepLabel}
+    </button>
+  )
+
+  return (
+    <div className="flex h-full flex-col gap-4 overflow-y-auto p-5">
+      <div className="flex items-center gap-2 text-title font-semibold text-warning-amber">
+        <GitMerge size={16} />
+        <span>
+          {t.wholeFileConflictTitle} <span className="text-secondary-text">{path}</span>
+        </span>
+      </div>
+      <p className="max-w-prose text-body text-secondary-text">{t.wholeFileConflictHint}</p>
+      {rebasing && <p className="max-w-prose text-body text-secondary-text">{t.rebaseSidesHint}</p>}
+      <div className="flex flex-wrap gap-2">
+        {text !== null && sides?.ours && sides.theirs && (
+          <button type="button" onClick={() => void resolveConflict(path, text)} disabled={isBusy} className="btn-primary">
+            {t.saveResolved}
+          </button>
+        )}
+        {option('ours', t.keepOursFile, t.deleteLikeOurs)}
+        {option('theirs', t.keepTheirsFile, t.deleteLikeTheirs)}
+      </div>
+    </div>
+  )
+}
+
 function ConflictResolver({ path, content }: ConflictResolverProps): JSX.Element {
   const resolveConflict = useRepoStore((s) => s.resolveConflict)
   const isBusy = useRepoStore((s) => s.isBusy)
@@ -53,6 +115,10 @@ function ConflictResolver({ path, content }: ConflictResolverProps): JSX.Element
     const resolved = renderResolved(blocks, resolutions)
     await resolveConflict(path, resolved)
   }
+
+  // NUL bytes: the same heuristic git uses to call a file binary.
+  if (content.includes('\0')) return <WholeFileConflict path={path} text={null} />
+  if (conflictBlocks.length === 0) return <WholeFileConflict path={path} text={content} />
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-5">

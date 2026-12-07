@@ -26,6 +26,9 @@ import type {
   TagInfo,
   GitIdentity,
   GitResult,
+  GitOperation,
+  ConflictSide,
+  ConflictSides,
   RecentReposData,
   RepoStatus,
   RepoUpdateResult,
@@ -174,7 +177,11 @@ export interface Api {
     updateToDefaultBranch: (cwd: string) => Promise<RepoUpdateResult>
 
     merge: (branchName: string, cwd: string) => Promise<GitResult>
-    mergeAbort: (cwd: string) => Promise<void>
+    abortOperation: (cwd: string) => Promise<void>
+    operationInProgress: (cwd: string) => Promise<GitOperation | null>
+    continueOperation: (cwd: string, skip?: boolean) => Promise<GitResult>
+    conflictSides: (cwd: string, path: string) => Promise<ConflictSides>
+    resolveConflictWithSide: (cwd: string, path: string, side: ConflictSide) => Promise<void>
     /** The conflicted file re-merged with each block's merge-base lines (diff3); null without a base. */
     conflictDiff3: (cwd: string, path: string) => Promise<string | null>
 

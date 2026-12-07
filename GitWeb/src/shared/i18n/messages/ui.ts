@@ -47,6 +47,14 @@ const ptBR = {
   useTheirs: 'Usar a versão deles',
   keepBoth: 'Manter ambas',
   saveResolved: 'Salvar e marcar como resolvido',
+  wholeFileConflictTitle: 'Conflito sem trechos de texto em',
+  wholeFileConflictHint:
+    'Não há trechos para escolher um a um: o arquivo é binário, um dos lados o apagou, ou os marcadores já foram tirados à mão. Escolha qual versão do arquivo inteiro fica.',
+  rebaseSidesHint: 'Num rebase, “nossa versão” é a da branch de destino e “a versão deles” é o seu commit sendo reaplicado.',
+  keepOursFile: 'Manter nossa versão',
+  keepTheirsFile: 'Manter a versão deles',
+  deleteLikeOurs: 'Apagar o arquivo, como na nossa versão',
+  deleteLikeTheirs: 'Apagar o arquivo, como na versão deles',
 
   searchPlaceholder: 'Buscar…',
   searchOption: 'Buscar opção',
@@ -120,6 +128,14 @@ const en: M = {
   useTheirs: 'Use their version',
   keepBoth: 'Keep both',
   saveResolved: 'Save and mark as resolved',
+  wholeFileConflictTitle: 'Conflict with no text blocks in',
+  wholeFileConflictHint:
+    'There are no blocks to pick one by one: the file is binary, one side deleted it, or the markers were already removed by hand. Choose which version of the whole file stays.',
+  rebaseSidesHint: 'In a rebase, “our version” is the target branch’s and “their version” is your own commit being replayed.',
+  keepOursFile: 'Keep our version',
+  keepTheirsFile: 'Keep their version',
+  deleteLikeOurs: 'Delete the file, as in our version',
+  deleteLikeTheirs: 'Delete the file, as in their version',
 
   searchPlaceholder: 'Search…',
   searchOption: 'Search options',
@@ -191,6 +207,14 @@ const es: M = {
   useTheirs: 'Usar su versión',
   keepBoth: 'Mantener ambas',
   saveResolved: 'Guardar y marcar como resuelto',
+  wholeFileConflictTitle: 'Conflicto sin bloques de texto en',
+  wholeFileConflictHint:
+    'No hay bloques para elegir uno a uno: el archivo es binario, uno de los lados lo borró, o los marcadores ya se quitaron a mano. Elige qué versión del archivo entero se queda.',
+  rebaseSidesHint: 'En un rebase, “nuestra versión” es la de la rama de destino y “su versión” es tu propio commit que se reaplica.',
+  keepOursFile: 'Conservar nuestra versión',
+  keepTheirsFile: 'Conservar su versión',
+  deleteLikeOurs: 'Borrar el archivo, como en nuestra versión',
+  deleteLikeTheirs: 'Borrar el archivo, como en su versión',
 
   searchPlaceholder: 'Buscar…',
   searchOption: 'Buscar opción',

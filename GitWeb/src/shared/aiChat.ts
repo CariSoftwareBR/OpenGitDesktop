@@ -231,8 +231,25 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'merge_abort',
     description:
-      'Aborta um merge em andamento (git merge --abort), descartando a mesclagem e voltando o repositório ao estado anterior. Use quando o merge gerou conflitos que o usuário não quer resolver.',
+      'Aborta o merge, rebase, cherry-pick ou revert em andamento (git <operação> --abort) e volta o repositório ao estado de antes dele. Funciona também depois de todos os conflitos resolvidos, enquanto a operação não terminou. Conflitos de um stash aplicado não têm o que abortar.',
     parameters: { type: 'object', properties: {}, required: [] }
+  },
+  {
+    name: 'continue_operation',
+    description:
+      'Continua o rebase, cherry-pick ou revert que parou em conflitos, depois que todos foram resolvidos (git <operação> --continue, com as mensagens originais dos commits). Num rebase, use no lugar de commit. Pode parar de novo em novos conflitos. Um merge não usa esta tool: termina com commit.',
+    parameters: {
+      type: 'object',
+      properties: {
+        skip: {
+          type: 'string',
+          description:
+            'Opcional, "true" só quando o resultado anterior disse que o commit ficou vazio depois da resolução: descarta esse commit vazio (git <operação> --skip) e segue. O app recusa se ainda houver mudanças nele.',
+          enum: ['true', 'false']
+        }
+      },
+      required: []
+    }
   },
   {
     name: 'commit',
@@ -288,7 +305,18 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Caminho do arquivo em conflito a resolver (relativo à raiz do repositório). Opcional se houver apenas um arquivo em conflito.' }
+        path: { type: 'string', description: 'Caminho do arquivo em conflito a resolver (relativo à raiz do repositório). Opcional se houver apenas um arquivo em conflito.' },
+        instructions: {
+          type: 'string',
+          description:
+            'Opcional. O que o usuário pediu para este arquivo, nas palavras dele (ex.: "mantenha a porta do lado deles"). A IA que propõe a resolução segue isso.'
+        },
+        keep: {
+          type: 'string',
+          description:
+            'Opcional. Mantém um lado inteiro do arquivo em vez de decidir bloco a bloco: "ours" é a versão atual (HEAD), "theirs" a que está entrando. Num rebase, "theirs" é o seu próprio commit sendo reaplicado. Use para arquivo binário, para conflito em que um lado apagou o arquivo (o lado que apagou aceita a exclusão), ou quando o usuário pedir um lado inteiro.',
+          enum: ['ours', 'theirs']
+        }
       },
       required: []
     }

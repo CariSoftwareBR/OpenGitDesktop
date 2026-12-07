@@ -12,6 +12,7 @@ import {
   GitCommitHorizontal,
   GitMerge,
   Loader2,
+  StepForward,
   MoreHorizontal,
   Pencil,
   RotateCcw,
@@ -454,6 +455,8 @@ function ChangesView(): JSX.Element {
   const isHunkBusy = useRepoStore((s) => s.isHunkBusy)
   const log = useRepoStore((s) => s.log)
   const abortMerge = useRepoStore((s) => s.abortMerge)
+  const continueOperation = useRepoStore((s) => s.continueOperation)
+  const setError = useRepoStore((s) => s.setError)
   const currentRepoPath = useRepoStore((s) => s.currentRepoPath)
   const clearError = useRepoStore((s) => s.clearError)
   const commitAndPush = useAppSettingsStore((s) => s.settings?.commitAndPush ?? false)
@@ -639,6 +642,8 @@ function ChangesView(): JSX.Element {
   const stagedPaths = useMemo(() => new Set(staged.map((e) => e.path)), [staged])
   const totalCount = staged.length + unstaged.length + conflicted.length
   const canConcludeMerge = Boolean(status?.mergeInProgress) && conflicted.length === 0
+  // A rebase, cherry-pick or revert ends with --continue, not with a commit of its own.
+  const sequenceOperation = status?.operation && status.operation !== 'merge' ? status.operation : null
 
   const flatEntries = useMemo<FlatEntry[]>(() => {
     return [
@@ -759,6 +764,7 @@ function ChangesView(): JSX.Element {
     // Ctrl+Enter reaches here too, so the in-flight generation guard lives
     // here and not only on the button.
     if (committingRef.current || generating) return
+    if (sequenceOperation) return
     if (!canConcludeMerge && (!summary.trim() || staged.length === 0)) return
     committingRef.current = true
     setCommitting(true)
@@ -987,6 +993,17 @@ function ChangesView(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [confirm, summary, generating, staged.length, filteredUnstaged, filteredStaged, commitAndPush, currentBranch])
 
+  async function handleContinue(skip: boolean): Promise<void> {
+    if (!sequenceOperation) return
+    const operation = sequenceOperation
+    const result = await continueOperation(skip)
+    if (!result) return
+    const stoppedAgain = (useRepoStore.getState().status?.entries ?? []).some(isConflicted)
+    // git's own words (an empty commit says to skip it); new conflicts show in the list instead.
+    if (result.exitCode !== 0 && !stoppedAgain) setError(result.stderr.trim() || result.stdout.trim())
+    else if (result.exitCode === 0) setLiveMessage(t.operationContinued(operation))
+  }
+
   async function runConfirmed(): Promise<void> {
     if (!confirm) return
     const action = confirm
@@ -994,7 +1011,7 @@ function ChangesView(): JSX.Element {
     if (action.type === 'abort') {
       clearError()
       await abortMerge()
-      setLiveMessage(t.mergeAborted)
+      setLiveMessage(sequenceOperation ? t.operationAborted(sequenceOperation) : t.mergeAborted)
       return
     }
     if (action.type === 'undo') {
@@ -1056,9 +1073,15 @@ function ChangesView(): JSX.Element {
           : t.commitTo(currentBranch)
 
   const commitButtonDisabled =
-    isBusy || committing || generating || (!canConcludeMerge && (!summary.trim() || staged.length === 0))
+    isBusy ||
+    committing ||
+    generating ||
+    sequenceOperation !== null ||
+    (!canConcludeMerge && (!summary.trim() || staged.length === 0))
 
-  const commitDisabledReason = canConcludeMerge
+  const commitDisabledReason = sequenceOperation
+    ? t.commitBlockedByOperation(sequenceOperation)
+    : canConcludeMerge
     ? null
     : totalCount === 0
       ? null
@@ -1080,6 +1103,40 @@ function ChangesView(): JSX.Element {
         <div id={statusRegionId} className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {liveMessage}
         </div>
+
+        {sequenceOperation && (
+          <section className="border-b border-warning-amber/20 bg-warning-amber-soft p-3">
+            <h2 className="mb-2 flex items-center gap-1.5 text-label uppercase tracking-wide text-warning-amber">
+              <GitMerge size={13} aria-hidden /> {t.operationInProgress(sequenceOperation)}
+            </h2>
+            <p className="mb-2 text-caption text-secondary-text">
+              {conflicted.length > 0 ? t.operationConflictsHint : t.operationResolvedHint}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleContinue(false)}
+                disabled={isBusy || conflicted.length > 0}
+                className="btn-primary flex-1 justify-center"
+              >
+                <StepForward size={13} aria-hidden /> {t.continueOperation}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirm({ type: 'abort' })}
+                disabled={isBusy}
+                className="btn-secondary flex-1 justify-center border-warning-amber/40 text-warning-amber"
+              >
+                {t.abortOperation}
+              </button>
+            </div>
+            {conflicted.length === 0 && staged.length === 0 && unstaged.length === 0 && (
+              <button type="button" onClick={() => void handleContinue(true)} disabled={isBusy} className="btn-secondary mt-2 w-full justify-center">
+                {t.skipEmptyCommit}
+              </button>
+            )}
+          </section>
+        )}
 
         {canConcludeMerge && (
           <section className="border-b border-warning-amber/20 bg-warning-amber-soft p-3">
@@ -1104,7 +1161,7 @@ function ChangesView(): JSX.Element {
               <AlertTriangle size={13} aria-hidden /> {t.conflicts}
               <span className="count-badge bg-warning-amber/20 text-warning-amber">{conflicted.length}</span>
             </h2>
-            <p className="mb-2 text-caption text-secondary-text">{t.conflictsHint}</p>
+            {!sequenceOperation && <p className="mb-2 text-caption text-secondary-text">{t.conflictsHint}</p>}
             <ul className="flex flex-col gap-0.5">
               {conflicted.map((entry) => {
                 const flatIdx = flatEntries.findIndex((f) => f.kind === 'conflict' && f.entry.path === entry.path)
@@ -1125,14 +1182,16 @@ function ChangesView(): JSX.Element {
                 )
               })}
             </ul>
-            <button
-              type="button"
-              onClick={() => setConfirm({ type: 'abort' })}
-              disabled={isBusy}
-              className="btn-secondary mt-2 w-full justify-center border-warning-amber/40 text-warning-amber"
-            >
-              {t.abortMerge}
-            </button>
+            {!sequenceOperation && (
+              <button
+                type="button"
+                onClick={() => setConfirm({ type: 'abort' })}
+                disabled={isBusy}
+                className="btn-secondary mt-2 w-full justify-center border-warning-amber/40 text-warning-amber"
+              >
+                {t.abortMerge}
+              </button>
+            )}
           </section>
         )}
 
@@ -1661,9 +1720,9 @@ function ChangesView(): JSX.Element {
       />
       <ConfirmDialog
         open={confirm?.type === 'abort'}
-        title={t.abortMergeTitle}
+        title={sequenceOperation ? t.abortOperationTitle(sequenceOperation) : t.abortMergeTitle}
         message={t.abortMergeMessage}
-        confirmLabel={t.abortMerge}
+        confirmLabel={sequenceOperation ? t.abortOperation : t.abortMerge}
         danger
         onCancel={() => setConfirm(null)}
         onConfirm={() => void runConfirmed()}

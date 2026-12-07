@@ -70,6 +70,10 @@ const ptBR = {
     noCommitsYet: 'Este repositório ainda não tem commits.',
     lastCommitChanged: 'O último commit mudou desde a aprovação. Peça de novo para ver o commit atual.',
     mergeInProgress: 'Há um merge em andamento. Conclua ou aborte o merge antes de desfazer um commit.',
+    noOperationInProgress: 'Não há merge, rebase, cherry-pick nem revert em andamento para abortar.',
+    nothingToContinue: 'Não há rebase, cherry-pick nem revert em andamento para continuar. Um merge termina com um commit.',
+    skipNotEmpty: 'O commit em que a operação parou ainda tem mudanças: pular jogaria fora essas mudanças. Continue em vez de pular.',
+    notConflicted: (path: string) => `"${path}" não está em conflito.`,
     lastCommitPublished:
       'O último commit já foi enviado para o remoto. Desfazê-lo exigiria force push, que é um passo manual — não faço isso pelo chat.',
     agentReadGitDir: (path: string) =>
@@ -267,6 +271,10 @@ const en: MainMessages = {
     noCommitsYet: 'This repository has no commits yet.',
     lastCommitChanged: 'The last commit changed since it was approved. Ask again to see the current commit.',
     mergeInProgress: 'A merge is in progress. Finish or abort the merge before undoing a commit.',
+    noOperationInProgress: 'No merge, rebase, cherry-pick or revert is in progress to abort.',
+    nothingToContinue: 'No rebase, cherry-pick or revert is in progress to continue. A merge ends with a commit.',
+    skipNotEmpty: 'The commit the operation stopped on still has changes: skipping would throw them away. Continue instead of skipping.',
+    notConflicted: (path) => `"${path}" is not in conflict.`,
     lastCommitPublished:
       'The last commit was already pushed to the remote. Undoing it would require a force push, which is a manual step — I do not do that from the chat.',
     agentReadGitDir: (path) =>
@@ -460,6 +468,10 @@ const es: MainMessages = {
     noCommitsYet: 'Este repositorio todavía no tiene commits.',
     lastCommitChanged: 'El último commit cambió desde la aprobación. Pídelo de nuevo para ver el commit actual.',
     mergeInProgress: 'Hay un merge en curso. Termina o aborta el merge antes de deshacer un commit.',
+    noOperationInProgress: 'No hay merge, rebase, cherry-pick ni revert en curso para abortar.',
+    nothingToContinue: 'No hay rebase, cherry-pick ni revert en curso para continuar. Un merge termina con un commit.',
+    skipNotEmpty: 'El commit en el que se detuvo la operación todavía tiene cambios: saltarlo los descartaría. Continúa en lugar de saltarlo.',
+    notConflicted: (path) => `"${path}" no está en conflicto.`,
     lastCommitPublished:
       'El último commit ya se envió al remoto. Deshacerlo exigiría un force push, que es un paso manual — no lo hago desde el chat.',
     agentReadGitDir: (path) =>

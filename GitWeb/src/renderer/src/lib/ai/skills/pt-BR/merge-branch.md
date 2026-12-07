@@ -17,10 +17,15 @@ Use quando o usuário pedir para mesclar uma branch na atual, ou quando um merge
 
 ## Conflitos
 1. `resolve_conflict` — um arquivo por chamada. Mais de um arquivo em conflito → passe `path`. Preserve a intenção dos dois lados; nunca descarte um lado só para acabar com o conflito.
-2. Nenhum arquivo em conflito restante → `commit` para concluir o merge.
-- O usuário não quer resolver → `merge_abort` (volta ao estado antes do merge).
+   - O usuário disse como quer o arquivo → passe as palavras dele em `instructions`.
+   - Arquivo binário, um lado apagou o arquivo, ou o usuário quer um lado inteiro → `keep: "ours"` (versão atual, HEAD) ou `keep: "theirs"` (a que está entrando). Num rebase, `theirs` é o commit do próprio usuário sendo reaplicado.
+2. Nenhum arquivo em conflito restante → depende de onde vieram os conflitos (o resultado da tool que os criou diz):
+   - merge ou pull com merge → `commit` conclui o merge.
+   - rebase (inclusive um pull que fez rebase), cherry-pick ou revert → `continue_operation`, nunca `commit`. Se parar em novos conflitos, resolva e chame de novo. Se o resultado disser que o commit ficou vazio, chame com `skip: "true"`.
+   - `stash_pop` → nada a concluir: as mudanças voltam a ser alterações locais. Não faça commit. O stash continua na lista.
+- O usuário não quer resolver → `merge_abort` (volta ao estado de antes do merge, rebase, cherry-pick ou revert). Conflitos de stash não têm abort.
 - O mesmo merge falhou duas vezes (os conflitos voltam, ou o mesmo erro se repete) → pare e pergunte ao usuário. Não tente de novo.
 
 ## Desfazer
-- `merge_abort` só funciona enquanto o merge ainda está em andamento.
+- `merge_abort` só funciona enquanto a operação ainda está em andamento, mesmo depois de resolver todos os conflitos.
 - Merge já commitado ou enviado, ou PR já mesclado → precisa de um revert, que não tem ferramenta. É um passo manual: o botão "Revert" no PR do GitHub, ou `git revert` num terminal. Prefira revert a reescrever o histórico.

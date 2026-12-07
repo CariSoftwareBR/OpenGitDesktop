@@ -25,6 +25,8 @@ export interface RepoStatus {
    * nothing to stage, when the resolution kept the current branch's version.
    */
   mergeInProgress?: boolean
+  /** The merge, rebase, cherry-pick or revert that stopped midway, if any. */
+  operation?: GitOperation | null
   /**
    * Tracked paths that differ only in letter case (agents.md and AGENTS.md),
    * listed when one of them shows up as changed. Only on a case-insensitive
@@ -153,6 +155,18 @@ export interface BranchDeleteCheck {
   remoteOnly: number | null
   /** The origin/<name> commit remoteOnly was counted at: the remote delete only goes ahead while origin still has it. */
   remoteTip: string | null
+}
+
+/** A git operation that stopped midway (on conflicts, usually), waiting to be continued or aborted. */
+export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert'
+
+/** ours: index stage 2 (HEAD); theirs: stage 3 (what is coming in). */
+export type ConflictSide = 'ours' | 'theirs'
+
+/** Whether each side of a conflict still has the file; false means that side deleted it. */
+export interface ConflictSides {
+  ours: boolean
+  theirs: boolean
 }
 
 export interface BranchDeletionResult {
@@ -510,6 +524,7 @@ export function sameRepoStatus(a: RepoStatus | null, b: RepoStatus | null): bool
     a.behind !== b.behind ||
     a.upstream !== b.upstream ||
     Boolean(a.mergeInProgress) !== Boolean(b.mergeInProgress) ||
+    (a.operation ?? null) !== (b.operation ?? null) ||
     a.entries.length !== b.entries.length ||
     caseCollisionKey(a) !== caseCollisionKey(b)
   ) {

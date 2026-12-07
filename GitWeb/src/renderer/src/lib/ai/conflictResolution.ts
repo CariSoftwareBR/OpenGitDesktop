@@ -114,7 +114,7 @@ function parseResponse(text: string): ParsedAnswer {
   }
 }
 
-function buildPrompt(path: string, blocks: FileBlock[], language: AiLanguage): string {
+function buildPrompt(path: string, blocks: FileBlock[], language: AiLanguage, instructions?: string): string {
   const languageInstruction = conflictSummaryLanguageInstruction(language)
 
   const blockDescriptions: string[] = []
@@ -154,7 +154,10 @@ Requirements:
 - When a block shows the original, compare each side against it: a value a side left as in the original was not changed by that side, so keep the other side's change for it. Only where both sides changed the same value do you have to choose between them.
 - "summary" is one short sentence describing what you resolved and why. It must describe the content you actually return.
 - ${languageInstruction}
-
+${instructions ? `
+The user said how to resolve this file. Follow it wherever it applies, over the rules above:
+${instructions}
+` : ''}
 Conflict blocks:
 ${blockDescriptions.join('\n\n')}`
 }
@@ -276,12 +279,14 @@ export async function generateConflictResolution(
   config: ResolvedAiConfig,
   apiKey: string,
   path: string,
-  blocks: FileBlock[]
+  blocks: FileBlock[],
+  /** What the user asked for this file ("keep their version of the config"), in their words. */
+  instructions?: string
 ): Promise<GeneratedConflictResolution> {
   const conflictBlocks = blocks.filter((b): b is ConflictBlock => b.type === 'conflict')
   const messages: ChatMessage[] = [
     { role: 'system', content: 'You resolve Git merge conflicts precisely and conservatively.' },
-    { role: 'user', content: buildPrompt(path, blocks, getLocale()) }
+    { role: 'user', content: buildPrompt(path, blocks, getLocale(), instructions) }
   ]
 
   // keepContent: the answer's lines are written into the file, so a masked
