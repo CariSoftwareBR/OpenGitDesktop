@@ -238,7 +238,18 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     name: 'continue_operation',
     description:
       'Continua o rebase, cherry-pick ou revert que parou em conflitos, depois que todos foram resolvidos (git <operação> --continue, com as mensagens originais dos commits). Num rebase, use no lugar de commit. Pode parar de novo em novos conflitos. Um merge não usa esta tool: termina com commit.',
-    parameters: { type: 'object', properties: {}, required: [] }
+    parameters: {
+      type: 'object',
+      properties: {
+        skip: {
+          type: 'string',
+          description:
+            'Opcional, "true" só quando o resultado anterior disse que o commit ficou vazio depois da resolução: descarta esse commit vazio (git <operação> --skip) e segue. O app recusa se ainda houver mudanças nele.',
+          enum: ['true', 'false']
+        }
+      },
+      required: []
+    }
   },
   {
     name: 'commit',

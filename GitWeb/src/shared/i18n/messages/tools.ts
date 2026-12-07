@@ -449,6 +449,10 @@ const ptBR = {
   operationContinued: (operation: string) => `O ${operation} foi concluído.`,
   operationStoppedAgain: (operation: string, list: string) =>
     `O ${operation} avançou e parou em novos conflitos: ${list}. Resolva cada um com resolve_conflict e chame continue_operation de novo.`,
+  operationStepEmpty: (operation: string) =>
+    `O ${operation} parou num commit que ficou vazio depois da resolução. Para seguir, chame continue_operation com skip "true": ele descarta esse commit vazio, e nada se perde.`,
+  skipHeadline: (operation: string) => `Pular o commit vazio do ${operation}`,
+  skipWarning: 'O commit em que a operação parou ficou vazio e é descartado. O app recusa se ainda houver mudanças nele.',
   continueFailed: 'Falha ao continuar.',
   stageFailed: 'Falha ao fazer stage.',
   commitFailed: 'Falha ao commitar.',
@@ -952,6 +956,10 @@ const en: M = {
   operationContinued: (operation) => `The ${operation} is done.`,
   operationStoppedAgain: (operation, list) =>
     `The ${operation} moved on and stopped on new conflicts: ${list}. Resolve each one with resolve_conflict and call continue_operation again.`,
+  operationStepEmpty: (operation) =>
+    `The ${operation} stopped on a commit that is empty after the resolution. To go on, call continue_operation with skip "true": it drops that empty commit, and nothing is lost.`,
+  skipHeadline: (operation) => `Skip the empty commit of the ${operation}`,
+  skipWarning: 'The commit the operation stopped on became empty and is dropped. The app refuses if it still has changes.',
   continueFailed: 'Could not continue.',
   stageFailed: 'Could not stage.',
   commitFailed: 'Could not commit.',
@@ -1457,6 +1465,10 @@ const es: M = {
   operationContinued: (operation) => `El ${operation} terminó.`,
   operationStoppedAgain: (operation, list) =>
     `El ${operation} avanzó y se detuvo en nuevos conflictos: ${list}. Resuelve cada uno con resolve_conflict y vuelve a llamar a continue_operation.`,
+  operationStepEmpty: (operation) =>
+    `El ${operation} se detuvo en un commit que quedó vacío tras la resolución. Para seguir, llama a continue_operation con skip "true": descarta ese commit vacío, y no se pierde nada.`,
+  skipHeadline: (operation) => `Saltar el commit vacío del ${operation}`,
+  skipWarning: 'El commit en el que se detuvo la operación quedó vacío y se descarta. La app lo rechaza si todavía tiene cambios.',
   continueFailed: 'No se pudo continuar.',
   stageFailed: 'No se pudo añadir al stage.',
   commitFailed: 'No se pudo hacer commit.',

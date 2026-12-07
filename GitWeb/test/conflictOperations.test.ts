@@ -108,6 +108,29 @@ describe('continueOperation', () => {
     expect(existsSync(join(repo, 'gone.txt'))).toBe(false)
     expect(git(repo, 'log', '-1', '--format=%s')).toBe('delete gone.txt')
   })
+
+  it('skips a cherry-pick left empty by the resolution, and refuses to skip one with changes', async () => {
+    gitMayFail(repo, 'cherry-pick', 'feature~1')
+    expect(await getOperationInProgress(repo)).toBe('cherry-pick')
+
+    // Keeping main's a.txt leaves the picked commit with nothing in it.
+    await resolveConflictWithSide(repo, 'a.txt', 'ours')
+    writeFileSync(join(repo, 'stray.txt'), 'x\n')
+    git(repo, 'add', 'stray.txt')
+    await expect(continueOperation(repo, true)).rejects.toThrow()
+    git(repo, 'rm', '-q', '--cached', 'stray.txt')
+    rmSync(join(repo, 'stray.txt'))
+
+    const stuck = await continueOperation(repo)
+    expect(stuck.exitCode).not.toBe(0)
+    expect(stuck.stderr + stuck.stdout).toMatch(/now empty|no changes|nothing to commit/i)
+
+    const head = git(repo, 'rev-parse', 'HEAD')
+    const skipped = await continueOperation(repo, true)
+    expect(skipped.exitCode).toBe(0)
+    expect(await getOperationInProgress(repo)).toBeNull()
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(head)
+  })
 })
 
 describe('resolveConflictWithSide', () => {

@@ -354,7 +354,7 @@ export function registerIpcHandlers(): void {
   handle('git:revertCommit', (_e, hash: string, cwd: string) => revertCommit(hash, cwd))
   handle('git:abortOperation', (_e, cwd: string) => abortOperation(cwd))
   handle('git:operationInProgress', (_e, cwd: string) => getOperationInProgress(cwd))
-  handle('git:continueOperation', (_e, cwd: string) => continueOperation(cwd))
+  handle('git:continueOperation', (_e, cwd: string, skip?: boolean) => continueOperation(cwd, skip))
   handle('git:conflictSides', (_e, cwd: string, path: string) => getConflictSides(cwd, path))
   handle('git:resolveConflictWithSide', (_e, cwd: string, path: string, side: ConflictSide) =>
     resolveConflictWithSide(cwd, path, side)

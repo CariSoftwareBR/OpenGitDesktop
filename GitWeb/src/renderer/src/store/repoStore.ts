@@ -13,6 +13,7 @@ import type {
   BranchInfo,
   CommitFile,
   ConflictSide,
+  GitResult,
   GraphCommit,
   RebaseStep,
   RecentReposData,
@@ -197,6 +198,12 @@ interface RepoState {
   integrateBaseIntoBranch: (head: string, base: string) => Promise<void>
   revertCommit: (hash: string) => Promise<void>
   abortMerge: () => Promise<void>
+  /**
+   * Continues the rebase, cherry-pick or revert that stopped (or, with skip,
+   * drops the commit it stopped on once resolving left it empty). git's result
+   * as is: it can stop again on new conflicts. null when the call failed.
+   */
+  continueOperation: (skip?: boolean) => Promise<GitResult | null>
   sync: () => Promise<void>
   pushStash: (message: string) => Promise<void>
   applyStash: (ref: string) => Promise<void>
@@ -1269,6 +1276,23 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     await get().mergeBranch(`origin/${base}`)
     // Conflicts (the usual reason to be here) are resolved in Alterações.
     set({ view: 'changes' })
+  },
+
+  continueOperation: async (skip = false) => {
+    const { currentRepoPath } = get()
+    if (!currentRepoPath) return null
+    set({ isBusy: true, error: null })
+    try {
+      const result = await window.api.git.continueOperation(currentRepoPath, skip)
+      set({ selectedFile: null, diffText: '', conflictContent: null })
+      await Promise.all([get().refreshStatus(), get().refreshLog(), get().refreshBranches()])
+      return result
+    } catch (err) {
+      set({ error: describeError(err) })
+      return null
+    } finally {
+      set({ isBusy: false })
+    }
   },
 
   abortMerge: async () => {

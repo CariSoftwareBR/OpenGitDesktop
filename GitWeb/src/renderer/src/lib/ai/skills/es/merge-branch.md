@@ -21,7 +21,7 @@
    - Archivo binario, un lado borró el archivo, o el usuario quiere un lado entero → `keep: "ours"` (versión actual, HEAD) o `keep: "theirs"` (la que entra). En un rebase, `theirs` es el commit del propio usuario que se reaplica.
 2. No queda ningún archivo en conflicto → depende de dónde vinieron los conflictos (el resultado de la tool que los creó lo dice):
    - merge, o un pull que hizo merge → `commit` concluye el merge.
-   - rebase (también un pull que hizo rebase), cherry-pick o revert → `continue_operation`, nunca `commit`. Si se detiene en nuevos conflictos, resuélvelos y llámala de nuevo.
+   - rebase (también un pull que hizo rebase), cherry-pick o revert → `continue_operation`, nunca `commit`. Si se detiene en nuevos conflictos, resuélvelos y llámala de nuevo. Si el resultado dice que el commit quedó vacío, llámala con `skip: "true"`.
    - `stash_pop` → nada que concluir: los cambios vuelven a ser cambios locales. No hagas commit. El stash sigue en la lista.
 - El usuario no quiere resolverlo → `merge_abort` (vuelve al estado anterior al merge, rebase, cherry-pick o revert). Los conflictos de stash no tienen abort.
 - El mismo merge falló dos veces (los conflictos vuelven, o el mismo error se repite) → detente y pregunta al usuario. No reintentes.

@@ -242,7 +242,7 @@ const api = {
     merge: (branchName: string, cwd: string): Promise<GitResult> => invoke('git:merge', branchName, cwd),
     abortOperation: (cwd: string): Promise<void> => invoke('git:abortOperation', cwd),
     operationInProgress: (cwd: string): Promise<GitOperation | null> => invoke('git:operationInProgress', cwd),
-    continueOperation: (cwd: string): Promise<GitResult> => invoke('git:continueOperation', cwd),
+    continueOperation: (cwd: string, skip?: boolean): Promise<GitResult> => invoke('git:continueOperation', cwd, skip),
     conflictSides: (cwd: string, path: string): Promise<ConflictSides> => invoke('git:conflictSides', cwd, path),
     resolveConflictWithSide: (cwd: string, path: string, side: ConflictSide): Promise<void> =>
       invoke('git:resolveConflictWithSide', cwd, path, side),

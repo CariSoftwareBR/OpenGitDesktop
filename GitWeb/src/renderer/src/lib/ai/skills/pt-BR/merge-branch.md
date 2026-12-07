@@ -21,7 +21,7 @@ Use quando o usuário pedir para mesclar uma branch na atual, ou quando um merge
    - Arquivo binário, um lado apagou o arquivo, ou o usuário quer um lado inteiro → `keep: "ours"` (versão atual, HEAD) ou `keep: "theirs"` (a que está entrando). Num rebase, `theirs` é o commit do próprio usuário sendo reaplicado.
 2. Nenhum arquivo em conflito restante → depende de onde vieram os conflitos (o resultado da tool que os criou diz):
    - merge ou pull com merge → `commit` conclui o merge.
-   - rebase (inclusive um pull que fez rebase), cherry-pick ou revert → `continue_operation`, nunca `commit`. Se parar em novos conflitos, resolva e chame de novo.
+   - rebase (inclusive um pull que fez rebase), cherry-pick ou revert → `continue_operation`, nunca `commit`. Se parar em novos conflitos, resolva e chame de novo. Se o resultado disser que o commit ficou vazio, chame com `skip: "true"`.
    - `stash_pop` → nada a concluir: as mudanças voltam a ser alterações locais. Não faça commit. O stash continua na lista.
 - O usuário não quer resolver → `merge_abort` (volta ao estado de antes do merge, rebase, cherry-pick ou revert). Conflitos de stash não têm abort.
 - O mesmo merge falhou duas vezes (os conflitos voltam, ou o mesmo erro se repete) → pare e pergunte ao usuário. Não tente de novo.

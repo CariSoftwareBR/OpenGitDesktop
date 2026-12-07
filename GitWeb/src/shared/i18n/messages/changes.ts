@@ -61,6 +61,15 @@ const ptBR = {
   mergeInProgress: 'Merge em andamento',
   mergeResolvedHint:
     'Todos os conflitos foram resolvidos. Conclua o merge com o commit abaixo — com o resumo vazio, é usada a mensagem padrão do merge.',
+  operationInProgress: (operation: string) => `${operation} em andamento`,
+  operationConflictsHint: 'Resolva cada arquivo em conflito abaixo e depois continue. Abortar volta tudo ao estado de antes.',
+  operationResolvedHint: 'Conflitos resolvidos. Continue para aplicar o resto dos commits; se este commit ficou vazio, pule-o.',
+  continueOperation: 'Continuar',
+  skipEmptyCommit: 'Pular commit vazio',
+  abortOperation: 'Abortar',
+  operationContinued: (operation: string) => `${operation} continuado.`,
+  operationAborted: (operation: string) => `${operation} abortado.`,
+  commitBlockedByOperation: (operation: string) => `Durante um ${operation}, use Continuar, no topo da lista, em vez de commit.`,
   abortMerge: 'Abortar merge',
   conflicts: 'Conflitos',
   conflictsHint: 'Resolva cada arquivo abaixo antes de fazer stage e commit. Abortar desfaz o merge em andamento.',
@@ -119,6 +128,7 @@ const ptBR = {
   selectFileHint:
     'Use as setas ↑↓ na lista de arquivos (com foco nela) ou clique em um caminho. Conflitos abrem o resolvedor.',
   abortMergeTitle: 'Abortar merge?',
+  abortOperationTitle: (operation: string) => `Abortar ${operation}?`,
   abortMergeMessage:
     'Isso cancela o merge (ou rebase) em andamento e descarta as resoluções de conflito ainda não commitadas. Não pode ser desfeito pelo OpenGitDesktop.',
   discardManyTitle: (count: number) => `Descartar ${count} alterações?`,
@@ -212,6 +222,15 @@ const en: M = {
   mergeInProgress: 'Merge in progress',
   mergeResolvedHint:
     'All conflicts are resolved. Conclude the merge with the commit below — with an empty summary, the default merge message is used.',
+  operationInProgress: (operation) => `${operation} in progress`,
+  operationConflictsHint: 'Resolve each conflicted file below, then continue. Aborting puts everything back as it was before.',
+  operationResolvedHint: 'Conflicts resolved. Continue to apply the rest of the commits; if this commit became empty, skip it.',
+  continueOperation: 'Continue',
+  skipEmptyCommit: 'Skip empty commit',
+  abortOperation: 'Abort',
+  operationContinued: (operation) => `${operation} continued.`,
+  operationAborted: (operation) => `${operation} aborted.`,
+  commitBlockedByOperation: (operation) => `During a ${operation}, use Continue, at the top of the list, instead of committing.`,
   abortMerge: 'Abort merge',
   conflicts: 'Conflicts',
   conflictsHint: 'Resolve each file below before staging and committing. Aborting undoes the merge in progress.',
@@ -270,6 +289,7 @@ const en: M = {
   selectFileHint:
     'Use the ↑↓ arrows in the file list (while it has focus) or click a path. Conflicts open the resolver.',
   abortMergeTitle: 'Abort merge?',
+  abortOperationTitle: (operation) => `Abort ${operation}?`,
   abortMergeMessage:
     'This cancels the merge (or rebase) in progress and discards conflict resolutions that were not committed yet. OpenGitDesktop cannot undo it.',
   discardManyTitle: (count) => `Discard ${count} changes?`,
@@ -362,6 +382,15 @@ const es: M = {
   mergeInProgress: 'Merge en curso',
   mergeResolvedHint:
     'Todos los conflictos están resueltos. Concluye el merge con el commit de abajo — con el resumen vacío, se usa el mensaje predeterminado del merge.',
+  operationInProgress: (operation) => `${operation} en curso`,
+  operationConflictsHint: 'Resuelve cada archivo en conflicto de abajo y después continúa. Abortar deja todo como estaba antes.',
+  operationResolvedHint: 'Conflictos resueltos. Continúa para aplicar el resto de los commits; si este commit quedó vacío, sáltalo.',
+  continueOperation: 'Continuar',
+  skipEmptyCommit: 'Saltar commit vacío',
+  abortOperation: 'Abortar',
+  operationContinued: (operation) => `${operation} continuado.`,
+  operationAborted: (operation) => `${operation} abortado.`,
+  commitBlockedByOperation: (operation) => `Durante un ${operation}, usa Continuar, arriba de la lista, en lugar de commit.`,
   abortMerge: 'Abortar merge',
   conflicts: 'Conflictos',
   conflictsHint: 'Resuelve cada archivo de abajo antes de hacer stage y commit. Abortar deshace el merge en curso.',
@@ -420,6 +449,7 @@ const es: M = {
   selectFileHint:
     'Usa las flechas ↑↓ en la lista de archivos (con el foco en ella) o haz clic en una ruta. Los conflictos abren el resolutor.',
   abortMergeTitle: '¿Abortar merge?',
+  abortOperationTitle: (operation) => `¿Abortar ${operation}?`,
   abortMergeMessage:
     'Esto cancela el merge (o rebase) en curso y descarta las resoluciones de conflictos aún sin commit. OpenGitDesktop no puede deshacerlo.',
   discardManyTitle: (count) => `¿Descartar ${count} cambios?`,

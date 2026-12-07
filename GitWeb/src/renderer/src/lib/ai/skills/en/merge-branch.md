@@ -21,7 +21,7 @@ Use when the user asks to merge a branch into the current one, or when a merge o
    - A binary file, a side that deleted the file, or the user wants one whole side → `keep: "ours"` (current version, HEAD) or `keep: "theirs"` (the incoming one). In a rebase, `theirs` is the user's own commit being replayed.
 2. No conflicted files left → it depends on where the conflicts came from (the result of the tool that made them says so):
    - merge, or a pull that merged → `commit` finishes the merge.
-   - rebase (a pull that rebased too), cherry-pick or revert → `continue_operation`, never `commit`. If it stops on new conflicts, resolve them and call it again.
+   - rebase (a pull that rebased too), cherry-pick or revert → `continue_operation`, never `commit`. If it stops on new conflicts, resolve them and call it again. If the result says the commit became empty, call it with `skip: "true"`.
    - `stash_pop` → nothing to finish: the changes are local changes again. Do not commit. The stash stays in the list.
 - The user does not want to resolve → `merge_abort` (back to before the merge, rebase, cherry-pick or revert). Stash conflicts have no abort.
 - The same merge failed twice (conflicts come back, or the same error repeats) → stop and ask the user. Do not retry.

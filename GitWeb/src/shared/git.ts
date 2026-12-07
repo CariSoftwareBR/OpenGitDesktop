@@ -25,6 +25,8 @@ export interface RepoStatus {
    * nothing to stage, when the resolution kept the current branch's version.
    */
   mergeInProgress?: boolean
+  /** The merge, rebase, cherry-pick or revert that stopped midway, if any. */
+  operation?: GitOperation | null
   /**
    * Tracked paths that differ only in letter case (agents.md and AGENTS.md),
    * listed when one of them shows up as changed. Only on a case-insensitive
@@ -514,6 +516,7 @@ export function sameRepoStatus(a: RepoStatus | null, b: RepoStatus | null): bool
     a.behind !== b.behind ||
     a.upstream !== b.upstream ||
     Boolean(a.mergeInProgress) !== Boolean(b.mergeInProgress) ||
+    (a.operation ?? null) !== (b.operation ?? null) ||
     a.entries.length !== b.entries.length ||
     caseCollisionKey(a) !== caseCollisionKey(b)
   ) {

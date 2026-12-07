@@ -701,9 +701,12 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (operation === null || operation === 'merge') throw new Error(t.nothingToContinue)
       const conflicted = status.entries.filter(isConflicted).map((e) => e.path)
       if (conflicted.length > 0) throw new Error(t.continueUnresolved(conflicted.join(', ')))
+      const skip = a.skip === 'true'
       return {
-        preview: { headline: t.continueHeadline(operation), fields: [], warning: t.continueWarning(operation) },
-        resolvedArgs: { operation }
+        preview: skip
+          ? { headline: t.skipHeadline(operation), fields: [], warning: t.skipWarning }
+          : { headline: t.continueHeadline(operation), fields: [], warning: t.continueWarning(operation) },
+        resolvedArgs: { operation, skip: String(skip) }
       }
     }
 
@@ -1770,12 +1773,15 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'continue_operation': {
-      const repoPath = await requireCurrentRepo()
-      const result = await window.api.git.continueOperation(repoPath)
-      await Promise.all([repo.refreshStatus(), repo.refreshLog(), repo.refreshBranches()])
+      const result = await repo.continueOperation(a.skip === 'true')
+      if (!result) throw new Error(useRepoStore.getState().error ?? t.continueFailed)
       const conflicted = (useRepoStore.getState().status?.entries ?? []).filter(isConflicted).map((e) => e.path)
       if (conflicted.length > 0) return t.operationStoppedAgain(a.operation, conflicted.join(', '))
-      if (result.exitCode !== 0) throw new Error(result.stderr.trim() || t.continueFailed)
+      if (result.exitCode !== 0) {
+        // The resolution left the commit empty: git wants --skip, which the model must ask for.
+        if (/now empty|no changes|nothing to commit/i.test(result.stderr + result.stdout)) return t.operationStepEmpty(a.operation)
+        throw new Error(result.stderr.trim() || t.continueFailed)
+      }
       return t.operationContinued(a.operation)
     }
 

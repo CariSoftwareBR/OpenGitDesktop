@@ -561,7 +561,7 @@ export async function getStatus(cwd: string): Promise<RepoStatus> {
 
   const { branch, upstream, ahead, behind } = parseStatusBranchHeader(header)
 
-  const mergeHead = await readGit(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], cwd)
+  const operation = await getOperationInProgress(cwd)
   const entries = parseStatusEntries(rest)
   // Best effort: a failed lookup must never cost the user the status itself.
   const caseCollisions = await findCaseCollisions(cwd, entries).catch(() => [])
@@ -571,7 +571,8 @@ export async function getStatus(cwd: string): Promise<RepoStatus> {
     ahead,
     behind,
     upstream,
-    mergeInProgress: mergeHead.exitCode === 0,
+    mergeInProgress: operation === 'merge',
+    operation,
     ...(caseCollisions.length > 0 ? { caseCollisions } : {})
   }
 }
@@ -1954,26 +1955,23 @@ export async function mergeBranch(branchName: string, cwd: string): Promise<GitR
  * REBASE_HEAD behind after the rebase is over.
  */
 export async function getOperationInProgress(cwd: string): Promise<GitOperation | null> {
-  const gitDir = await readGit(['rev-parse', '--absolute-git-dir'], cwd)
-  if (gitDir.exitCode === 0) {
-    for (const dir of ['rebase-merge', 'rebase-apply']) {
-      try {
-        await access(join(gitDir.stdout.trim(), dir))
-        // rebase-apply is also `git am`'s folder; this app neither starts nor continues one.
-        if (dir === 'rebase-apply' && (await access(join(gitDir.stdout.trim(), dir, 'applying')).then(() => true, () => false))) break
-        return 'rebase'
-      } catch {
-        // not present
-      }
-    }
-  }
+  // One git call, then plain file checks: the status poll runs this every few
+  // seconds. The per-worktree git dir is where these files live.
+  const gitDirResult = await readGit(['rev-parse', '--absolute-git-dir'], cwd)
+  if (gitDirResult.exitCode !== 0) return null
+  const gitDir = gitDirResult.stdout.trim()
+  const exists = (...parts: string[]): Promise<boolean> => access(join(gitDir, ...parts)).then(() => true, () => false)
+
+  if (await exists('rebase-merge')) return 'rebase'
+  // rebase-apply is also `git am`'s folder; this app neither starts nor continues one.
+  if ((await exists('rebase-apply')) && !(await exists('rebase-apply', 'applying'))) return 'rebase'
   const heads: [string, GitOperation][] = [
     ['MERGE_HEAD', 'merge'],
     ['CHERRY_PICK_HEAD', 'cherry-pick'],
     ['REVERT_HEAD', 'revert']
   ]
-  for (const [ref, operation] of heads) {
-    if ((await readGit(['rev-parse', '-q', '--verify', ref], cwd)).exitCode === 0) return operation
+  for (const [file, operation] of heads) {
+    if (await exists(file)) return operation
   }
   return null
 }
@@ -1991,11 +1989,19 @@ export async function abortOperation(cwd: string): Promise<void> {
  * keeping each commit's own message (GIT_EDITOR=true skips the editor). A
  * merge is not continued here: it ends with a commit. The result comes back
  * as is: a rebase can stop again on the next commit's conflicts.
+ *
+ * `skip` drops the commit it stopped on instead, for when the resolution left
+ * it empty. Only then: with anything staged or changed against HEAD, a skip
+ * would throw that work away, so it is refused.
  */
-export async function continueOperation(cwd: string): Promise<GitResult> {
+export async function continueOperation(cwd: string, skip = false): Promise<GitResult> {
   const operation = await getOperationInProgress(cwd)
   if (operation === null || operation === 'merge') throw new Error(tMain().git.nothingToContinue)
-  return runGit([operation, '--continue'], cwd, { extraEnv: { GIT_EDITOR: 'true' } })
+  if (skip) {
+    const [staged, unstaged] = await Promise.all([readGit(['diff', '--cached', '--quiet'], cwd), readGit(['diff', '--quiet'], cwd)])
+    if (staged.exitCode !== 0 || unstaged.exitCode !== 0) throw new Error(tMain().git.skipNotEmpty)
+  }
+  return runGit([operation, skip ? '--skip' : '--continue'], cwd, { extraEnv: { GIT_EDITOR: 'true' } })
 }
 
 /** A pathspec that matches this one path: `[ab].txt` or `*.png` are file names here, not globs. */

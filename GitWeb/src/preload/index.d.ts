@@ -179,7 +179,7 @@ export interface Api {
     merge: (branchName: string, cwd: string) => Promise<GitResult>
     abortOperation: (cwd: string) => Promise<void>
     operationInProgress: (cwd: string) => Promise<GitOperation | null>
-    continueOperation: (cwd: string) => Promise<GitResult>
+    continueOperation: (cwd: string, skip?: boolean) => Promise<GitResult>
     conflictSides: (cwd: string, path: string) => Promise<ConflictSides>
     resolveConflictWithSide: (cwd: string, path: string, side: ConflictSide) => Promise<void>
     /** The conflicted file re-merged with each block's merge-base lines (diff3); null without a base. */
