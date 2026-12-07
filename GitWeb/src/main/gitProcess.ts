@@ -1697,7 +1697,14 @@ export async function getBranchDeleteCheck(cwd: string, name: string): Promise<B
     if (count.exitCode === 0) localOnly = Number(count.stdout.trim())
   }
 
-  return { base: report.base, branch, missingCommits, localOnly }
+  // Only origin/<same name>: that is the branch deleteRemoteBranch removes.
+  let remoteOnly: number | null = null
+  if (branch.upstream === `origin/${name}` && !branch.upstreamGone) {
+    const count = await readGit(['rev-list', '--count', `refs/remotes/${branch.upstream}`, '--not', report.base, ref, '--'], cwd)
+    if (count.exitCode === 0) remoteOnly = Number(count.stdout.trim())
+  }
+
+  return { base: report.base, branch, missingCommits, localOnly, remoteOnly }
 }
 
 /**

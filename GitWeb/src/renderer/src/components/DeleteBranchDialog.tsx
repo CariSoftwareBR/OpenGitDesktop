@@ -10,8 +10,8 @@ interface DeleteBranchDialogProps {
   name: string | null
   repoPath: string | null
   onCancel: () => void
-  /** The user confirmed after seeing the check; delete exactly this tip. */
-  onDelete: (name: string, tip: string) => void
+  /** The user confirmed after seeing the check; delete exactly this tip, and origin/<name> too when asked. */
+  onDelete: (name: string, tip: string, alsoRemote: boolean) => void
   /** The check itself failed: fall back to git's own safe delete. */
   onFallback: (name: string) => void
 }
@@ -29,6 +29,7 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
   const panelRef = useRef<HTMLDivElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const [state, setState] = useState<CheckState>({ status: 'loading' })
+  const [alsoRemote, setAlsoRemote] = useState(false)
   const open = name !== null
 
   useEffect(() => {
@@ -36,6 +37,7 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
     let current = true
     // oxlint-disable-next-line react/set-state-in-effect -- shows loading while the branch check runs over IPC
     setState({ status: 'loading' })
+    setAlsoRemote(false)
     window.api.git
       .branchDeleteCheck(repoPath, name)
       .then((check) => current && setState({ status: 'ready', check }))
@@ -52,6 +54,8 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
   const check = state.status === 'ready' ? state.check : null
   const safe = check !== null && check.branch.state !== 'unmerged'
   const unmerged = check !== null && check.branch.state === 'unmerged'
+  // Offered only when deleting origin/<name> loses nothing either.
+  const offerRemote = safe && check.remoteOnly === 0
 
   let tone: 'neutral' | 'success' | 'danger' = 'neutral'
   let Icon = Trash2
@@ -135,7 +139,7 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
   function confirm(): void {
     if (!name) return
     if (state.status === 'failed') onFallback(name)
-    else if (check) onDelete(name, check.branch.tip)
+    else if (check) onDelete(name, check.branch.tip, offerRemote && alsoRemote)
   }
 
   return createPortal(
@@ -167,8 +171,14 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
         <div aria-live="polite">{body}</div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-default-border pt-4">
-          {/* A clean branch needs no note: only the unmerged case spells out what stays where. */}
-          <p className="min-w-0 flex-1 text-caption text-tertiary-text">{safe ? null : t.deleteLocalNote}</p>
+          {offerRemote ? (
+            <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-body text-secondary-text">
+              <input type="checkbox" checked={alsoRemote} onChange={(e) => setAlsoRemote(e.target.checked)} className="file-check shrink-0" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t.deleteAlsoRemote(check.branch.upstream ?? '')}</span>
+            </label>
+          ) : (
+            <p className="min-w-0 flex-1 text-caption text-tertiary-text">{safe ? null : t.deleteLocalNote}</p>
+          )}
           <div className="flex shrink-0 gap-2">
             <button type="button" onClick={confirm} disabled={state.status === 'loading'} className="btn-danger">
               {confirmLabel}

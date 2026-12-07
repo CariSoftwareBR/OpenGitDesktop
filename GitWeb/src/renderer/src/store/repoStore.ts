@@ -185,7 +185,7 @@ interface RepoState {
   dismissBranchStashHint: () => void
   deleteBranch: (name: string, force: boolean) => Promise<boolean>
   /** Deletes a branch the user confirmed after its delete check; false when it failed. */
-  deleteCheckedBranch: (name: string, expectedTip: string) => Promise<boolean>
+  deleteCheckedBranch: (name: string, expectedTip: string, alsoRemote: boolean) => Promise<boolean>
   renameBranch: (oldName: string, newName: string) => Promise<void>
   forcePush: () => Promise<void>
   dismissForcePush: () => void
@@ -1338,18 +1338,20 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  deleteCheckedBranch: async (name: string, expectedTip: string) => {
+  deleteCheckedBranch: async (name: string, expectedTip: string, alsoRemote: boolean) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
     set({ isBusy: true, error: null })
     try {
+      // Local first: its tip guard confirms the branch is still what the dialog checked.
       await window.api.git.deleteCheckedBranch(currentRepoPath, name, expectedTip)
-      await get().refreshBranches()
+      if (alsoRemote) await window.api.git.deleteRemoteBranch(name, currentRepoPath)
       return true
     } catch (err) {
       set({ error: describeError(err) })
       return false
     } finally {
+      await get().refreshBranches()
       set({ isBusy: false })
     }
   },

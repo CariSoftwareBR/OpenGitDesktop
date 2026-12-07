@@ -118,6 +118,25 @@ describe('getBranchDeleteCheck', () => {
     git(repo, 'checkout', '-q', 'main')
     expect((await getBranchDeleteCheck(repo, 'pending')).localOnly).toBe(1)
   })
+
+  it('counts what only origin/<name> has, and offers nothing for another upstream', async () => {
+    expect((await getBranchDeleteCheck(repo, 'squashed')).remoteOnly).toBeNull()
+
+    git(repo, 'remote', 'add', 'origin', repo)
+    git(repo, 'update-ref', 'refs/remotes/origin/squashed', 'squashed')
+    git(repo, 'branch', '-q', '--set-upstream-to', 'origin/squashed', 'squashed')
+    expect((await getBranchDeleteCheck(repo, 'squashed')).remoteOnly).toBe(0)
+
+    git(repo, 'checkout', '-q', '--detach', 'squashed')
+    commitFile(repo, 'pushed-by-someone.txt', 'x\n', 'only on origin')
+    git(repo, 'update-ref', 'refs/remotes/origin/squashed', 'HEAD')
+    git(repo, 'checkout', '-q', 'main')
+    expect((await getBranchDeleteCheck(repo, 'squashed')).remoteOnly).toBe(1)
+
+    git(repo, 'update-ref', 'refs/remotes/origin/other', 'squashed')
+    git(repo, 'branch', '-q', '--set-upstream-to', 'origin/other', 'squashed')
+    expect((await getBranchDeleteCheck(repo, 'squashed')).remoteOnly).toBeNull()
+  })
 })
 
 describe('deleteCheckedBranch', () => {

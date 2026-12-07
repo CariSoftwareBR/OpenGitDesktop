@@ -451,9 +451,9 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
         name={checkTarget}
         repoPath={repoPath}
         onCancel={() => setCheckTarget(null)}
-        onDelete={(name, tip) => {
+        onDelete={(name, tip, alsoRemote) => {
           setCheckTarget(null)
-          void deleteCheckedBranch(name, tip)
+          void deleteCheckedBranch(name, tip, alsoRemote)
         }}
         onFallback={(name) => {
           setCheckTarget(null)

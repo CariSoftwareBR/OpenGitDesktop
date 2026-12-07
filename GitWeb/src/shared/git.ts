@@ -145,6 +145,12 @@ export interface BranchDeleteCheck {
    * deleted on the remote) — then every missing commit lives only here.
    */
   localOnly: number | null
+  /**
+   * Commits on origin/<name> that are on neither the base nor the local
+   * branch: what deleting the remote branch too would lose. Null when the
+   * branch does not track origin/<same name> (or it is gone there).
+   */
+  remoteOnly: number | null
 }
 
 export interface BranchDeletionResult {

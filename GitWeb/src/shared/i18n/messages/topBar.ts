@@ -35,6 +35,7 @@ const ptBR = {
   deleteConfirm: 'Excluir',
   deleteCheckTitle: (name: string) => `Excluir a branch "${name}"?`,
   deleteChecking: 'Verificando se o trabalho desta branch já está na main…',
+  deleteAlsoRemote: (upstream: string) => `Também excluir ${upstream} no remoto`,
   deleteUnmergedTitle: (name: string, base: string) => `"${name}" tem trabalho fora de ${base}`,
   deleteUnmergedLead: (n: number, base: string) =>
     n === 1 ? `1 commit desta branch não está em ${base}:` : `${n} commits desta branch não estão em ${base}:`,
@@ -171,6 +172,7 @@ const en: M = {
   deleteConfirm: 'Delete',
   deleteCheckTitle: (name) => `Delete branch "${name}"?`,
   deleteChecking: 'Checking whether this branch’s work is already on main…',
+  deleteAlsoRemote: (upstream) => `Also delete ${upstream} on the remote`,
   deleteUnmergedTitle: (name, base) => `"${name}" has work that is not on ${base}`,
   deleteUnmergedLead: (n, base) => (n === 1 ? `1 commit on this branch is not on ${base}:` : `${n} commits on this branch are not on ${base}:`),
   deleteMoreCommits: (n) => (n === 1 ? '+ 1 older commit' : `+ ${n} older commits`),
@@ -298,6 +300,7 @@ const es: M = {
   deleteConfirm: 'Eliminar',
   deleteCheckTitle: (name) => `¿Eliminar la rama "${name}"?`,
   deleteChecking: 'Comprobando si el trabajo de esta rama ya está en main…',
+  deleteAlsoRemote: (upstream) => `Eliminar también ${upstream} en el remoto`,
   deleteUnmergedTitle: (name, base) => `"${name}" tiene trabajo fuera de ${base}`,
   deleteUnmergedLead: (n, base) => (n === 1 ? `1 commit de esta rama no está en ${base}:` : `${n} commits de esta rama no están en ${base}:`),
   deleteMoreCommits: (n) => (n === 1 ? '+ 1 commit más antiguo' : `+ ${n} commits más antiguos`),
