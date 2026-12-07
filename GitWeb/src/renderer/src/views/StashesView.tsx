@@ -6,10 +6,11 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import DiffViewer from '../components/DiffViewer'
 import EmptyState from '../components/EmptyState'
 import { splitPatchByFile } from '../../../shared/patch'
+import type { StashEntry } from '../../../shared/git'
 import { useT } from '../lib/i18n'
 
 interface StashPreview {
-  ref: string
+  hash: string
   loading: boolean
   files: { path: string; diff: string }[]
   selected: string | null
@@ -37,19 +38,20 @@ function StashesView(): JSX.Element {
   const t = useT().stashes
 
   // What a stash holds, reviewed before choosing Aplicar / Restaurar / Descartar.
-  async function togglePreview(ref: string): Promise<void> {
-    if (preview?.ref === ref) {
+  // Keyed by the stash commit: after a pop or drop, stash@{n} names another stash.
+  async function togglePreview({ ref, hash }: StashEntry): Promise<void> {
+    if (preview?.hash === hash) {
       setPreview(null)
       return
     }
     if (!currentRepoPath) return
-    setPreview({ ref, loading: true, files: [], selected: null, error: null })
+    setPreview({ hash, loading: true, files: [], selected: null, error: null })
     try {
       const files = splitPatchByFile(await window.api.git.stashPatch(currentRepoPath, ref))
-      setPreview((p) => (p?.ref === ref ? { ...p, loading: false, files, selected: files[0]?.path ?? null } : p))
+      setPreview((p) => (p?.hash === hash ? { ...p, loading: false, files, selected: files[0]?.path ?? null } : p))
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)
-      setPreview((p) => (p?.ref === ref ? { ...p, loading: false, error } : p))
+      setPreview((p) => (p?.hash === hash ? { ...p, loading: false, error } : p))
     }
   }
   const { staged, unstaged, conflicted } = splitStatus(status)
@@ -112,16 +114,16 @@ function StashesView(): JSX.Element {
       ) : (
       <ul className="settings-group">
         {stashes.map((stash) => (
-          <li key={stash.ref} className="settings-row flex flex-col gap-3">
+          <li key={stash.hash} className="settings-row flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => void togglePreview(stash.ref)}
-              aria-expanded={preview?.ref === stash.ref}
+              onClick={() => void togglePreview(stash)}
+              aria-expanded={preview?.hash === stash.hash}
               title={t.previewTitle}
               className="flex min-w-0 flex-1 items-start gap-2 rounded-sm text-left hover:opacity-90"
             >
-              {preview?.ref === stash.ref ? (
+              {preview?.hash === stash.hash ? (
                 <ChevronDown size={14} className="mt-1 shrink-0 text-tertiary-text" aria-hidden />
               ) : (
                 <ChevronRight size={14} className="mt-1 shrink-0 text-tertiary-text" aria-hidden />
@@ -169,7 +171,7 @@ function StashesView(): JSX.Element {
               </button>
             </div>
             </div>
-            {preview?.ref === stash.ref && (
+            {preview?.hash === stash.hash && (
               <div className="flex flex-col gap-2 border-t border-default-border pt-3">
                 {preview.loading && (
                   <p className="flex items-center gap-1.5 text-caption text-tertiary-text">

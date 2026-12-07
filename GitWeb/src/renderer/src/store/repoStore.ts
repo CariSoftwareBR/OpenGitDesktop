@@ -297,6 +297,9 @@ let statusAppliedSeq = 0
 let selectFileSeq = 0
 let selectCommitSeq = 0
 let selectCommitFileSeq = 0
+// graphLog does not wait in main's git queue either: switching the scope or the
+// file filter back and forth can land the older, slower answer last.
+let refreshLogSeq = 0
 
 export const useRepoStore = create<RepoState>((set, get) => ({
   currentRepoPath: null,
@@ -490,7 +493,13 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       const recentData = await window.api.recentRepos.add(path)
       await window.api.settings.setLastRepositoryPath(path)
       if (generation !== repoOpenGeneration) return
+      // Another repo's status, branches and log would otherwise stay on screen
+      // (and drive clicks, such as opening its first file) until this one loads.
+      const switching = get().currentRepoPath !== path
       set({
+        ...(switching
+          ? { status: null, branches: [], remoteBranches: [], log: [], stashes: [], forcePushPrompt: null, commitDiffText: '' }
+          : {}),
         currentRepoPath: path,
         recentRepos: recentData.repos,
         repoGroups: recentData.groups,
@@ -528,13 +537,15 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       await get().openRepository(path)
       if (options.publish) set({ publishPrompt: true })
     } catch (err) {
-      set({ error: describeError(err), isBusy: false })
+      const message = describeError(err)
       // The repository exists even if the first commit was refused (a
       // sensitive file in block mode): open it so the user can fix that.
+      // Opening clears the error, so the reason is set after it.
       if (get().currentRepoPath !== path)
         await get()
           .openRepository(path)
           .catch(() => undefined)
+      set({ error: message, isBusy: false })
     }
   },
 
@@ -616,6 +627,9 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     repoOpenGeneration++
     void window.api.settings.setLastRepositoryPath(null)
     set({
+      // An open still loading would leave the start screen disabled: its
+      // finally only clears isBusy for the current generation.
+      isBusy: false,
       currentRepoPath: null,
       status: null,
       branches: [],
@@ -682,14 +696,16 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     if (!currentRepoPath) return
     const path = currentRepoPath
     const generation = repoOpenGeneration
+    const request = ++refreshLogSeq
+    const stale = (): boolean => request !== refreshLogSeq || generation !== repoOpenGeneration || get().currentRepoPath !== path
     try {
       // Keeps a deeper load (from focusing an old commit) instead of shrinking back.
       const limit = Math.max(GRAPH_LOG_LIMIT, get().log.length)
       const log = await window.api.git.graphLog(path, limit, get().logPath ?? undefined, get().logScope === 'all')
-      if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
+      if (stale()) return
       set({ log })
     } catch (err) {
-      if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
+      if (stale()) return
       set({ error: describeError(err) })
     }
   },
@@ -882,19 +898,24 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         return
       }
 
+      const generation = repoOpenGeneration
       await window.api.git.commit(summary, description, currentRepoPath)
       set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
 
       if (useAppSettingsStore.getState().settings?.commitAndPush) {
-        const status = get().status
-        if (status?.branch) {
+        // Read from the repo committed to: the store's status is whichever
+        // repo is open now, and the user may have switched during the commit.
+        const status = await window.api.git.status(currentRepoPath)
+        if (status.branch) {
           try {
             await window.api.git.push(currentRepoPath, status.branch, !status.upstream)
             set({ lastFetchedAt: Date.now() })
             await Promise.all([get().refreshStatus(), get().refreshBranches()])
           } catch (err) {
-            if (isHistoryRewritten(err)) set({ forcePushPrompt: { branch: status.branch } })
+            if (isHistoryRewritten(err)) {
+              if (generation === repoOpenGeneration) set({ forcePushPrompt: { branch: status.branch } })
+            }
             else set({ error: getT().stores.pushFailedAfterCommit(describeError(err)) })
           }
         }
