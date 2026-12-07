@@ -73,7 +73,9 @@ export function isInsidePath(parent: string, child: string): boolean {
  */
 export function toIgnorePattern(path: string): string {
   const normalized = path.replace(/\\/g, '/').replace(/^\.\//, '')
-  const escaped = normalized.replace(/[*?[\]]/g, (c) => `\\${c}`).replace(/ +$/, (spaces) => spaces.replace(/ /g, '\\ '))
+  // The backslash is in the set too: none is left after the line above, but an
+  // escaper that skipped it would turn a literal "\" into an escape.
+  const escaped = normalized.replace(/[\\*?[\]]/g, (c) => `\\${c}`).replace(/ +$/, (spaces) => spaces.replace(/ /g, '\\ '))
   return escaped.startsWith('/') ? escaped : `/${escaped}`
 }
 
