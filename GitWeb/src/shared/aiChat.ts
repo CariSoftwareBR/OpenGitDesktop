@@ -803,8 +803,8 @@ function readToolCallObject(obj: Record<string, unknown>): ToolCallRequest | nul
 export function parseTextualToolCall(text: string): { call: ToolCallRequest | null; textWithoutCall: string } {
   if (!text) return { call: null, textWithoutCall: text }
 
-  let match = TOOL_CALL_TAG_REGEX.exec(text)
-  if (!match) match = FENCED_TOOL_CALL_REGEX.exec(text)
+  const tagged = TOOL_CALL_TAG_REGEX.exec(text)
+  const match = tagged ?? FENCED_TOOL_CALL_REGEX.exec(text)
   if (!match) return { call: null, textWithoutCall: text }
 
   const jsonText = match[1]
@@ -812,6 +812,9 @@ export function parseTextualToolCall(text: string): { call: ToolCallRequest | nu
     const parsed = JSON.parse(sanitizeToolJson(jsonText))
     const call = parsed && typeof parsed === 'object' ? readToolCallObject(parsed) : null
     if (!call) return { call: null, textWithoutCall: text }
+    // A plain ```json block is often just JSON being shown (a package.json has
+    // "name"): without the tool_call tag, only a known tool makes it a call.
+    if (!tagged && !TOOL_CATALOG.some((tool) => tool.name === call.name)) return { call: null, textWithoutCall: text }
     const textWithoutCall = (text.slice(0, match.index) + text.slice(match.index + match[0].length)).trim()
     return { call, textWithoutCall }
   } catch {

@@ -90,6 +90,7 @@ describe('retry and approval of tool cards', () => {
               call: { id: 'c', name, arguments: args },
               preview: { headline: name, fields: [], severity: 'write' },
               resolvedArgs: args,
+              repoPath: 'C:/r',
               status: 'failed',
               result: 'blocked earlier'
             }

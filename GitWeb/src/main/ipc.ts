@@ -458,8 +458,8 @@ export function registerIpcHandlers(): void {
     githubApi.cancelRepositoryInvitation(host, owner, repo, invitationId)
   )
 
-  handle('github:listPullRequests', (_e, host: string, owner: string, repo: string, state: PullRequestState) =>
-    githubApi.listPullRequests(host, owner, repo, state)
+  handle('github:listPullRequests', (_e, host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) =>
+    githubApi.listPullRequests(host, owner, repo, state, headBranch)
   )
   handle('github:getPullRequest', (_e, host: string, owner: string, repo: string, number: number) =>
     githubApi.getPullRequest(host, owner, repo, number)
@@ -484,8 +484,8 @@ export function registerIpcHandlers(): void {
   )
   handle(
     'github:mergePullRequest',
-    (_e, host: string, owner: string, repo: string, number: number, method: MergeMethod, title?: string, message?: string) =>
-      githubApi.mergePullRequest(host, owner, repo, number, method, title, message)
+    (_e, host: string, owner: string, repo: string, number: number, method: MergeMethod, title?: string, message?: string, sha?: string) =>
+      githubApi.mergePullRequest(host, owner, repo, number, method, title, message, sha)
   )
   handle('github:setPullRequestState', (_e, host: string, owner: string, repo: string, number: number, state: 'open' | 'closed') =>
     githubApi.setPullRequestState(host, owner, repo, number, state)

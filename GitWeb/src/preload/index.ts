@@ -338,8 +338,8 @@ const api = {
     cancelRepositoryInvitation: (host: string, owner: string, repo: string, invitationId: number): Promise<void> =>
       invoke('github:cancelRepositoryInvitation', host, owner, repo, invitationId),
 
-    listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState): Promise<PullRequest[]> =>
-      invoke('github:listPullRequests', host, owner, repo, state),
+    listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string): Promise<PullRequest[]> =>
+      invoke('github:listPullRequests', host, owner, repo, state, headBranch),
     getPullRequest: (host: string, owner: string, repo: string, number: number): Promise<PullRequest> =>
       invoke('github:getPullRequest', host, owner, repo, number),
     getBranchRules: (host: string, owner: string, repo: string, branch: string): Promise<BranchRules> =>
@@ -370,9 +370,10 @@ const api = {
       number: number,
       method: MergeMethod,
       title?: string,
-      message?: string
+      message?: string,
+      sha?: string
     ): Promise<void> =>
-      invoke('github:mergePullRequest', host, owner, repo, number, method, title, message),
+      invoke('github:mergePullRequest', host, owner, repo, number, method, title, message, sha),
     setPullRequestState: (
       host: string,
       owner: string,
