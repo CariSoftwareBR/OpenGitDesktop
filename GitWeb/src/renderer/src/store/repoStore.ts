@@ -1526,7 +1526,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       // Open straight on the first file, as a PR does, instead of an empty
       // pane asking for a click. With a file filter active, that file.
       const logPath = get().logPath
-      const first = files.find((f) => logPath && f.path.split('\t').pop() === logPath) ?? files[0]
+      const first = files.find((f) => logPath && f.path === logPath) ?? files[0]
       if (first) void get().selectCommitFile(first.path)
     } catch (err) {
       if (request !== selectCommitSeq || generation !== repoOpenGeneration || get().currentRepoPath !== path) return

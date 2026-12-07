@@ -144,13 +144,6 @@ function formatFileList(paths: string[], max = 20): string {
   return shown.join('\n')
 }
 
-// getCommitFiles keeps a rename as "old\tnew" in a single path field — the
-// destination is what `git show -- <path>` matches against.
-function effectivePath(path: string): string {
-  const parts = path.split('\t')
-  return parts[parts.length - 1]
-}
-
 // Shown in the approval card so the user sees exactly what git will run. Always
 // multi-line, which makes the card render it as a Markdown code block.
 function formatCommands(commands: string[]): string {
@@ -231,7 +224,7 @@ function normalizePath(path: string): string {
 // the commit, so `git show -- <path>` can't come back silently empty.
 async function resolveCommitPath(repoPath: string, hash: string, requested: string): Promise<string> {
   const files = await window.api.git.commitFiles(hash, repoPath)
-  const paths = files.map((f) => effectivePath(f.path))
+  const paths = files.map((f) => f.path)
   const wanted = normalizePath(requested)
 
   const exact = paths.find((p) => normalizePath(p) === wanted)
@@ -259,7 +252,7 @@ async function listFilesBeyondTruncation(repoPath: string, hash: string, sentPat
   while ((match = headerRegex.exec(sentPatch)) !== null) headers.push(match[1])
   for (const h of headers.slice(0, -1)) complete.add(h)
 
-  return files.map((f) => effectivePath(f.path)).filter((p) => !complete.has(p))
+  return files.map((f) => f.path).filter((p) => !complete.has(p))
 }
 
 const TAG_NAME = /^[\w][\w.\-/]*$/
@@ -802,7 +795,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           fields: [
             { label: t.fieldBranch, value: status.branch ?? '?' },
             { label: 'Commit', value: `${last.shortHash} — ${last.summary}` },
-            { label: t.commitFiles(files.length), value: formatFileList(files.map((f) => effectivePath(f.path))) },
+            { label: t.commitFiles(files.length), value: formatFileList(files.map((f) => f.path)) },
             { label: t.command, value: formatCommands(['git reset --soft HEAD~1']) }
           ],
           warning: t.undoWarning
@@ -1668,7 +1661,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (a.include_files !== 'false') {
         const files = await window.api.git.commitFiles(details.hash, repoPath)
         if (path) {
-          const entry = files.find((f) => effectivePath(f.path) === path)
+          const entry = files.find((f) => f.path === path)
           lines.push('', t.fileReadHeader(files.length), `- ${entry?.status ?? '?'} ${path}`)
         } else {
           lines.push('', t.changedFilesHeader(files.length))

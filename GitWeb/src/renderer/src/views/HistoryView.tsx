@@ -606,17 +606,18 @@ function HistoryView(): JSX.Element {
           {selectedCommit.files.length === 0 && <p className="px-1 text-caption text-tertiary-text">{t.noChangedFiles}</p>}
           <ul className="flex flex-col gap-0.5">
             {selectedCommit.files.map((file) => {
-              const filePath = file.path.split('\t').pop() ?? file.path
+              const filePath = file.path
+              const shownPath = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
               return (
                 <li key={file.path} className="group/file flex items-center gap-0.5">
                   <button
                     type="button"
                     onClick={() => selectCommitFile(file.path)}
-                    title={file.path}
+                    title={shownPath}
                     className={`list-row min-w-0 flex-1 text-left ${selectedCommit.selectedPath === file.path ? 'is-selected' : ''}`}
                   >
                     <span className="text-caption text-tertiary-text">{file.status}</span>
-                    <span className="truncate text-body text-primary-text">{file.path}</span>
+                    <span className="truncate text-body text-primary-text">{shownPath}</span>
                   </button>
                   <button
                     type="button"

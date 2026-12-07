@@ -289,8 +289,11 @@ export interface FileHistoryLocation {
 }
 
 export interface CommitFile {
+  /** For a rename or copy, the new name. */
   path: string
   status: string
+  /** A rename's or copy's previous name. */
+  oldPath?: string
 }
 
 export interface CommitDetails extends CommitSummary {

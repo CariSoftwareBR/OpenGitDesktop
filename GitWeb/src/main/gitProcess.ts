@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import { shell } from 'electron'
 import { lstat, readFile, readdir, rename, rm, rmdir, writeFile, mkdir, mkdtemp, access, realpath, stat } from 'fs/promises'
 import { tmpdir } from 'os'
-import { join, dirname, basename, resolve, sep, normalize, toNamespacedPath, posix } from 'path'
+import { join, dirname, basename, relative, resolve, sep, normalize, toNamespacedPath, posix } from 'path'
 import type {
   BranchDeleteCheck,
   BranchDeletionResult,
@@ -530,7 +530,9 @@ export function parseStatusEntries(raw: string): StatusEntry[] {
     const worktree = record[1]
     const path = record.slice(3)
 
-    if (index === 'R' || index === 'C') {
+    // -z puts a rename's source in the next record, whichever column says R/C
+    // (a worktree rename shows up after `git add -N`).
+    if (index === 'R' || index === 'C' || worktree === 'R' || worktree === 'C') {
       const renamedFrom = parts[++i]
       entries.push({ path, index, worktree, renamedFrom })
     } else {
@@ -755,14 +757,24 @@ export function parseStatusBranchHeader(header: string): {
   }
 }
 
+// File names go to git as :(literal) pathspecs: "file[1].txt" is a glob that
+// also matches file1.txt, and discarding one would wipe the other.
 export async function stageFiles(paths: string[], cwd: string): Promise<void> {
   if (paths.length === 0) return
-  throwOnFailure(await runGit(['add', '--', ...paths], cwd), ['add'])
+  throwOnFailure(await runGit(['add', '--', ...paths.map(literalPath)], cwd), ['add'])
 }
 
 export async function unstageFiles(paths: string[], cwd: string): Promise<void> {
   if (paths.length === 0) return
-  throwOnFailure(await runGit(['restore', '--staged', '--', ...paths], cwd), ['restore', '--staged'])
+  // A staged rename is the new name plus the old one's deletion: unstaging only
+  // the new name would leave the deletion staged for the next commit.
+  const status = await getStatus(cwd)
+  const sources = new Map(status.entries.flatMap((e) => (e.renamedFrom ? [[e.path, e.renamedFrom] as const] : [])))
+  const all = [...new Set(paths.flatMap((p) => [p, ...(sources.has(p) ? [sources.get(p) as string] : [])]))].map(literalPath)
+  // Before the first commit there is no HEAD to restore from: everything staged is new.
+  const hasHead = (await readGit(['rev-parse', '--verify', '--quiet', 'HEAD'], cwd)).exitCode === 0
+  const args = hasHead ? ['restore', '--staged', '--', ...all] : ['rm', '--cached', '-f', '-q', '--', ...all]
+  throwOnFailure(await runGit(args, cwd), args.slice(0, 2))
 }
 
 export async function discardFiles(paths: string[], cwd: string, statusByPath: Map<string, StatusEntry>): Promise<void> {
@@ -779,7 +791,7 @@ export async function discardFiles(paths: string[], cwd: string, statusByPath: M
   }
 
   if (tracked.length > 0) {
-    throwOnFailure(await runGit(['restore', '--worktree', '--', ...tracked], cwd), ['restore'])
+    throwOnFailure(await runGit(['restore', '--worktree', '--', ...tracked.map(literalPath)], cwd), ['restore'])
   }
   for (const relativePath of untracked) {
     const target = resolveWithinRepo(cwd, relativePath)
@@ -913,13 +925,13 @@ export async function getBranches(cwd: string): Promise<BranchInfo[]> {
   // for the current branch, another worktree's for a branch git will refuse
   // to check out here.
   let result = await readGit(
-    ['branch', '--format=%(HEAD)' + FS + '%(refname:short)' + FS + '%(worktreepath)'],
+    ['branch', '--format=%(HEAD)' + FS + '%(refname:lstrip=2)' + FS + '%(worktreepath)'],
     cwd
   )
   // %(worktreepath) needs git 2.23+; older ones still list the branches, just
   // without knowing which are open elsewhere.
   if (result.exitCode !== 0 && /worktreepath/.test(result.stderr)) {
-    result = await readGit(['branch', '--format=%(HEAD)' + FS + '%(refname:short)'], cwd)
+    result = await readGit(['branch', '--format=%(HEAD)' + FS + '%(refname:lstrip=2)'], cwd)
   }
   throwOnFailure(result, ['branch'])
 
@@ -994,7 +1006,7 @@ export async function createBranch(name: string, cwd: string, checkout: boolean,
  * to offer branches that exist on the remote but were never checked out here.
  */
 export async function getRemoteBranches(cwd: string): Promise<string[]> {
-  const result = await readGit(['branch', '-r', '--format=%(refname:short)%09%(symref)'], cwd)
+  const result = await readGit(['branch', '-r', '--format=%(refname:lstrip=2)%09%(symref)'], cwd)
   throwOnFailure(result, ['branch', '-r'])
   return result.stdout
     .split('\n')
@@ -1080,7 +1092,10 @@ export async function deleteRemoteBranch(name: string, cwd: string, expectedTip?
 
 export async function switchBranch(name: string, cwd: string): Promise<SwitchBranchResult> {
   assertNotOption(name, tMain().git.optionLabel.branchName)
-  return runCheckout(['checkout', name], cwd)
+  // The trailing -- makes git take the name as a branch only: without it, a
+  // name that is also a file or folder restores that path from the index
+  // (dropping its uncommitted edits) and exits 0 without switching.
+  return runCheckout(['checkout', name, '--'], cwd)
 }
 
 // %b (body) is everything after the subject's blank line — the bullet-list
@@ -1152,16 +1167,24 @@ async function runShowWithMergeDiff(args: string[], cwd: string): Promise<GitRes
 
 export async function getCommitFiles(hash: string, cwd: string): Promise<CommitFile[]> {
   assertNotOption(hash, tMain().git.labels.commitRef)
-  const result = await runShowWithMergeDiff(['--name-status', '--pretty=format:', hash], cwd)
+  // -z: names come raw (no "a\303\247..." quoting of non-ASCII) and a rename
+  // is three records (status, old, new) instead of one tab-joined line.
+  const result = await runShowWithMergeDiff(['--name-status', '-z', '--pretty=format:', hash], cwd)
   throwOnFailure(result, ['show'])
 
-  return result.stdout
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => {
-      const [status, ...rest] = line.split('\t')
-      return { status, path: rest.join('\t') }
-    })
+  const parts = result.stdout.split('\0')
+  const files: CommitFile[] = []
+  for (let i = 0; i < parts.length; i++) {
+    const status = parts[i].trim()
+    if (!status) continue
+    if (status[0] === 'R' || status[0] === 'C') {
+      files.push({ status, oldPath: parts[i + 1], path: parts[i + 2] })
+      i += 2
+    } else {
+      files.push({ status, path: parts[++i] })
+    }
+  }
+  return files
 }
 
 export async function getCommitPatch(cwd: string, ref: string): Promise<string> {
@@ -1557,7 +1580,7 @@ export async function getBranchIntegration(
   const result = await readGit(
     [
       'for-each-ref',
-      `--format=%(refname)${FS}%(refname:short)${FS}%(HEAD)${FS}%(symref)${FS}%(upstream:short)${FS}%(upstream:track)${FS}%(objectname:short)${FS}%(committerdate:short)${FS}%(subject)`,
+      `--format=%(refname)${FS}%(refname:lstrip=2)${FS}%(HEAD)${FS}%(symref)${FS}%(upstream:lstrip=2)${FS}%(upstream:track)${FS}%(objectname:short)${FS}%(committerdate:short)${FS}%(subject)`,
       'refs/heads',
       'refs/remotes'
     ],
@@ -2178,6 +2201,15 @@ function isSameOrInside(root: string, target: string): boolean {
  * what gets checked here. For a path that does not exist yet, the nearest
  * existing ancestor is what gets resolved.
  */
+function toRepoRelative(realRoot: string, target: string): string {
+  return relative(realRoot, target).split(sep).join('/')
+}
+
+/** The repo-relative name of the file `relativePath` really reads (links and Windows short names resolved). */
+export async function realRepoRelativePath(cwd: string, relativePath: string): Promise<string> {
+  return toRepoRelative(await realpath(resolve(cwd)), await resolveRealWithinRepo(cwd, relativePath))
+}
+
 async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise<string> {
   const lexical = resolveWithinRepo(cwd, relativePath)
   const realRoot = await realpath(resolve(cwd))
@@ -2369,10 +2401,13 @@ export async function readFileForAgent(cwd: string, relativePath: string): Promi
   // Windows aliases resolved) absolute path — which is what makes the .git
   // check below safe to do by segment.
   const target = await resolveRealWithinRepo(cwd, relativePath)
-  if (isInsideGitDir(await realpath(resolve(cwd)), target)) {
+  const realRoot = await realpath(resolve(cwd))
+  if (isInsideGitDir(realRoot, target)) {
     throw new Error(tMain().git.agentReadGitDir(relativePath))
   }
-  if (await isPathIgnored(cwd, relativePath)) {
+  // Both names: a symlink or a Windows short name ("SECRET~1.LOC") is not what
+  // .gitignore lists, but the file it reads is.
+  if ((await isPathIgnored(cwd, relativePath)) || (await isPathIgnored(cwd, toRepoRelative(realRoot, target)))) {
     throw new Error(tMain().git.agentReadIgnored(relativePath))
   }
   const content = await readFile(target, 'utf-8')
@@ -2436,7 +2471,7 @@ export async function stopTracking(
   const distinct = [...new Set(paths.filter(Boolean))]
   if (distinct.length === 0) return { success: true, message: '' }
 
-  const result = await runGit(['rm', '--cached', '-f', '--', ...distinct], cwd)
+  const result = await runGit(['rm', '--cached', '-f', '--', ...distinct.map(literalPath)], cwd)
   if (result.exitCode === 0) return { success: true, message: '' }
   const message = (result.stderr || result.stdout).trim()
   return { success: false, message: message || tMain().git.stopTrackingFailed }
@@ -2541,7 +2576,7 @@ export async function getCommitFileStats(cwd: string, ref: string): Promise<Comm
     const binary = adds === '-'
     const listed = files[index]
     return {
-      path: listed ? (listed.path.split('\t').pop() ?? rest.join('\t')) : rest.join('\t'),
+      path: listed ? listed.path : rest.join('\t'),
       status: listed?.status ?? 'M',
       additions: binary ? 0 : Number(adds),
       deletions: binary ? 0 : Number(dels),
@@ -2626,7 +2661,7 @@ export async function getFileTimeline(cwd: string, relativePath: string, limit =
 
 export async function listTags(cwd: string): Promise<TagInfo[]> {
   const format = [
-    '%(refname:short)',
+    '%(refname:lstrip=2)',
     '%(objecttype)',
     '%(objectname)',
     '%(*objectname)',
@@ -2823,10 +2858,10 @@ export async function getWorkingTreeStats(cwd: string): Promise<WorkingTreeStats
 /** Every local branch, most recently moved first. */
 export async function getBranchOverview(cwd: string): Promise<BranchOverview[]> {
   const fields = [
-    '%(refname:short)',
+    '%(refname:lstrip=2)',
     '%(HEAD)',
     '%(committerdate:iso-strict)',
-    '%(upstream:short)',
+    '%(upstream:lstrip=2)',
     '%(upstream:track,nobracket)',
     '%(contents:subject)'
   ]
