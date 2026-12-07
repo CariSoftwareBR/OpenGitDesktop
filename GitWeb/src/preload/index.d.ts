@@ -168,7 +168,7 @@ export interface Api {
     branchDeleteCheck: (cwd: string, name: string) => Promise<BranchDeleteCheck>
     deleteCheckedBranch: (cwd: string, name: string, expectedTip: string) => Promise<void>
     renameBranch: (oldName: string, newName: string, cwd: string) => Promise<void>
-    deleteRemoteBranch: (name: string, cwd: string) => Promise<void>
+    deleteRemoteBranch: (name: string, cwd: string, expectedTip?: string) => Promise<void>
 
     repoUpdateStatus: (cwd: string, options?: { fetch?: boolean }) => Promise<RepoUpdateStatus>
     updateToDefaultBranch: (cwd: string) => Promise<RepoUpdateResult>

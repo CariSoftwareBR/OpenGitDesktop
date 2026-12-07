@@ -10,8 +10,8 @@ interface DeleteBranchDialogProps {
   name: string | null
   repoPath: string | null
   onCancel: () => void
-  /** The user confirmed after seeing the check; delete exactly this tip, and origin/<name> too when asked. */
-  onDelete: (name: string, tip: string, alsoRemote: boolean) => void
+  /** The user confirmed after seeing the check; delete exactly this tip, and origin/<name> at remoteTip too when asked (null: keep it). */
+  onDelete: (name: string, tip: string, remoteTip: string | null) => void
   /** The check itself failed: fall back to git's own safe delete. */
   onFallback: (name: string) => void
 }
@@ -139,7 +139,7 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
   function confirm(): void {
     if (!name) return
     if (state.status === 'failed') onFallback(name)
-    else if (check) onDelete(name, check.branch.tip, offerRemote && alsoRemote)
+    else if (check) onDelete(name, check.branch.tip, offerRemote && alsoRemote ? check.remoteTip : null)
   }
 
   return createPortal(

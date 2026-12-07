@@ -151,6 +151,8 @@ export interface BranchDeleteCheck {
    * branch does not track origin/<same name> (or it is gone there).
    */
   remoteOnly: number | null
+  /** The origin/<name> commit remoteOnly was counted at: the remote delete only goes ahead while origin still has it. */
+  remoteTip: string | null
 }
 
 export interface BranchDeletionResult {

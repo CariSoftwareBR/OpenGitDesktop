@@ -1056,12 +1056,22 @@ export async function renameBranch(oldName: string, newName: string, cwd: string
   throwOnFailure(await runGit(args, cwd), args)
 }
 
-/** Removes the branch from origin (e.g. after its pull request was merged). */
-export async function deleteRemoteBranch(name: string, cwd: string): Promise<void> {
+/**
+ * Removes the branch from origin (e.g. after its pull request was merged).
+ * With `expectedTip`, only while origin still has exactly that commit: a push
+ * made after the last fetch makes git refuse instead of deleting it unseen.
+ */
+export async function deleteRemoteBranch(name: string, cwd: string, expectedTip?: string): Promise<void> {
   assertNotOption(name, tMain().git.optionLabel.branchName)
   const extraEnv = await buildAuthEnv(await getRemoteUrl(cwd))
-  const args = ['push', 'origin', '--delete', name]
-  throwOnFailure(await runGit(args, cwd, { extraEnv }), args)
+  const args = ['push', ...(expectedTip ? [`--force-with-lease=refs/heads/${name}:${expectedTip}`] : []), 'origin', '--delete', name]
+  const result = await runGit(args, cwd, { extraEnv })
+  // Already gone there (GitHub deletes merged branches): only the stale origin/<name> is left.
+  if (result.exitCode !== 0 && /remote ref does not exist/i.test(result.stderr)) {
+    await runGit(['branch', '-d', '-r', `origin/${name}`], cwd)
+    return
+  }
+  throwOnFailure(result, args)
 }
 
 export async function switchBranch(name: string, cwd: string): Promise<SwitchBranchResult> {
@@ -1699,12 +1709,20 @@ export async function getBranchDeleteCheck(cwd: string, name: string): Promise<B
 
   // Only origin/<same name>: that is the branch deleteRemoteBranch removes.
   let remoteOnly: number | null = null
+  let remoteTip: string | null = null
   if (branch.upstream === `origin/${name}` && !branch.upstreamGone) {
-    const count = await readGit(['rev-list', '--count', `refs/remotes/${branch.upstream}`, '--not', report.base, ref, '--'], cwd)
-    if (count.exitCode === 0) remoteOnly = Number(count.stdout.trim())
+    const tracking = `refs/remotes/${branch.upstream}`
+    const [count, tip] = await Promise.all([
+      readGit(['rev-list', '--count', tracking, '--not', report.base, ref, '--'], cwd),
+      readGit(['rev-parse', '--verify', '--quiet', tracking], cwd)
+    ])
+    if (count.exitCode === 0 && tip.exitCode === 0) {
+      remoteOnly = Number(count.stdout.trim())
+      remoteTip = tip.stdout.trim()
+    }
   }
 
-  return { base: report.base, branch, missingCommits, localOnly, remoteOnly }
+  return { base: report.base, branch, missingCommits, localOnly, remoteOnly, remoteTip }
 }
 
 /**
