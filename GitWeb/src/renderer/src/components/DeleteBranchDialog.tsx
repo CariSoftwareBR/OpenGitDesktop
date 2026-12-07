@@ -83,17 +83,6 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
         <p>{t.deleteMessage(name)}</p>
       </div>
     )
-  } else if (safe && check) {
-    body = (
-      <div className="mt-4 rounded-[10px] border border-default-border bg-coal-raised px-3.5 py-3">
-        <p className="text-body font-semibold text-primary-text">{t.deleteSafeHeadline(check.base)}</p>
-        <p className="mt-0.5 text-body text-secondary-text">
-          {check.branch.state === 'equivalent' && check.branch.equivalentCommit
-            ? t.deleteSafeEquivalent(check.branch.equivalentCommit)
-            : t.deleteSafeMerged}
-        </p>
-      </div>
-    )
   } else if (unmerged && check) {
     const { branch, missingCommits, localOnly } = check
     const hidden = branch.ahead - missingCommits.length
@@ -178,7 +167,8 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
         <div aria-live="polite">{body}</div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-default-border pt-4">
-          <p className="min-w-0 flex-1 text-caption text-tertiary-text">{t.deleteLocalNote}</p>
+          {/* A clean branch needs no note: only the unmerged case spells out what stays where. */}
+          <p className="min-w-0 flex-1 text-caption text-tertiary-text">{safe ? null : t.deleteLocalNote}</p>
           <div className="flex shrink-0 gap-2">
             <button type="button" onClick={confirm} disabled={state.status === 'loading'} className="btn-danger">
               {confirmLabel}
