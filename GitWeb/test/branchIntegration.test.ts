@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
-const { deleteCheckedBranch, deleteIntegratedBranches, getBranchDeleteCheck, getBranchIntegration } = await import(
+const { deleteCheckedBranch, deleteIntegratedBranches, deleteRemoteBranch, getBranchDeleteCheck, getBranchIntegration } = await import(
   '../src/main/gitProcess'
 )
 
@@ -118,6 +118,27 @@ describe('getBranchDeleteCheck', () => {
     git(repo, 'checkout', '-q', 'main')
     expect((await getBranchDeleteCheck(repo, 'pending')).localOnly).toBe(1)
   })
+
+  it('counts what only origin/<name> has, and offers nothing for another upstream', async () => {
+    expect((await getBranchDeleteCheck(repo, 'squashed')).remoteOnly).toBeNull()
+
+    git(repo, 'remote', 'add', 'origin', repo)
+    git(repo, 'update-ref', 'refs/remotes/origin/squashed', 'squashed')
+    git(repo, 'branch', '-q', '--set-upstream-to', 'origin/squashed', 'squashed')
+    const tracked = await getBranchDeleteCheck(repo, 'squashed')
+    expect(tracked.remoteOnly).toBe(0)
+    expect(tracked.remoteTip).toBe(git(repo, 'rev-parse', 'squashed'))
+
+    git(repo, 'checkout', '-q', '--detach', 'squashed')
+    commitFile(repo, 'pushed-by-someone.txt', 'x\n', 'only on origin')
+    git(repo, 'update-ref', 'refs/remotes/origin/squashed', 'HEAD')
+    git(repo, 'checkout', '-q', 'main')
+    expect((await getBranchDeleteCheck(repo, 'squashed')).remoteOnly).toBe(1)
+
+    git(repo, 'update-ref', 'refs/remotes/origin/other', 'squashed')
+    git(repo, 'branch', '-q', '--set-upstream-to', 'origin/other', 'squashed')
+    expect((await getBranchDeleteCheck(repo, 'squashed')).remoteOnly).toBeNull()
+  })
 })
 
 describe('deleteCheckedBranch', () => {
@@ -161,5 +182,46 @@ describe('a second remote', () => {
       remoteOnly: true,
       state: 'unmerged'
     })
+  })
+})
+
+describe('deleteRemoteBranch', () => {
+  let remote: string
+  let other: string
+
+  beforeEach(() => {
+    remote = mkdtempSync(join(tmpdir(), 'ogd-remote-'))
+    git(remote, 'init', '-q', '--bare')
+    git(repo, 'remote', 'add', 'origin', remote)
+    git(repo, 'push', '-q', 'origin', 'squashed')
+    other = mkdtempSync(join(tmpdir(), 'ogd-other-'))
+  })
+
+  afterEach(() => {
+    rmSync(remote, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
+  })
+
+  it('refuses when origin moved since the last fetch, and deletes at the expected tip', async () => {
+    const seen = git(repo, 'rev-parse', 'origin/squashed')
+    // Someone else pushes to the branch after our fetch.
+    git(other, 'clone', '-q', '-b', 'squashed', remote, '.')
+    git(other, 'config', 'user.name', 'Other')
+    git(other, 'config', 'user.email', 'other@example.com')
+    commitFile(other, 'theirs.txt', 'x\n', 'pushed by someone else')
+    git(other, 'push', '-q', 'origin', 'squashed')
+
+    await expect(deleteRemoteBranch('squashed', repo, seen)).rejects.toThrow()
+    expect(git(remote, 'branch', '--list', 'squashed')).not.toBe('')
+
+    git(repo, 'fetch', '-q', 'origin')
+    await deleteRemoteBranch('squashed', repo, git(repo, 'rev-parse', 'origin/squashed'))
+    expect(git(remote, 'branch', '--list', 'squashed')).toBe('')
+  })
+
+  it('treats a branch already gone on origin as deleted, dropping the stale origin/<name>', async () => {
+    git(remote, 'branch', '-D', 'squashed')
+    await deleteRemoteBranch('squashed', repo, git(repo, 'rev-parse', 'origin/squashed'))
+    expect(git(repo, 'branch', '-r', '--list', 'origin/squashed')).toBe('')
   })
 })

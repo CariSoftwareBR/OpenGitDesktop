@@ -229,7 +229,8 @@ const api = {
       invoke('git:deleteCheckedBranch', cwd, name, expectedTip),
     renameBranch: (oldName: string, newName: string, cwd: string): Promise<void> =>
       invoke('git:renameBranch', oldName, newName, cwd),
-    deleteRemoteBranch: (name: string, cwd: string): Promise<void> => invoke('git:deleteRemoteBranch', name, cwd),
+    deleteRemoteBranch: (name: string, cwd: string, expectedTip?: string): Promise<void> =>
+      invoke('git:deleteRemoteBranch', name, cwd, expectedTip),
 
     repoUpdateStatus: (cwd: string, options?: { fetch?: boolean }): Promise<RepoUpdateStatus> =>
       invoke('git:repoUpdateStatus', cwd, options),

@@ -276,7 +276,7 @@ export function registerIpcHandlers(): void {
     deleteCheckedBranch(cwd, name, expectedTip)
   )
   handle('git:renameBranch', (_e, oldName: string, newName: string, cwd: string) => renameBranch(oldName, newName, cwd))
-  handle('git:deleteRemoteBranch', (_e, name: string, cwd: string) => deleteRemoteBranch(name, cwd))
+  handle('git:deleteRemoteBranch', (_e, name: string, cwd: string, expectedTip?: string) => deleteRemoteBranch(name, cwd, expectedTip))
   handle('git:log', (_e, cwd: string, limit?: number, path?: string) => getLog(cwd, limit, path))
   handle('git:commitFiles', (_e, hash: string, cwd: string) => getCommitFiles(hash, cwd))
   handle('git:commitDiff', (_e, hash: string, path: string, cwd: string) => getCommitDiff(hash, path, cwd))
