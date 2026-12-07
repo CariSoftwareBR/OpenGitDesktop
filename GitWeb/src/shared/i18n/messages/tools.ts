@@ -416,6 +416,7 @@ const ptBR = {
     `Você tem ${n} arquivo(s) modificado(s). O checkout pode ser bloqueado — considere stash ou commit antes.`,
   stashHeadline: 'Colocar alterações atuais em stash',
   message: 'Mensagem',
+  stashNotFound: (ref: string) => `Não existe ${ref}. Sem stash_ref, o stash mais recente é usado.`,
   stashPopHeadline: 'Aplicar e remover o stash',
 
   createBranchFailed: 'Falha ao criar branch.',
@@ -930,6 +931,7 @@ const en: M = {
   switchDirtyWarning: (n) => `You have ${n} modified file(s). The checkout may be blocked — consider stashing or committing first.`,
   stashHeadline: 'Stash the current changes',
   message: 'Message',
+  stashNotFound: (ref) => `There is no ${ref}. Without stash_ref, the newest stash is used.`,
   stashPopHeadline: 'Apply and drop the stash',
 
   createBranchFailed: 'Could not create the branch.',
@@ -1445,6 +1447,7 @@ const es: M = {
     `Tienes ${n} archivo(s) modificado(s). El checkout podría bloquearse — considera hacer stash o commit antes.`,
   stashHeadline: 'Guardar los cambios actuales en stash',
   message: 'Mensaje',
+  stashNotFound: (ref) => `No existe ${ref}. Sin stash_ref, se usa el stash más reciente.`,
   stashPopHeadline: 'Aplicar y eliminar el stash',
 
   createBranchFailed: 'No se pudo crear la rama.',

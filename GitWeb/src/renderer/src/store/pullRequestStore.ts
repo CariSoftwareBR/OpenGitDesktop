@@ -425,7 +425,16 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     const { number, title: prTitle } = detail.pr
     set({ isBusy: true, isMerging: true, error: null })
     try {
-      await ensurePullRequestStillOpen(remote, detail.pr)
+      const fresh = await ensurePullRequestStillOpen(remote, detail.pr)
+      // The screen shows the files of detail.pr's head: commits pushed since
+      // would land unseen. Reload them and let the user look again.
+      if (fresh.headSha !== detail.pr.headSha) {
+        await get().refreshPullRequests()
+        await get().selectPullRequest(number)
+        set({ error: getT().stores.prHeadMoved(number) })
+        return
+      }
+      // And the same check on GitHub's side, for a push in the meantime.
       await window.api.github.mergePullRequest(
         remote.host,
         remote.owner,
@@ -433,7 +442,8 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         number,
         method,
         title,
-        message
+        message,
+        detail.pr.headSha
       )
       await get().refreshPullRequests()
       set({

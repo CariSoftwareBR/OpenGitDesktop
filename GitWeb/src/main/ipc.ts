@@ -367,9 +367,9 @@ export function registerIpcHandlers(): void {
   handle('git:stashList', (_e, cwd: string) => listStashes(cwd))
   handle('git:stashPush', (_e, cwd: string, message: string) => pushStash(cwd, message))
   handle('git:stashPatch', (_e, cwd: string, ref: string) => getStashPatch(cwd, ref))
-  handle('git:stashApply', (_e, cwd: string, ref: string) => applyStash(cwd, ref))
-  handle('git:stashPop', (_e, cwd: string, ref: string) => popStash(cwd, ref))
-  handle('git:stashDrop', (_e, cwd: string, ref: string) => dropStash(cwd, ref))
+  handle('git:stashApply', (_e, cwd: string, ref: string, hash?: string) => applyStash(cwd, ref, hash))
+  handle('git:stashPop', (_e, cwd: string, ref: string, hash?: string) => popStash(cwd, ref, hash))
+  handle('git:stashDrop', (_e, cwd: string, ref: string, hash?: string) => dropStash(cwd, ref, hash))
 
   handle('fs:readRepoFile', (_e, cwd: string, path: string) => readRepoFile(cwd, path))
   handle('fs:writeRepoFile', (_e, cwd: string, path: string, content: string) =>

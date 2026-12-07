@@ -206,9 +206,10 @@ interface RepoState {
   continueOperation: (skip?: boolean) => Promise<GitResult | null>
   sync: () => Promise<void>
   pushStash: (message: string) => Promise<void>
-  applyStash: (ref: string) => Promise<void>
-  popStash: (ref: string) => Promise<void>
-  dropStash: (ref: string) => Promise<void>
+  /** hash: the stash commit the user picked; refused if ref no longer names it. */
+  applyStash: (ref: string, hash?: string) => Promise<void>
+  popStash: (ref: string, hash?: string) => Promise<void>
+  dropStash: (ref: string, hash?: string) => Promise<void>
   resolveConflict: (path: string, content: string) => Promise<void>
   /** Keeps one side's whole file (or its deletion): for conflicts with no text blocks. */
   resolveConflictWithSide: (path: string, side: ConflictSide) => Promise<void>
@@ -1211,7 +1212,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     if (!branchStashHint || branchStashHint.repoPath !== currentRepoPath) return
     await get().refreshStashes()
     const parked = get().stashes.find((stash) => stashBranchName(stash.message) === branchStashHint.branch)
-    if (parked) await get().popStash(parked.ref)
+    if (parked) await get().popStash(parked.ref, parked.hash)
   },
 
   dismissBranchStashHint: () => set({ branchStashHint: null }),
@@ -1456,12 +1457,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  applyStash: async (ref: string) => {
+  applyStash: async (ref: string, hash?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
-      await window.api.git.stashApply(currentRepoPath, ref)
+      await window.api.git.stashApply(currentRepoPath, ref, hash)
       await get().refreshStatus()
     } catch (err) {
       set({ error: describeError(err) })
@@ -1470,12 +1471,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  popStash: async (ref: string) => {
+  popStash: async (ref: string, hash?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
-      await window.api.git.stashPop(currentRepoPath, ref)
+      await window.api.git.stashPop(currentRepoPath, ref, hash)
       await Promise.all([get().refreshStatus(), get().refreshStashes()])
     } catch (err) {
       set({ error: describeError(err) })
@@ -1484,12 +1485,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  dropStash: async (ref: string) => {
+  dropStash: async (ref: string, hash?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
-      await window.api.git.stashDrop(currentRepoPath, ref)
+      await window.api.git.stashDrop(currentRepoPath, ref, hash)
       await get().refreshStashes()
     } catch (err) {
       set({ error: describeError(err) })

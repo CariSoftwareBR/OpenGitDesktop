@@ -28,6 +28,8 @@ const ptBR = {
     'O remoto recebeu commits novos de outra pessoa desde a última busca, então nada foi sobrescrito. Use "Buscar origin", confira o histórico e integre antes de publicar.',
 
   prNoLongerOpen: (n: number, state: string) => `A pull request #${n} não está mais aberta (estado atual: ${state}).`,
+  prHeadMoved: (n: number) =>
+    `A pull request #${n} recebeu commits novos desde que foi aberta aqui. Os arquivos foram recarregados: revise-os e faça o merge de novo.`,
   prStateClosed: 'fechada',
   prMerged: (n: number, title: string) => `Pull request #${n} "${title}" mesclada com sucesso.`,
   prClosed: (n: number, title: string) => `Pull request #${n} "${title}" fechada.`,
@@ -104,6 +106,8 @@ const en: M = {
     'The remote received new commits from someone else since the last fetch, so nothing was overwritten. Use "Fetch origin", check the history and integrate before publishing.',
 
   prNoLongerOpen: (n, state) => `Pull request #${n} is no longer open (current state: ${state}).`,
+  prHeadMoved: (n) =>
+    `Pull request #${n} got new commits since it was opened here. The files were reloaded: review them and merge again.`,
   prStateClosed: 'closed',
   prMerged: (n, title) => `Pull request #${n} "${title}" merged successfully.`,
   prClosed: (n, title) => `Pull request #${n} "${title}" closed.`,
@@ -177,6 +181,8 @@ const es: M = {
     'El remoto recibió commits nuevos de otra persona desde la última búsqueda, así que no se sobrescribió nada. Usa "Obtener origin", revisa el historial e integra antes de publicar.',
 
   prNoLongerOpen: (n, state) => `La pull request #${n} ya no está abierta (estado actual: ${state}).`,
+  prHeadMoved: (n) =>
+    `La pull request #${n} recibió commits nuevos desde que se abrió aquí. Los archivos se recargaron: revísalos y vuelve a hacer el merge.`,
   prStateClosed: 'cerrada',
   prMerged: (n, title) => `Pull request #${n} "${title}" fusionada correctamente.`,
   prClosed: (n, title) => `Pull request #${n} "${title}" cerrada.`,

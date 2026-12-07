@@ -250,9 +250,9 @@ const api = {
 
     stashList: (cwd: string): Promise<StashEntry[]> => invoke('git:stashList', cwd),
     stashPush: (cwd: string, message: string): Promise<void> => invoke('git:stashPush', cwd, message),
-    stashApply: (cwd: string, ref: string): Promise<void> => invoke('git:stashApply', cwd, ref),
-    stashPop: (cwd: string, ref: string): Promise<void> => invoke('git:stashPop', cwd, ref),
-    stashDrop: (cwd: string, ref: string): Promise<void> => invoke('git:stashDrop', cwd, ref),
+    stashApply: (cwd: string, ref: string, hash?: string): Promise<void> => invoke('git:stashApply', cwd, ref, hash),
+    stashPop: (cwd: string, ref: string, hash?: string): Promise<void> => invoke('git:stashPop', cwd, ref, hash),
+    stashDrop: (cwd: string, ref: string, hash?: string): Promise<void> => invoke('git:stashDrop', cwd, ref, hash),
     addToGitIgnore: (
       cwd: string,
       patterns: string[]
