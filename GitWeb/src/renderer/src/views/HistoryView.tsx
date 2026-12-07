@@ -111,16 +111,23 @@ function CommitList({
 
   // The agent (show_in_history) or a card asked to see a commit: bring it to
   // the middle of the list and let it glow for a moment.
+  // Once handled, the request is dropped: kept, every new log, search keystroke
+  // or return to this tab would scroll back to that old commit.
   useEffect(() => {
     if (!historyFocus) return
     const index = commits.findIndex((c) => c.hash === historyFocus.hash)
     if (index === -1) return
     virtualizer.scrollToIndex(index, { align: 'center' })
     setFlashHash(historyFocus.hash)
-    const timer = window.setTimeout(() => setFlashHash(null), 2600)
-    return () => window.clearTimeout(timer)
+    useRepoStore.setState({ historyFocus: null })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyFocus?.nonce, commits])
+
+  useEffect(() => {
+    if (!flashHash) return
+    const timer = window.setTimeout(() => setFlashHash(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [flashHash])
 
   if (commits.length === 0) {
     return <div className="min-h-0 flex-1 px-3 py-4 text-center text-caption text-tertiary-text">{t.noCommits}</div>

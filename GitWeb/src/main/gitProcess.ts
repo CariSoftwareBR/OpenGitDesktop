@@ -2123,15 +2123,15 @@ export async function getConflictDiff3(cwd: string, relativePath: string): Promi
 }
 
 export async function listStashes(cwd: string): Promise<StashEntry[]> {
-  const result = await readGit(['stash', 'list', `--pretty=format:%gd${FS}%s`], cwd)
+  const result = await readGit(['stash', 'list', `--pretty=format:%gd${FS}%H${FS}%s`], cwd)
   throwOnFailure(result, ['stash', 'list'])
 
   return result.stdout
     .split('\n')
     .filter(Boolean)
     .map((line) => {
-      const [ref, message] = line.split(FS)
-      return { ref, message }
+      const [ref, hash, message] = line.split(FS)
+      return { ref, hash, message }
     })
 }
 

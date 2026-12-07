@@ -675,6 +675,10 @@ function NewPullRequestWizard({
       await syncBranch()
       const syncErr = useRepoStore.getState().error
       if (syncErr) throw new Error(syncErr)
+      // A rewritten history stops at the force-push question, with no error:
+      // the branch is not on the remote yet.
+      const forcePush = useRepoStore.getState().forcePushPrompt
+      if (forcePush) throw new Error(t.wizardNeedsForcePush(forcePush.branch))
 
       goToStep(4)
     } catch (err) {

@@ -497,7 +497,10 @@ export function stashBranchName(subject: string): string | null {
 }
 
 export interface StashEntry {
+  /** stash@{n}: shifts when an older or newer stash is popped or dropped. */
   ref: string
+  /** The stash commit: what identifies this stash across those shifts. */
+  hash: string
   message: string
 }
 
