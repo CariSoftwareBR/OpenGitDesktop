@@ -352,7 +352,8 @@ interface AiState {
   isBusy: boolean
   phase: AssistantPhase
   error: string | null
-  testResult: string | null
+  /** The last "Test connection" in the AI settings; kept apart from the chat's error. */
+  testResult: { ok: true; model: string } | { ok: false; message: string } | null
   models: string[]
   /** Docked chat panel open alongside the current Git view. */
   panelOpen: boolean
@@ -470,14 +471,13 @@ export const useAiStore = create<AiState>((set, get) => ({
   testConnection: async () => {
     const { settings, apiKey } = get()
     if (!settings) return
-    set({ isBusy: true, error: null, testResult: null })
+    set({ isBusy: true, testResult: null })
     try {
-      const response = await sendChatRequest(resolveActiveConfig(settings), apiKey, [
-        { role: 'user', content: getT().stores.aiPing }
-      ])
-      set({ testResult: response.content || getT().stores.connectionOk })
+      const config = resolveActiveConfig(settings)
+      await sendChatRequest(config, apiKey, [{ role: 'user', content: getT().stores.aiPing }])
+      set({ testResult: { ok: true, model: config.model.trim() } })
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err), testResult: null })
+      set({ testResult: { ok: false, message: formatAiError(err) } })
     } finally {
       set({ isBusy: false })
     }
