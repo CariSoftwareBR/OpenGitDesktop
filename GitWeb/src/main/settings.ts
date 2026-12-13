@@ -117,6 +117,8 @@ const AI_DEFAULTS: AiSettings = {
     claude: { model: 'claude-sonnet-5', apiBaseUrl: 'https://api.anthropic.com/v1' },
     openrouter: { model: '', apiBaseUrl: 'https://openrouter.ai/api/v1' },
     ollama: { model: 'llama3', apiBaseUrl: 'http://localhost:11434/v1' },
+    // No model: LM Studio serves whichever one the user loads.
+    lmstudio: { model: '', apiBaseUrl: 'http://localhost:1234/v1' },
     // Same starting point as Ollama — the most common "local server" case —
     // the user overwrites it with their own address if they run something else.
     local: { model: '', apiBaseUrl: 'http://localhost:11434/v1' },

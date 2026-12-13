@@ -1,5 +1,6 @@
 const ptBR = {
   ollamaLocal: 'Ollama (local)',
+  lmStudioLocal: 'LM Studio (local)',
   localCompatible: 'Local (compatível OpenAI)',
   harnessOption: (name: string) => `${name} (instalado)`,
   harnessDefaultModel: 'Modelo padrão do harness',
@@ -51,6 +52,7 @@ type M = typeof ptBR
 
 const en: M = {
   ollamaLocal: 'Ollama (local)',
+  lmStudioLocal: 'LM Studio (local)',
   localCompatible: 'Local (OpenAI-compatible)',
   harnessOption: (name) => `${name} (installed)`,
   harnessDefaultModel: 'Harness default model',
@@ -100,6 +102,7 @@ const en: M = {
 
 const es: M = {
   ollamaLocal: 'Ollama (local)',
+  lmStudioLocal: 'LM Studio (local)',
   localCompatible: 'Local (compatible con OpenAI)',
   harnessOption: (name) => `${name} (instalado)`,
   harnessDefaultModel: 'Modelo predeterminado del harness',

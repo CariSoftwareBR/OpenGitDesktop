@@ -1,4 +1,4 @@
-export type AiProvider = 'openai' | 'claude' | 'openrouter' | 'ollama' | 'local' | HarnessId
+export type AiProvider = 'openai' | 'claude' | 'openrouter' | 'ollama' | 'lmstudio' | 'local' | HarnessId
 
 /** Agent CLIs installed on the machine, used through their own login instead of an API key (see main/harness.ts). */
 export type HarnessId = 'claude-code' | 'codex' | 'opencode'

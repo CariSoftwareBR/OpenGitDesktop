@@ -64,6 +64,8 @@ function defaultBaseUrl(settings: ResolvedAiConfig): string {
       return 'https://openrouter.ai/api/v1'
     case 'ollama':
       return 'http://localhost:11434/v1'
+    case 'lmstudio':
+      return 'http://localhost:1234/v1'
     case 'claude':
       return 'https://api.anthropic.com/v1'
     case 'local':
