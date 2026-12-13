@@ -5,8 +5,17 @@ import type { ResolvedAiConfig } from '../src/shared/ai'
 vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 
-const { buildHarnessPrompt, npmShimTarget, parseClaudeCodeOutput, parseCodexModelsCache, parseCodexOutput, parseOpencodeOutput } =
-  await import('../src/main/harness')
+const {
+  buildHarnessPrompt,
+  inlineSystemPrompt,
+  latestCursorVersion,
+  npmShimTarget,
+  parseClaudeCodeOutput,
+  parseCodexModelsCache,
+  parseCodexOutput,
+  parseModelTable,
+  parseOpencodeOutput
+} = await import('../src/main/harness')
 const { sendToolAwareChatRequest } = await import('../src/main/aiProxy')
 
 describe('buildHarnessPrompt', () => {
@@ -101,6 +110,24 @@ describe('npmShimTarget', () => {
 
   it('ignores shims that point at nothing it can run', () => {
     expect(npmShimTarget(win32.join('C:', 'npm', 'x.cmd'), '@echo off\r\ncall other %*')).toBeNull()
+  })
+})
+
+describe('Cursor CLI', () => {
+  it('picks the newest version folder, timestamped builds included', () => {
+    const names = ['2026.9.3-aaa111', '2026.12.10-bbb5732', '2026.12.10-14-03-59-ccc999', 'promote-staged.cmd', 'tmp']
+    expect(latestCursorVersion(names)).toBe('2026.12.10-14-03-59-ccc999')
+    expect(latestCursorVersion(['tmp'])).toBeNull()
+  })
+
+  it('puts the system instructions ahead of the prompt', () => {
+    expect(inlineSystemPrompt('Be brief.', 'Hi')).toBe('<system_instructions>\nBe brief.\n</system_instructions>\n\nHi')
+    expect(inlineSystemPrompt('  ', 'Hi')).toBe('Hi')
+  })
+
+  it('lists the model ids, not the heading or the names', () => {
+    const stdout = 'Available models\r\n\r\nauto - Auto (default)\r\ngpt-5.2 - GPT-5.2\r\nclaude-opus-5-thinking-high - Claude Opus 5 1M Thinking\r\n'
+    expect(parseModelTable(stdout)).toEqual(['auto', 'gpt-5.2', 'claude-opus-5-thinking-high'])
   })
 })
 

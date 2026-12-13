@@ -73,6 +73,7 @@ function defaultBaseUrl(settings: ResolvedAiConfig): string {
     case 'claude-code':
     case 'codex':
     case 'opencode':
+    case 'cursor':
       throw new Error(`${settings.provider} has no base URL`)
   }
 }
