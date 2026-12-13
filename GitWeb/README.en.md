@@ -15,7 +15,7 @@ Cross-platform Git client (Windows, macOS, Linux), inspired by GitDesktop — th
 | Packaging | electron-builder |
 | Git | Git CLI (via `child_process.spawn` in the main process) |
 | GitHub | REST API (in the main process) + OAuth Device Flow or PAT, both also used to authenticate the `git` CLI |
-| AI | OpenAI, Claude, OpenRouter, Ollama or a local OpenAI-compatible endpoint; with no API key, Claude Code, Codex or opencode installed on the machine |
+| AI | OpenAI, Claude, OpenRouter, Ollama, LM Studio or a local OpenAI-compatible endpoint; with no API key, Claude Code, Codex, opencode, Cursor, GitHub Copilot or Antigravity installed on the machine |
 | Credentials | Electron `safeStorage` (DPAPI on Windows, Keychain on macOS, libsecret on Linux), encrypted into `secrets.json` in the app-data folder |
 
 ## Requirements
@@ -117,7 +117,7 @@ Signing out deletes the token from this machine, but the OAuth App authorization
 
 ## Tool-calling
 
-Native tool-calling is handled in a unified way: OpenAI-compatible schema for OpenAI/OpenRouter/Ollama/local and the Anthropic Messages API for Claude. For providers that reject `tools`, the app falls back to text: the tools are described in the prompt and the call is read from the answer.
+Native tool-calling is handled in a unified way: OpenAI-compatible schema for OpenAI/OpenRouter/Ollama/LM Studio/local and the Anthropic Messages API for Claude. For providers that reject `tools`, the app falls back to text: the tools are described in the prompt and the call is read from the answer.
 
 ### Local harness (Claude Code, Codex, opencode)
 

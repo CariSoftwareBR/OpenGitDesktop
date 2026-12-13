@@ -126,7 +126,9 @@ const AI_DEFAULTS: AiSettings = {
     'claude-code': { model: '', apiBaseUrl: '' },
     codex: { model: '', apiBaseUrl: '' },
     opencode: { model: '', apiBaseUrl: '' },
-    cursor: { model: '', apiBaseUrl: '' }
+    cursor: { model: '', apiBaseUrl: '' },
+    copilot: { model: '', apiBaseUrl: '' },
+    antigravity: { model: '', apiBaseUrl: '' }
   }
 }
 

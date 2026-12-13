@@ -7,12 +7,15 @@ vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 
 const {
   buildHarnessPrompt,
+  antigravityInput,
   inlineSystemPrompt,
   latestCursorVersion,
   npmShimTarget,
   parseClaudeCodeOutput,
   parseCodexModelsCache,
   parseCodexOutput,
+  parseAntigravityOutput,
+  parseCopilotOutput,
   parseModelTable,
   parseOpencodeOutput
 } = await import('../src/main/harness')
@@ -126,8 +129,65 @@ describe('Cursor CLI', () => {
   })
 
   it('lists the model ids, not the heading or the names', () => {
+    expect(parseModelTable('Fetching available models...\ngemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n')).toEqual(['gemini-4-hydrogen-high'])
     const stdout = 'Available models\r\n\r\nauto - Auto (default)\r\ngpt-5.2 - GPT-5.2\r\nclaude-opus-5-thinking-high - Claude Opus 5 1M Thinking\r\n'
     expect(parseModelTable(stdout)).toEqual(['auto', 'gpt-5.2', 'claude-opus-5-thinking-high'])
+  })
+})
+
+describe('parseCopilotOutput', () => {
+  const event = (value: object): string => JSON.stringify(value)
+
+  it('joins the assistant messages of the run', () => {
+    const stdout = [
+      event({ type: 'session.start', data: {} }),
+      event({ type: 'assistant.message', data: { content: 'Vou ver.', toolRequests: [] } }),
+      event({ type: 'assistant.message', data: { content: 'OLA', phase: 'final_answer' } }),
+      event({ type: 'result', exitCode: 0 })
+    ].join('\n')
+    expect(parseCopilotOutput(stdout)).toEqual({ ok: true, content: 'Vou ver.\n\nOLA' })
+  })
+
+  it('reports a session error', () => {
+    const stdout = event({ type: 'session.error', data: { errorType: 'query', message: 'Execution failed: Model "x" is not available.' } })
+    expect(parseCopilotOutput(stdout)).toEqual({ ok: false, message: 'Execution failed: Model "x" is not available.' })
+  })
+
+  it('returns null without any event', () => {
+    expect(parseCopilotOutput('Error: not logged in')).toBeNull()
+  })
+})
+
+describe('Antigravity CLI', () => {
+  const result = (value: object): string => JSON.stringify({ event: 'result', result: value })
+
+  it('sends the prompt as one stream-json message', () => {
+    expect(JSON.parse(antigravityInput('Be brief.', 'Hi'))).toEqual({
+      event: 'user',
+      message: { content: '<system_instructions>\nBe brief.\n</system_instructions>\n\nHi' }
+    })
+  })
+
+  it('reads the response of the result event', () => {
+    const stdout = [JSON.stringify({ event: 'init', init: {} }), result({ status: 'SUCCESS', response: 'OLA\n' })].join('\n')
+    expect(parseAntigravityOutput(stdout)).toEqual({ ok: true, content: 'OLA' })
+  })
+
+  it('reports an error status', () => {
+    expect(parseAntigravityOutput(result({ status: 'ERROR', response: '', error: 'authentication failed or timed out' }))).toEqual({
+      ok: false,
+      message: 'authentication failed or timed out'
+    })
+  })
+
+  it('turns an empty answer cut short by a denied tool into an error', () => {
+    const outcome = parseAntigravityOutput(result({ status: 'SUCCESS', response: '', denied_actions: [{ action: 'write_file' }] }))
+    expect(outcome).toMatchObject({ ok: false })
+    expect(outcome && !outcome.ok && outcome.message).toContain('write_file')
+  })
+
+  it('returns null without a result event', () => {
+    expect(parseAntigravityOutput('Usage of agy.exe:')).toBeNull()
   })
 })
 

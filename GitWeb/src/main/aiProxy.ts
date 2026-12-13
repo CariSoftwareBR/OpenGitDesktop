@@ -74,6 +74,8 @@ function defaultBaseUrl(settings: ResolvedAiConfig): string {
     case 'codex':
     case 'opencode':
     case 'cursor':
+    case 'copilot':
+    case 'antigravity':
       throw new Error(`${settings.provider} has no base URL`)
   }
 }

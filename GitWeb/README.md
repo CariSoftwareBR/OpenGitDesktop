@@ -15,7 +15,7 @@ Cliente Git multiplataforma (Windows, macOS, Linux), inspirado no GitDesktop —
 | Empacotamento | electron-builder |
 | Git | Git CLI (via `child_process.spawn` no processo principal) |
 | GitHub | REST API (no processo principal) + OAuth Device Flow ou PAT, ambos também usados para autenticar o `git` CLI |
-| IA | OpenAI, Claude, OpenRouter, Ollama ou endpoint local compatível com OpenAI; sem chave de API, o Claude Code, o Codex ou o opencode instalado na máquina |
+| IA | OpenAI, Claude, OpenRouter, Ollama, LM Studio ou endpoint local compatível com OpenAI; sem chave de API, o Claude Code, o Codex, o opencode, o Cursor, o GitHub Copilot ou o Antigravity instalado na máquina |
 | Credenciais | `safeStorage` do Electron (DPAPI no Windows, Keychain no macOS, libsecret no Linux), cifradas em `secrets.json` na pasta de dados do app |
 
 ## Requisitos
@@ -117,7 +117,7 @@ Sair apaga o token desta máquina, mas a autorização do OAuth App continua ati
 
 ## Tool-calling
 
-O tool-calling nativo é tratado de forma unificada: schema OpenAI-compatível para OpenAI/OpenRouter/Ollama/local e Anthropic Messages API para Claude. Para providers que rejeitam `tools`, o app cai num fallback textual: as ferramentas vão descritas no prompt e a chamada é lida da resposta.
+O tool-calling nativo é tratado de forma unificada: schema OpenAI-compatível para OpenAI/OpenRouter/Ollama/LM Studio/local e Anthropic Messages API para Claude. Para providers que rejeitam `tools`, o app cai num fallback textual: as ferramentas vão descritas no prompt e a chamada é lida da resposta.
 
 ### Harness local (Claude Code, Codex, opencode)
 

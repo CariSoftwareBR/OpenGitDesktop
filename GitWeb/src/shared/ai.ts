@@ -1,13 +1,15 @@
 export type AiProvider = 'openai' | 'claude' | 'openrouter' | 'ollama' | 'lmstudio' | 'local' | HarnessId
 
 /** Agent CLIs installed on the machine, used through their own login instead of an API key (see main/harness.ts). */
-export type HarnessId = 'claude-code' | 'codex' | 'opencode' | 'cursor'
-export const HARNESS_IDS: readonly HarnessId[] = ['claude-code', 'codex', 'opencode', 'cursor']
+export type HarnessId = 'claude-code' | 'codex' | 'opencode' | 'cursor' | 'copilot' | 'antigravity'
+export const HARNESS_IDS: readonly HarnessId[] = ['claude-code', 'codex', 'opencode', 'cursor', 'copilot', 'antigravity']
 export const HARNESS_NAMES: Record<HarnessId, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
   opencode: 'opencode',
-  cursor: 'Cursor'
+  cursor: 'Cursor',
+  copilot: 'GitHub Copilot',
+  antigravity: 'Antigravity'
 }
 
 export function isHarnessProvider(provider: AiProvider): provider is HarnessId {
