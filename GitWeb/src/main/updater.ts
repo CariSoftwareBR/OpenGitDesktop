@@ -209,12 +209,18 @@ export function initAutoUpdater(): void {
     })
   })
 
-  // Quiet startup check — user can also trigger from About.
-  setTimeout(() => {
+  // Quiet check at startup and then every 10 minutes: the app stays open for
+  // hours, and a release published meanwhile only showed after a restart.
+  // Once one is downloaded there is nothing left to look for.
+  // The user can also trigger it from About.
+  const quietCheck = (): void => {
+    if (currentStatus.state === 'downloaded') return
     void checkForUpdates().catch(() => {
       // Errors already flow through the 'error' event / return path.
     })
-  }, 8_000)
+  }
+  setTimeout(quietCheck, 8_000)
+  setInterval(quietCheck, 10 * 60_000)
 }
 
 export async function checkForUpdates(): Promise<UpdateStatus> {

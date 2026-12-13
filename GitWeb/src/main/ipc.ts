@@ -96,6 +96,7 @@ import { openPath, pathExists, showItemInFolder } from './shell'
 import { saveSecret, getSecret, deleteSecret } from './credentials'
 import { startDeviceFlow, pollDeviceFlow, cancelDeviceFlow, getOAuthAppInfo } from './githubDeviceFlow'
 import * as githubApi from './githubApi'
+import { reposNeedingFetch } from './remoteTips'
 import { isAppOrigin } from './security'
 import type { CreatePullRequestInput, ForkInput, MergeMethod, PublishRepositoryInput, PullRequestState, RepositoryRole } from '../shared/github'
 import { openDirectoryDialog } from './dialogs'
@@ -351,6 +352,7 @@ export function registerIpcHandlers(): void {
   handle('git:repoUpdateStatus', (_e, cwd: string, options?: { fetch?: boolean }) =>
     getRepoUpdateStatus(cwd, options)
   )
+  handle('git:reposNeedingFetch', (_e, paths: string[]) => reposNeedingFetch(paths))
   handle('git:updateToDefaultBranch', (_e, cwd: string) => updateToDefaultBranch(cwd))
 
   handle('git:merge', (_e, branchName: string, cwd: string) => mergeBranch(branchName, cwd))

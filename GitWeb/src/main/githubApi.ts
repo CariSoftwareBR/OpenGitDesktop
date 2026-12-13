@@ -1041,6 +1041,70 @@ async function whenSignedIn<T>(host: string, read: (token: string) => Promise<T>
   }
 }
 
+/** Branch name → commit it points to on the server; null when that branch does not exist there. */
+export type RemoteBranchTips = Record<string, string | null>
+
+// GitHub resolves the repositories of one query one after another: 30 in a
+// single query took ~1.3 s, three queries of 10 sent together ~0.65 s.
+// At most five in flight, to stay clear of the limit on concurrent requests.
+const TIPS_PER_QUERY = 10
+const TIPS_QUERIES_IN_FLIGHT = 5
+
+/**
+ * Where the listed branches point on the server, for many repositories at once:
+ * a few GraphQL requests instead of one `git fetch` per repository.
+ * A repository the token cannot see comes back null. Null overall when there is
+ * no working sign-in for the host.
+ */
+export async function getRemoteBranchTips(
+  host: string,
+  repos: { owner: string; repo: string; branches: string[] }[]
+): Promise<(RemoteBranchTips | null)[] | null> {
+  return whenSignedIn(host, async (token) => {
+    const chunks: (typeof repos)[] = []
+    for (let start = 0; start < repos.length; start += TIPS_PER_QUERY) chunks.push(repos.slice(start, start + TIPS_PER_QUERY))
+    const answers: (RemoteBranchTips | null)[][] = []
+    for (let wave = 0; wave < chunks.length; wave += TIPS_QUERIES_IN_FLIGHT) {
+      const batch = chunks.slice(wave, wave + TIPS_QUERIES_IN_FLIGHT)
+      answers.push(...(await Promise.all(batch.map((chunk) => queryBranchTips(host, token, chunk)))))
+    }
+    return answers.flat()
+  })
+}
+
+async function queryBranchTips(
+  host: string,
+  token: string,
+  chunk: { owner: string; repo: string; branches: string[] }[]
+): Promise<(RemoteBranchTips | null)[]> {
+  const params: string[] = []
+  const fields: string[] = []
+  const variables: Record<string, string> = {}
+  chunk.forEach((r, i) => {
+    params.push(`$o${i}: String!`, `$n${i}: String!`)
+    variables[`o${i}`] = r.owner
+    variables[`n${i}`] = r.repo
+    const refs = r.branches.map((branch, j) => {
+      params.push(`$b${i}_${j}: String!`)
+      variables[`b${i}_${j}`] = `refs/heads/${branch}`
+      return `b${j}: ref(qualifiedName: $b${i}_${j}) { target { oid } }`
+    })
+    fields.push(`r${i}: repository(owner: $o${i}, name: $n${i}) { ${refs.join(' ')} }`)
+  })
+  // partial: one repository the token cannot see must not hide the others.
+  const data = await graphql<Record<string, Record<string, { target: { oid: string } | null } | null> | null>>(
+    host,
+    token,
+    `query(${params.join(', ')}) { ${fields.join(' ')} }`,
+    variables,
+    true
+  )
+  return chunk.map((r, i) => {
+    const node = data[`r${i}`]
+    return node ? Object.fromEntries(r.branches.map((b, j) => [b, node[`b${j}`]?.target?.oid ?? null])) : null
+  })
+}
+
 interface ApiNotification {
   id: string
   reason: string

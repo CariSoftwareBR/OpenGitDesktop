@@ -237,6 +237,7 @@ const api = {
 
     repoUpdateStatus: (cwd: string, options?: { fetch?: boolean }): Promise<RepoUpdateStatus> =>
       invoke('git:repoUpdateStatus', cwd, options),
+    reposNeedingFetch: (paths: string[]): Promise<string[]> => invoke('git:reposNeedingFetch', paths),
     updateToDefaultBranch: (cwd: string): Promise<RepoUpdateResult> =>
       invoke('git:updateToDefaultBranch', cwd),
 
