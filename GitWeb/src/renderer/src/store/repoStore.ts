@@ -30,7 +30,8 @@ import {
   checkingPlaceholder,
   failedCheck,
   runWithConcurrency,
-  scanReposForUpdates
+  scanReposForUpdates,
+  reposNeedingFetch
 } from '../lib/recentRepoScan'
 import { useAppSettingsStore } from './appSettingsStore'
 import { getT } from '../lib/i18n'
@@ -388,6 +389,10 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     quietRefreshInFlight = true
     const generation = recentRepoScanGeneration
     try {
+      // No remote: a fetch has nothing to bring, the local check is the answer.
+      const fetchable = options?.fetch
+        ? await reposNeedingFetch(repos.map((r) => r.path).filter((p) => get().recentRepoChecks[p]?.state !== 'noRemote'))
+        : null
       await runWithConcurrency(
         repos.map((r) => r.path),
         async (path) => {
@@ -397,8 +402,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
           // A failed fetch is only re-judged by another fetch; a local pass
           // would flip the row between "error" and stale counts every tick.
           if (current?.state === 'failed' && !options?.fetch) return
-          // No remote: a fetch has nothing to bring, the local check is the answer.
-          const fetch = Boolean(options?.fetch) && current?.state !== 'noRemote'
+          const fetch = Boolean(fetchable?.has(path))
           let check: RepoUpdateStatus
           try {
             check = await checkRepoUpdate(path, fetch)

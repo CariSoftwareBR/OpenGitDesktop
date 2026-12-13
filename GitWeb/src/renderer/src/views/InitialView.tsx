@@ -49,6 +49,7 @@ import { useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
 import RepoLane, { LaneMark } from '../components/RepoLane'
 import BenchPulse, { WINDOW_DAYS } from '../components/BenchPulse'
+import ProgressBar from '../components/ProgressBar'
 
 type InitialMessages = Messages['initial']
 
@@ -56,6 +57,12 @@ type InitialMessages = Messages['initial']
 const RECENT_LOCAL_INTERVAL_MS = 4000
 /** How often that re-check also fetches, so "behind" counts follow the remote. */
 const RECENT_FETCH_INTERVAL_MS = 5 * 60 * 1000
+/**
+ * The local re-check while the window is open but not in focus: nobody is
+ * looking closely, and focusing it re-checks at once. Every 4 s for hours was
+ * ~2 s of `git status` work out of every 4 with 30 repositories.
+ */
+const RECENT_BACKGROUND_INTERVAL_MS = 60 * 1000
 
 function FetchCheckBadge({ check }: { check?: RepoUpdateStatus }): JSX.Element | null {
   if (!check) return null
@@ -305,14 +312,17 @@ function InitialView(): JSX.Element {
   const refreshRecentRepoChecks = useRepoStore((s) => s.refreshRecentRepoChecks)
   useEffect(() => {
     let lastFetch = Date.now()
-    function tick(): void {
+    let lastCheck = Date.now()
+    function tick(event?: Event): void {
       if (document.visibilityState !== 'visible') return
       const now = Date.now()
       const fetch = now - lastFetch >= RECENT_FETCH_INTERVAL_MS
+      if (!event && !fetch && !document.hasFocus() && now - lastCheck < RECENT_BACKGROUND_INTERVAL_MS) return
       if (fetch) lastFetch = now
+      lastCheck = now
       void refreshRecentRepoChecks({ fetch })
     }
-    const interval = window.setInterval(tick, RECENT_LOCAL_INTERVAL_MS)
+    const interval = window.setInterval(() => tick(), RECENT_LOCAL_INTERVAL_MS)
     window.addEventListener('focus', tick)
     document.addEventListener('visibilitychange', tick)
     return () => {
@@ -409,19 +419,37 @@ function InitialView(): JSX.Element {
     let ok = 0
     let failed = 0
     let checking = false
+    // A row that only has its local answer counts half: the remote one is still coming.
+    let progress = 0
+    let total = 0
     for (const repo of recentRepos) {
       if (repo.missing) continue
+      total++
       const check = recentRepoChecks[repo.path]
       if (!check || check.state === 'checking' || check.refreshing) checking = true
       if (!check || check.state === 'checking') continue
+      progress += check.refreshing ? 0.5 : 1
       if (check.state === 'behind') behind++
       else if (check.state === 'diverged') diverged++
       else if (check.state === 'failed') failed++
       if (check.localChanges > 0) changes++
       else if (check.state === 'upToDate') ok++
     }
-    return { behind, diverged, changes, ok, failed, checking }
+    return { behind, diverged, changes, ok, failed, checking, progress, total }
   })()
+
+  // When the check ends the bar stays a moment, full and green, then fades out.
+  const [scanFinishing, setScanFinishing] = useState(false)
+  const [wasChecking, setWasChecking] = useState(summary.checking)
+  if (wasChecking !== summary.checking) {
+    setWasChecking(summary.checking)
+    setScanFinishing(!summary.checking)
+  }
+  useEffect(() => {
+    if (!scanFinishing) return
+    const timer = setTimeout(() => setScanFinishing(false), 1000)
+    return () => clearTimeout(timer)
+  }, [scanFinishing])
 
   function renderRepoCard(repo: RecentRepository, index: number): JSX.Element {
     const check = repo.missing ? undefined : recentRepoChecks[repo.path]
@@ -775,13 +803,23 @@ function InitialView(): JSX.Element {
                       {part.text}
                     </span>
                   ))}
-                  {summary.checking && (
-                    <span className="flex items-center gap-1.5 text-tertiary-text">
-                      <Loader2 size={12} className="animate-spin" aria-hidden />
-                      {t.summaryChecking}
-                    </span>
-                  )}
                 </p>
+              )}
+              {(summary.checking || scanFinishing) && summary.total > 0 && (
+                <div className={`progress-reveal mt-3 max-w-md${summary.checking ? '' : ' is-leaving'}`}>
+                  <div className="mb-1.5 flex items-baseline justify-between gap-3 text-caption">
+                    <span className={summary.checking ? 'agent-busy-shimmer' : 'text-secondary-text'}>{t.summaryChecking}</span>
+                    <span className="tabular-nums text-tertiary-text">
+                      {t.summaryCheckingCount(Math.floor(summary.progress), summary.total)}
+                    </span>
+                  </div>
+                  <ProgressBar
+                    percent={(summary.progress / summary.total) * 100}
+                    label={t.summaryChecking}
+                    active={summary.checking}
+                    done={!summary.checking}
+                  />
+                </div>
               )}
             </div>
           </header>

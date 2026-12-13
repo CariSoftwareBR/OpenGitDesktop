@@ -770,6 +770,44 @@
     animation: agent-busy-shimmer 1.8s linear infinite;
   }
 
+  /* ProgressBar: a soft track, a gradient fill that eases to each new value,
+     a light sweeping across it while work goes on and a glowing tip at the
+     front; green once finished. */
+  .progress-track {
+    @apply relative h-1.5 overflow-hidden rounded-full bg-hover-overlay;
+  }
+  .progress-fill {
+    @apply relative h-full overflow-hidden rounded-full;
+    min-width: 0.375rem;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--color-command-blue) 55%, transparent), var(--color-command-blue));
+    transition:
+      width 600ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)),
+      background-color 300ms,
+      box-shadow 300ms;
+  }
+  .progress-fill.is-active {
+    box-shadow: 0 0 10px 0 color-mix(in srgb, var(--color-command-blue) 55%, transparent);
+  }
+  .progress-fill.is-active::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.55) 50%, transparent 80%);
+    background-size: 220% 100%;
+    animation: agent-busy-shimmer 1.4s linear infinite;
+  }
+  .progress-fill.is-done {
+    background: var(--color-success-green);
+    box-shadow: 0 0 10px 0 color-mix(in srgb, var(--color-success-green) 50%, transparent);
+  }
+  .progress-reveal {
+    animation: view-in 260ms var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+  }
+  .progress-reveal.is-leaving {
+    @apply opacity-0;
+    transition: opacity 400ms ease-out 500ms;
+  }
+
   /* All interactive controls get an immediate press response (scale +
      brightness) on top of their hover state — :focus-visible alone doesn't
      fire for mouse clicks in Chromium, so without this the UI reads as

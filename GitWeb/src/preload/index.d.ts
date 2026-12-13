@@ -174,6 +174,8 @@ export interface Api {
     deleteRemoteBranch: (name: string, cwd: string, expectedTip?: string) => Promise<void>
 
     repoUpdateStatus: (cwd: string, options?: { fetch?: boolean }) => Promise<RepoUpdateStatus>
+    /** Of these repositories, the ones a fetch could change (GitHub answers for the rest in one request). */
+    reposNeedingFetch: (paths: string[]) => Promise<string[]>
     updateToDefaultBranch: (cwd: string) => Promise<RepoUpdateResult>
 
     merge: (branchName: string, cwd: string) => Promise<GitResult>

@@ -537,6 +537,7 @@ function installBrowserApiStub(): void {
       renameBranch: async () => undefined,
       deleteRemoteBranch: async () => undefined,
       repoUpdateStatus: async (cwd: string) => demoRepoStatus(cwd),
+      reposNeedingFetch: async (paths: string[]) => paths,
       updateToDefaultBranch: async () => ({
         outcome: 'updated' as const,
         message: '3 commit(s) baixado(s) em "main" (preview).',

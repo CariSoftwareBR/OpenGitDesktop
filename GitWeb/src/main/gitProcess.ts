@@ -1357,7 +1357,7 @@ interface DefaultComparison {
   vsLocalDefault: { ahead: number; behind: number } | null
 }
 
-async function getRemoteUrlForPolling(cwd: string): Promise<string | null> {
+export async function getRemoteUrlForPolling(cwd: string): Promise<string | null> {
   const key = queueKey(cwd)
   let stamp: string | null = null
   try {

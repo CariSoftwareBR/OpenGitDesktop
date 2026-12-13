@@ -39,15 +39,26 @@ const LOCAL_CHECK_CONCURRENCY = 8
 const FETCH_CONCURRENCY = 6
 
 /**
+ * The repositories that still need a `git fetch`: GitHub says in one request
+ * where the rest point, and they already match. All of them if that fails.
+ */
+export async function reposNeedingFetch(paths: string[]): Promise<Set<string>> {
+  if (paths.length === 0) return new Set()
+  return new Set(await window.api.git.reposNeedingFetch(paths).catch(() => paths))
+}
+
+/**
  * Two passes: first every repo is measured against its remote-tracking refs as
  * they are (no network, so the list fills in almost at once, flagged
- * `refreshing`), then each one is fetched and measured again for real.
+ * `refreshing`), then the ones whose remote moved are fetched and measured
+ * again; for the others that first answer was already the real one.
  */
 export async function scanReposForUpdates(
   repoPaths: string[],
   onResult: (path: string, check: RepoUpdateStatus) => void
 ): Promise<void> {
   const toFetch: string[] = []
+  const locals = new Map<string, RepoUpdateStatus>()
   await runWithConcurrency(
     repoPaths,
     async (path) => {
@@ -58,6 +69,7 @@ export async function scanReposForUpdates(
           onResult(path, local)
           return
         }
+        locals.set(path, local)
         onResult(path, { ...local, refreshing: true })
       } catch {
         // Keep the placeholder; the fetch pass reports the real error.
@@ -67,9 +79,15 @@ export async function scanReposForUpdates(
     LOCAL_CHECK_CONCURRENCY
   )
 
+  // Same order as the cards, regardless of which local check finished first.
+  const pending = repoPaths.filter((path) => toFetch.includes(path))
+  const needed = await reposNeedingFetch(pending)
+  for (const path of pending) {
+    const local = locals.get(path)
+    if (local && !needed.has(path)) onResult(path, local)
+  }
   await runWithConcurrency(
-    // Same order as the cards, regardless of which local check finished first.
-    repoPaths.filter((path) => toFetch.includes(path)),
+    pending.filter((path) => needed.has(path) || !locals.has(path)),
     async (path) => {
       try {
         onResult(path, await checkRepoUpdate(path, true))
