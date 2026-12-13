@@ -36,6 +36,7 @@ function providerOptions(
     { value: 'claude', label: 'Claude' },
     { value: 'openrouter', label: 'OpenRouter' },
     { value: 'ollama', label: t.ollamaLocal },
+    { value: 'lmstudio', label: t.lmStudioLocal },
     { value: 'local', label: t.localCompatible },
     ...harnessIds.map((id) => ({ value: id, label: t.harnessOption(HARNESS_NAMES[id]) }))
   ]

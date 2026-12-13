@@ -50,6 +50,7 @@ const AI_DEFAULTS: AiSettings = {
     claude: { model: '', apiBaseUrl: '' },
     openrouter: { model: '', apiBaseUrl: '' },
     ollama: { model: 'llama3.2', apiBaseUrl: 'http://localhost:11434/v1' },
+    lmstudio: { model: '', apiBaseUrl: 'http://localhost:1234/v1' },
     local: { model: '', apiBaseUrl: '' },
     'claude-code': { model: '', apiBaseUrl: '' },
     codex: { model: '', apiBaseUrl: '' },

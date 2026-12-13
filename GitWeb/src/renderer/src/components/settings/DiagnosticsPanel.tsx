@@ -78,6 +78,7 @@ const PROVIDER_NAMES: Record<AiProvider, string> = {
   claude: 'Claude',
   openrouter: 'OpenRouter',
   ollama: 'Ollama',
+  lmstudio: 'LM Studio',
   local: '',
   ...HARNESS_NAMES
 }

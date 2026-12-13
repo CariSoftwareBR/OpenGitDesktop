@@ -188,10 +188,10 @@ export function credentialKey(provider: string): string {
   return `GitWeb/AI/${provider}`
 }
 
-// Self-hosted servers (Ollama, a local OpenAI-compatible endpoint) typically
+// Self-hosted servers (Ollama, LM Studio, a local OpenAI-compatible endpoint) typically
 // don't check auth at all, so an empty key there is a valid, configured
 // state — only the cloud providers actually require one.
-const KEYLESS_PROVIDERS = new Set<AiProvider>(['ollama', 'local'])
+const KEYLESS_PROVIDERS = new Set<AiProvider>(['ollama', 'lmstudio', 'local'])
 
 // The one place that decides "is there a usable AI provider right now" —
 // every gate that disables an AI feature (chat composer, commit-message
