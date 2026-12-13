@@ -40,6 +40,10 @@ const ptBR = {
   saved: 'Salvo',
   save: 'Salvar',
   testConnection: 'Testar conexão',
+  testing: 'Testando…',
+  testOk: 'Conexão funcionando',
+  testOkDetail: (provider: string, model: string) => (model ? `${provider} respondeu com o modelo ${model}.` : `${provider} respondeu.`),
+  testFailed: 'Não foi possível conectar',
   investigation: 'Investigação de commits',
   investigationHint:
     'Cada subagente analisa um arquivo ou lote isolado; aumentar os dois valores também aumenta uso e custo de IA.',
@@ -92,6 +96,10 @@ const en: M = {
   saved: 'Saved',
   save: 'Save',
   testConnection: 'Test connection',
+  testing: 'Testing…',
+  testOk: 'Connection working',
+  testOkDetail: (provider, model) => (model ? `${provider} answered with model ${model}.` : `${provider} answered.`),
+  testFailed: 'Could not connect',
   investigation: 'Commit investigation',
   investigationHint:
     'Each subagent analyzes one file or isolated batch; raising either value also raises AI usage and cost.',
@@ -142,6 +150,10 @@ const es: M = {
   saved: 'Guardado',
   save: 'Guardar',
   testConnection: 'Probar conexión',
+  testing: 'Probando…',
+  testOk: 'Conexión funcionando',
+  testOkDetail: (provider, model) => (model ? `${provider} respondió con el modelo ${model}.` : `${provider} respondió.`),
+  testFailed: 'No se pudo conectar',
   investigation: 'Investigación de commits',
   investigationHint:
     'Cada subagente analiza un archivo o lote aislado; aumentar ambos valores también aumenta el uso y el costo de IA.',

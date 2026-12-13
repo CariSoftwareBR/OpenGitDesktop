@@ -36,7 +36,6 @@ const ptBR = {
   prReopened: (n: number, title: string) => `Pull request #${n} "${title}" reaberta.`,
 
   aiPing: 'Responda apenas "ok".',
-  connectionOk: 'Conexão OK.',
   actionCancelled: 'Ação cancelada pelo usuário.',
   actionRepoChanged: (repoPath: string) =>
     `Não executado: esta ação foi preparada para o repositório ${repoPath}, e outro está aberto agora. Abra-o de novo e peça a ação outra vez.`,
@@ -114,7 +113,6 @@ const en: M = {
   prReopened: (n, title) => `Pull request #${n} "${title}" reopened.`,
 
   aiPing: 'Reply with just "ok".',
-  connectionOk: 'Connection OK.',
   actionCancelled: 'Action cancelled by the user.',
   actionRepoChanged: (repoPath) =>
     `Not run: this action was prepared for the repository ${repoPath}, and another one is open now. Open it again and ask for the action again.`,
@@ -189,7 +187,6 @@ const es: M = {
   prReopened: (n, title) => `Pull request #${n} "${title}" reabierta.`,
 
   aiPing: 'Responde solo "ok".',
-  connectionOk: 'Conexión OK.',
   actionCancelled: 'Acción cancelada por el usuario.',
   actionRepoChanged: (repoPath) =>
     `No se ejecutó: esta acción se preparó para el repositorio ${repoPath}, y ahora hay otro abierto. Ábrelo de nuevo y vuelve a pedir la acción.`,

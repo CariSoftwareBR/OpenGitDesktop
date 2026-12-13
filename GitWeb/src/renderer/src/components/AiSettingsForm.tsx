@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Bot, Check, Lock, RotateCcw } from 'lucide-react'
+import { Bot, Check, CheckCircle2, Loader2, Lock, RotateCcw, XCircle } from 'lucide-react'
 import {
   DEFAULT_MAX_DIFF_CHARS,
   HARNESS_NAMES,
@@ -247,6 +247,43 @@ function SamplingSection({
   )
 }
 
+// Same look as the checks in Settings › Diagnostics: a tinted icon tile, a title, the detail below.
+function TestResultCard({
+  result,
+  provider,
+  harness,
+  t
+}: {
+  result: { ok: true; model: string } | { ok: false; message: string }
+  provider: string
+  harness: boolean
+  t: AiSettingsMessages
+}): JSX.Element {
+  const Icon = result.ok ? CheckCircle2 : XCircle
+  return (
+    <div
+      role={result.ok ? 'status' : 'alert'}
+      className={`flex items-start gap-3 rounded-[10px] border border-default-border bg-coal-raised p-3 ${
+        result.ok ? '' : 'shadow-[inset_3px_0_0_var(--color-danger-red)]'
+      }`}
+    >
+      <span
+        className={`flex size-[30px] shrink-0 items-center justify-center rounded-[8px] ${
+          result.ok ? 'bg-success-green-soft text-success-green' : 'bg-danger-red-soft text-danger-red'
+        }`}
+      >
+        <Icon size={15} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-body font-semibold text-primary-text">{result.ok ? t.testOk : t.testFailed}</p>
+        <p className="mt-0.5 break-words text-caption text-secondary-text">
+          {result.ok ? t.testOkDetail(provider, result.model || (harness ? t.harnessDefaultModel : '')) : result.message}
+        </p>
+      </div>
+    </div>
+  )
+}
+
 function AiSettingsForm(): JSX.Element | null {
   const settings = useAiStore((s) => s.settings)
   const models = useAiStore((s) => s.models)
@@ -263,6 +300,7 @@ function AiSettingsForm(): JSX.Element | null {
   const [apiKeyDraft, setApiKeyDraft] = useState('')
   const [savedFlash, setSavedFlash] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [testing, setTesting] = useState(false)
   // null while the detection runs, so a harness is not reported missing before it is looked for.
   const [harnesses, setHarnesses] = useState<DetectedHarness[] | null>(null)
   const apiKeyHintId = useId()
@@ -287,10 +325,14 @@ function AiSettingsForm(): JSX.Element | null {
   const activeProvider = draft?.activeProvider
   useEffect(() => {
     if (!activeProvider) return
+    // A result from the previous provider would be read as this one's.
+    useAiStore.setState({ testResult: null })
     window.api.secrets.get(credentialKey(activeProvider)).then((key) => setApiKeyDraft(key ?? ''))
   }, [activeProvider])
 
   if (!draft) return null
+
+  const providerOptionList = providerOptions(t, harnesses ?? [], draft.activeProvider)
 
   function update<K extends keyof AiSettings>(key: K, value: AiSettings[K]): void {
     setDraft((d) => (d ? { ...d, [key]: value } : d))
@@ -323,8 +365,13 @@ function AiSettingsForm(): JSX.Element | null {
   }
 
   async function handleTest(): Promise<void> {
-    await handleSave()
-    await testConnection()
+    setTesting(true)
+    try {
+      await handleSave()
+      await testConnection()
+    } finally {
+      setTesting(false)
+    }
   }
 
   async function handleLoadModels(): Promise<void> {
@@ -347,7 +394,7 @@ function AiSettingsForm(): JSX.Element | null {
         <Combobox
           value={draft.activeProvider}
           onChange={(v) => update('activeProvider', v as AiProvider)}
-          options={providerOptions(t, harnesses ?? [], draft.activeProvider)}
+          options={providerOptionList}
           ariaLabel={t.providerAria}
         />
       </Field>
@@ -515,10 +562,18 @@ function AiSettingsForm(): JSX.Element | null {
           {savedFlash ? <Check size={14} /> : null} {savedFlash ? t.saved : t.save}
         </button>
         <button type="button" onClick={() => void handleTest()} disabled={isBusy} className="btn-secondary flex-1 justify-center">
-          {t.testConnection}
+          {testing ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}
+          {testing ? t.testing : t.testConnection}
         </button>
       </div>
-      {testResult && <p className="text-caption text-success-green">{testResult}</p>}
+      {testResult && !testing && (
+        <TestResultCard
+          result={testResult}
+          provider={providerOptionList.find((o) => o.value === draft.activeProvider)?.label ?? ''}
+          harness={isHarnessProvider(draft.activeProvider)}
+          t={t}
+        />
+      )}
     </div>
   )
 }
