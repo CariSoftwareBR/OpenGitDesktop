@@ -367,7 +367,7 @@ export interface Api {
     ) => Promise<ChatResponse>
     listModels: (config: ResolvedAiConfig, apiKey: string) => Promise<string[]>
     abortChatRequest: (requestId: string) => Promise<void>
-    /** Agent CLIs (Claude Code, Codex, opencode, Cursor) installed on this machine. */
+    /** Agent CLIs (Claude Code, Codex, opencode, Cursor, GitHub Copilot, Antigravity) installed on this machine. */
     detectHarnesses: () => Promise<DetectedHarness[]>
     sendToolAwareChatRequest: (
       config: ResolvedAiConfig,

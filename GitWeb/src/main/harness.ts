@@ -9,7 +9,7 @@ import { killProcessTree } from './gitProcess'
 import { tMain } from './i18n'
 
 // Agent CLIs the user already has installed and signed in to (Claude Code,
-// Codex, opencode, Cursor) used as an AI provider:
+// Codex, opencode, Cursor, GitHub Copilot, Antigravity) used as an AI provider:
 // each request runs the CLI once in its non-interactive mode, with the prompt on
 // stdin and the answer read from its JSON output. The harness's own tools are
 // switched off — anything that touches the repository goes through the app's
@@ -22,7 +22,9 @@ const COMMANDS: Record<HarnessId, string> = {
   'claude-code': 'claude',
   codex: 'codex',
   opencode: 'opencode',
-  cursor: 'cursor-agent'
+  cursor: 'cursor-agent',
+  copilot: 'copilot',
+  antigravity: 'agy'
 }
 /** Aliases Claude Code resolves to the latest model of each family. */
 const CLAUDE_CODE_MODELS = ['fable', 'opus', 'sonnet', 'haiku']
@@ -35,7 +37,9 @@ function searchDirs(): string[] {
   const home = homedir()
   const extra = [join(home, '.local', 'bin'), join(home, '.opencode', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
   if (process.platform === 'win32' && process.env.APPDATA) extra.push(join(process.env.APPDATA, 'npm'))
-  if (process.platform === 'win32' && process.env.LOCALAPPDATA) extra.push(join(process.env.LOCALAPPDATA, 'cursor-agent'))
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    extra.push(join(process.env.LOCALAPPDATA, 'cursor-agent'), join(process.env.LOCALAPPDATA, 'agy', 'bin'))
+  }
   return [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), ...extra]
 }
 
@@ -411,17 +415,101 @@ const CURSOR_PERMISSIONS = JSON.stringify({
   permissions: { allow: [], deny: ['Read(**)', 'Write(**)', 'Shell(*)', 'WebFetch(*)', 'Mcp(*:*)'] }
 })
 
-/** For CLIs with no system prompt option (Cursor): the instructions lead the prompt. */
+/** For CLIs with no system prompt option (Cursor, Copilot, Antigravity): the instructions lead the prompt. */
 export function inlineSystemPrompt(system: string, prompt: string): string {
   return system.trim() ? `<system_instructions>\n${system}\n</system_instructions>\n\n${prompt}` : prompt
 }
 
-/** `cursor-agent models` prints `id - Name` lines under a heading. */
+/** `cursor-agent models` prints `id - Name` lines, `agy models` `id<TAB>Name`, under a heading. */
 export function parseModelTable(stdout: string): string[] {
   return stdout
     .split(/\r?\n/)
-    .map((l) => /^(\S+) - /.exec(l.trim())?.[1])
+    .map((l) => /^(\S+)(?: - |\t)/.exec(l.trim())?.[1])
     .filter((id): id is string => Boolean(id))
+}
+
+// No tools at all (an empty --available-tools), no AGENTS.md, no built-in MCP
+// servers (checked by hand: asked to write a file and run a command, it can't).
+function copilotArgs(config: ResolvedAiConfig): string[] {
+  const args = ['--output-format', 'json', '--available-tools=', '--no-custom-instructions', '--disable-builtin-mcps', '--no-ask-user']
+  if (config.model.trim()) args.push('--model', config.model.trim())
+  if (config.reasoningEffort !== 'off') args.push('--reasoning-effort', config.reasoningEffort)
+  return args
+}
+
+/**
+ * `copilot --output-format json` prints one event per line. The answer is every
+ * assistant message of the run, in order; a failure comes as `session.error`.
+ */
+export function parseCopilotOutput(stdout: string): HarnessOutcome | null {
+  const parts: string[] = []
+  let seenEvent = false
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line.trim().startsWith('{')) continue
+    let event: { type?: string; data?: { content?: string; message?: string } }
+    try {
+      event = JSON.parse(line)
+    } catch {
+      continue
+    }
+    seenEvent = true
+    if (event.type === 'session.error') return { ok: false, message: event.data?.message ?? 'error' }
+    if (event.type === 'assistant.message' && event.data?.content?.trim()) parts.push(event.data.content.trim())
+  }
+  return seenEvent ? { ok: true, content: parts.join('\n\n') } : null
+}
+
+// Antigravity has no switch that removes its tools. "strict" asks before every
+// action, which a headless run cannot do, so each one is denied; the deny rules
+// are a second fence. Checked by hand: file reads and writes, commands, URLs and
+// the browser are all refused. Its web search is not covered by any rule.
+const ANTIGRAVITY_SETTINGS = JSON.stringify({
+  toolPermission: 'strict',
+  permissions: {
+    deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)', 'mcp(*)']
+  }
+})
+
+// A plain prompt only goes on the command line, too short for a diff, so it
+// comes on stdin as one stream-json message. `-p=` last: an empty -p would take the next flag as its prompt.
+function antigravityArgs(config: ResolvedAiConfig): string[] {
+  const args = ['--settings', ANTIGRAVITY_SETTINGS, '--disable-slash-commands', '--input-format', 'stream-json', '--output-format', 'stream-json']
+  if (config.model.trim()) args.push('--model', config.model.trim())
+  if (config.reasoningEffort !== 'off') args.push('--effort', config.reasoningEffort)
+  args.push('-p=')
+  return args
+}
+
+export function antigravityInput(system: string, prompt: string): string {
+  return `${JSON.stringify({ event: 'user', message: { content: inlineSystemPrompt(system, prompt) } })}\n`
+}
+
+/**
+ * `agy --output-format stream-json` ends on a `result` event. A turn cut short
+ * by a denied tool still reports SUCCESS, with no answer and the denials listed.
+ */
+export function parseAntigravityOutput(stdout: string): HarnessOutcome | null {
+  for (const line of stdout.split(/\r?\n/).reverse()) {
+    if (!line.trim().startsWith('{')) continue
+    let event: {
+      event?: string
+      result?: { status?: string; response?: string; error?: string; denied_actions?: { action?: string }[] }
+    }
+    try {
+      event = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (event.event !== 'result' || !event.result) continue
+    const { status, response = '', error, denied_actions: denied = [] } = event.result
+    if (status !== 'SUCCESS') return { ok: false, message: error || status || 'error' }
+    if (!response.trim() && denied.length > 0) {
+      const actions = [...new Set(denied.map((d) => d.action ?? '?'))].join(', ')
+      return { ok: false, message: tMain().ai.harnessToolDenied(HARNESS_NAMES.antigravity, actions) }
+    }
+    return { ok: true, content: response.trim() }
+  }
+  return null
 }
 
 // One folder for every run (opencode records a project per working folder),
@@ -448,6 +536,10 @@ function runSpec(
       }
     case 'cursor':
       return { args: cursorArgs(config), env: process.env, input: inlineSystemPrompt(system, prompt), parse: parseClaudeCodeOutput }
+    case 'copilot':
+      return { args: copilotArgs(config), env: process.env, input: inlineSystemPrompt(system, prompt), parse: parseCopilotOutput }
+    case 'antigravity':
+      return { args: antigravityArgs(config), env: process.env, input: antigravityInput(system, prompt), parse: parseAntigravityOutput }
   }
 }
 
@@ -509,13 +601,15 @@ export async function listHarnessModels(id: HarnessId): Promise<string[]> {
   const launch = await findExecutable(COMMANDS[id])
   if (!launch) throw new Error(tMain().ai.harnessNotFound(HARNESS_NAMES[id]))
   if (id === 'claude-code') return CLAUDE_CODE_MODELS
+  // No command lists them: `copilot models` would run "models" as a prompt. Empty = its own default.
+  if (id === 'copilot') return []
   if (id === 'codex') {
     const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
     return parseCodexModelsCache(await readFile(join(codexHome, 'models_cache.json'), 'utf8').catch(() => ''))
   }
   const result = await runProcess(launch.file, [...launch.args, 'models'], { timeoutMs: 30_000, label: HARNESS_NAMES[id] })
   if (result.exitCode !== 0) throw new Error(tMain().ai.harnessFailed(HARNESS_NAMES[id], result.exitCode, result.stderr.trim().slice(-300)))
-  if (id === 'cursor') return parseModelTable(result.stdout)
+  if (id === 'cursor' || id === 'antigravity') return parseModelTable(result.stdout)
   return result.stdout
     .split(/\r?\n/)
     .map((l) => l.trim())

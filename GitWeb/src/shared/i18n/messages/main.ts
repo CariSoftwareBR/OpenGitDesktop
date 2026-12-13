@@ -152,7 +152,9 @@ const ptBR = {
     harnessInvalidModel: 'Nome de modelo inválido: não pode começar com "-".',
     harnessUnsafeDir: (dir: string) =>
       `A pasta ${dir} pertence a outro usuário ou pode ser lida por outros. Apague-a e tente de novo.`,
-    harnessNoNativeTools: 'O harness local não recebe ferramentas nativas; use o protocolo em texto.'
+    harnessNoNativeTools: 'O harness local não recebe ferramentas nativas; use o protocolo em texto.',
+    harnessToolDenied: (name: string, actions: string) =>
+      `${name} tentou usar uma ferramenta própria (${actions}), que fica bloqueada aqui, e não respondeu. Tente de novo ou escolha outro modelo.`
   },
   publish: {
     hasRemote: 'Este repositório já tem um remoto (origin). Use "Publicar branch" para enviá-lo.',
@@ -353,7 +355,9 @@ const en: MainMessages = {
       `${name} exited with an error${exitCode === null ? '' : ` (code ${exitCode})`}${detail ? `: ${detail}` : '.'}`,
     harnessInvalidModel: 'Invalid model name: it cannot start with "-".',
     harnessUnsafeDir: (dir) => `The folder ${dir} belongs to another user or can be read by others. Delete it and try again.`,
-    harnessNoNativeTools: 'The local harness takes no native tools; use the text protocol.'
+    harnessNoNativeTools: 'The local harness takes no native tools; use the text protocol.',
+    harnessToolDenied: (name, actions) =>
+      `${name} tried to use a tool of its own (${actions}), which is blocked here, and gave no answer. Try again or pick another model.`
   },
   publish: {
     hasRemote: 'This repository already has a remote (origin). Use "Publish branch" to push it.',
@@ -552,7 +556,9 @@ const es: MainMessages = {
       `${name} terminó con un error${exitCode === null ? '' : ` (código ${exitCode})`}${detail ? `: ${detail}` : '.'}`,
     harnessInvalidModel: 'Nombre de modelo no válido: no puede empezar con "-".',
     harnessUnsafeDir: (dir) => `La carpeta ${dir} pertenece a otro usuario o la pueden leer otros. Bórrala e inténtalo de nuevo.`,
-    harnessNoNativeTools: 'El harness local no recibe herramientas nativas; usa el protocolo de texto.'
+    harnessNoNativeTools: 'El harness local no recibe herramientas nativas; usa el protocolo de texto.',
+    harnessToolDenied: (name, actions) =>
+      `${name} intentó usar una herramienta propia (${actions}), que está bloqueada aquí, y no respondió. Inténtalo de nuevo o elige otro modelo.`
   },
   publish: {
     hasRemote: 'Este repositorio ya tiene un remoto (origin). Usa "Publicar rama" para enviarlo.',
