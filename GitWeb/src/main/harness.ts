@@ -1,6 +1,6 @@
 import { spawn } from 'child_process'
 import { constants } from 'fs'
-import { access, lstat, mkdir, readFile, rm, stat, writeFile } from 'fs/promises'
+import { access, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { homedir, tmpdir } from 'os'
 import { delimiter, join, win32 } from 'path'
 import { HARNESS_IDS, HARNESS_NAMES, type DetectedHarness, type HarnessId, type ResolvedAiConfig } from '../shared/ai'
@@ -9,15 +9,21 @@ import { killProcessTree } from './gitProcess'
 import { tMain } from './i18n'
 
 // Agent CLIs the user already has installed and signed in to (Claude Code,
-// Codex, opencode) used as an AI provider: each request runs the CLI once in its
-// non-interactive mode, with the prompt on stdin and the answer read from its
-// JSON output. The harness's own tools are switched off — anything that touches
-// the repository goes through the app's tools and their approval cards, via the
-// textual tool-calling protocol (aiProxy answers native tools with a 501).
+// Codex, opencode, Cursor) used as an AI provider:
+// each request runs the CLI once in its non-interactive mode, with the prompt on
+// stdin and the answer read from its JSON output. The harness's own tools are
+// switched off — anything that touches the repository goes through the app's
+// tools and their approval cards, via the textual tool-calling protocol
+// (aiProxy answers native tools with a 501).
 
 export type HarnessOutcome = { ok: true; content: string } | { ok: false; statusCode?: number; message: string }
 
-const COMMANDS: Record<HarnessId, string> = { 'claude-code': 'claude', codex: 'codex', opencode: 'opencode' }
+const COMMANDS: Record<HarnessId, string> = {
+  'claude-code': 'claude',
+  codex: 'codex',
+  opencode: 'opencode',
+  cursor: 'cursor-agent'
+}
 /** Aliases Claude Code resolves to the latest model of each family. */
 const CLAUDE_CODE_MODELS = ['fable', 'opus', 'sonnet', 'haiku']
 const OPENCODE_AGENT = 'opengitdesktop'
@@ -29,6 +35,7 @@ function searchDirs(): string[] {
   const home = homedir()
   const extra = [join(home, '.local', 'bin'), join(home, '.opencode', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
   if (process.platform === 'win32' && process.env.APPDATA) extra.push(join(process.env.APPDATA, 'npm'))
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) extra.push(join(process.env.LOCALAPPDATA, 'cursor-agent'))
   return [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), ...extra]
 }
 
@@ -57,12 +64,38 @@ export function npmShimTarget(shimPath: string, shimContent: string): string | n
   return targets.length > 0 ? win32.join(win32.dirname(shimPath), targets[targets.length - 1]) : null
 }
 
+/**
+ * The newest of the version folders the Cursor CLI installs beside its `.cmd`
+ * (`2026.12.10-bbb5732` or `2026.12.10-14-03-59-bbb5732`), as its own launcher picks it.
+ */
+export function latestCursorVersion(names: string[]): string | null {
+  const keyed = names.flatMap((name) => {
+    const m = /^(\d{4})\.(\d{1,2})\.(\d{1,2})(?:-(\d{2})-(\d{2})-(\d{2}))?-[a-f0-9]+$/.exec(name)
+    if (!m) return []
+    const key = [m[1], m[2].padStart(2, '0'), m[3].padStart(2, '0'), m[4] ?? '00', m[5] ?? '00', m[6] ?? '00'].join('')
+    return [{ name, key }]
+  })
+  keyed.sort((a, b) => b.key.localeCompare(a.key))
+  return keyed[0]?.name ?? null
+}
+
 /** A program to spawn, with the arguments that come before the harness's own. */
 interface Launch {
   file: string
   args: string[]
   /** Shown in the settings: the program itself, not the node that runs a script. */
   path: string
+}
+
+async function cursorLaunch(dir: string): Promise<Launch | null> {
+  const versions = join(dir, 'versions')
+  const entries = await readdir(versions, { withFileTypes: true }).catch(() => [])
+  const latest = latestCursorVersion(entries.filter((e) => e.isDirectory()).map((e) => e.name))
+  if (!latest) return null
+  const node = join(versions, latest, 'node.exe')
+  const script = join(versions, latest, 'index.js')
+  if (!(await isExecutableFile(node)) || !(await isExecutableFile(script))) return null
+  return { file: node, args: [script], path: script }
 }
 
 async function findExecutable(command: string): Promise<Launch | null> {
@@ -73,7 +106,13 @@ async function findExecutable(command: string): Promise<Launch | null> {
       if (!(await isExecutableFile(candidate))) continue
       if (!candidate.toLowerCase().endsWith('.cmd')) return { file: candidate, args: [], path: candidate }
       const target = npmShimTarget(candidate, await readFile(candidate, 'utf8').catch(() => ''))
-      if (!target || !(await isExecutableFile(target))) continue
+      if (!target) {
+        // The Cursor CLI's .cmd goes through PowerShell to versions\<newest>\node.exe index.js.
+        const cursor = command === COMMANDS.cursor ? await cursorLaunch(dir) : null
+        if (cursor) return cursor
+        continue
+      }
+      if (!(await isExecutableFile(target))) continue
       if (target.toLowerCase().endsWith('.exe')) return { file: target, args: [], path: target }
       // The node.exe npm may ship beside the shim, as the shim itself prefers it.
       const bundledNode = join(dir, 'node.exe')
@@ -357,25 +396,58 @@ function opencodeConfig(systemFile: string): string {
   })
 }
 
+// Ask mode is Cursor's read-only one: no edits and no shell (checked by hand:
+// it refuses both); CURSOR_PERMISSIONS closes the reads and URLs it still allows.
+// It prints the same result object as Claude Code.
+function cursorArgs(config: ResolvedAiConfig): string[] {
+  const args = ['-p', '--output-format', 'json', '--mode', 'ask', '--trust']
+  if (config.model.trim()) args.push('--model', config.model.trim())
+  return args
+}
+
+// Ask mode still reads any file on the machine and fetches URLs (checked by
+// hand), so a project permission file in the work folder denies every tool.
+const CURSOR_PERMISSIONS = JSON.stringify({
+  permissions: { allow: [], deny: ['Read(**)', 'Write(**)', 'Shell(*)', 'WebFetch(*)', 'Mcp(*:*)'] }
+})
+
+/** For CLIs with no system prompt option (Cursor): the instructions lead the prompt. */
+export function inlineSystemPrompt(system: string, prompt: string): string {
+  return system.trim() ? `<system_instructions>\n${system}\n</system_instructions>\n\n${prompt}` : prompt
+}
+
+/** `cursor-agent models` prints `id - Name` lines under a heading. */
+export function parseModelTable(stdout: string): string[] {
+  return stdout
+    .split(/\r?\n/)
+    .map((l) => /^(\S+) - /.exec(l.trim())?.[1])
+    .filter((id): id is string => Boolean(id))
+}
+
 // One folder for every run (opencode records a project per working folder),
-// empty but for the system prompt files, which are removed after each run.
+// empty but for Cursor's permission file and the system prompt files, which
+// are removed after each run.
 function runSpec(
   id: HarnessId,
   config: ResolvedAiConfig,
   systemFile: string,
-  hasSystem: boolean
-): { args: string[]; env: NodeJS.ProcessEnv; parse: (stdout: string) => HarnessOutcome | null } {
+  system: string,
+  prompt: string
+): { args: string[]; env: NodeJS.ProcessEnv; input: string; parse: (stdout: string) => HarnessOutcome | null } {
   switch (id) {
     case 'claude-code':
-      return { args: claudeCodeArgs(config, systemFile), env: process.env, parse: parseClaudeCodeOutput }
+      return { args: claudeCodeArgs(config, systemFile), env: process.env, input: prompt, parse: parseClaudeCodeOutput }
     case 'codex':
-      return { args: codexArgs(config, hasSystem ? systemFile : null), env: process.env, parse: parseCodexOutput }
+      return { args: codexArgs(config, system.trim() ? systemFile : null), env: process.env, input: prompt, parse: parseCodexOutput }
     case 'opencode':
       return {
         args: opencodeArgs(config),
         env: { ...process.env, OPENCODE_CONFIG_CONTENT: opencodeConfig(systemFile) },
+        input: prompt,
         parse: parseOpencodeOutput
       }
+    case 'cursor':
+      return { args: cursorArgs(config), env: process.env, input: inlineSystemPrompt(system, prompt), parse: parseClaudeCodeOutput }
   }
 }
 
@@ -409,10 +481,14 @@ export async function runHarnessChat(
   const cwd = await workDir()
   const systemFile = join(cwd, `system-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`)
   await writeFile(systemFile, system, 'utf8')
+  if (id === 'cursor') {
+    await mkdir(join(cwd, '.cursor'), { recursive: true })
+    await writeFile(join(cwd, '.cursor', 'cli.json'), CURSOR_PERMISSIONS, 'utf8')
+  }
   try {
-    const spec = runSpec(id, config, systemFile, system.trim() !== '')
+    const spec = runSpec(id, config, systemFile, system, prompt)
     const result = await runProcess(launch.file, [...launch.args, ...spec.args], {
-      input: prompt,
+      input: spec.input,
       cwd,
       env: spec.env,
       signal: options.signal,
@@ -439,6 +515,7 @@ export async function listHarnessModels(id: HarnessId): Promise<string[]> {
   }
   const result = await runProcess(launch.file, [...launch.args, 'models'], { timeoutMs: 30_000, label: HARNESS_NAMES[id] })
   if (result.exitCode !== 0) throw new Error(tMain().ai.harnessFailed(HARNESS_NAMES[id], result.exitCode, result.stderr.trim().slice(-300)))
+  if (id === 'cursor') return parseModelTable(result.stdout)
   return result.stdout
     .split(/\r?\n/)
     .map((l) => l.trim())

@@ -54,7 +54,8 @@ const AI_DEFAULTS: AiSettings = {
     local: { model: '', apiBaseUrl: '' },
     'claude-code': { model: '', apiBaseUrl: '' },
     codex: { model: '', apiBaseUrl: '' },
-    opencode: { model: '', apiBaseUrl: '' }
+    opencode: { model: '', apiBaseUrl: '' },
+    cursor: { model: '', apiBaseUrl: '' }
   }
 }
 

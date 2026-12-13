@@ -125,7 +125,8 @@ const AI_DEFAULTS: AiSettings = {
     // No model = the one the harness itself is set to use; no URL, it is a local program.
     'claude-code': { model: '', apiBaseUrl: '' },
     codex: { model: '', apiBaseUrl: '' },
-    opencode: { model: '', apiBaseUrl: '' }
+    opencode: { model: '', apiBaseUrl: '' },
+    cursor: { model: '', apiBaseUrl: '' }
   }
 }
 
