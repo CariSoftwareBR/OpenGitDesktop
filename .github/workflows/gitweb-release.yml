@@ -7,6 +7,10 @@ on:
   # Manual re-run for a tag that already exists — used to fill in a release
   # whose assets never made it (v0.1.17 shipped empty when the artifact quota
   # ran out). Safe to re-run: electron-builder replaces same-named assets.
+  # A release that is already published only takes uploads with
+  # releaseType=release and EP_GH_IGNORE_TIME (electron-builder otherwise
+  # skips it: "existing type not compatible" / "published more than 2 hours
+  # ago"); a draft release takes them either way and stays a draft.
   workflow_dispatch:
     inputs:
       tag:
@@ -52,6 +56,8 @@ jobs:
           - ubuntu-latest
           - macos-latest
     runs-on: ${{ matrix.os }}
+    env:
+      EP_GH_IGNORE_TIME: true
     defaults:
       run:
         working-directory: GitWeb
@@ -95,21 +101,21 @@ jobs:
       # used here: a full matrix is ~672 MB against a 500 MB quota.
       - name: Package (Linux)
         if: matrix.os == 'ubuntu-latest'
-        run: npx electron-builder --linux --publish always
+        run: npx electron-builder --linux --publish always "-c.publish.releaseType=release"
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Package (macOS)
         if: matrix.os == 'macos-latest'
-        run: npx electron-builder --mac --publish always
+        run: npx electron-builder --mac --publish always "-c.publish.releaseType=release"
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Package (Windows)
         if: matrix.os == 'windows-latest'
-        run: npx electron-builder --win --publish always
+        run: npx electron-builder --win --publish always "-c.publish.releaseType=release"
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
