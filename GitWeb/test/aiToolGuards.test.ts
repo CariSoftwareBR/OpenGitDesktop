@@ -71,30 +71,62 @@ describe('merge_pull_request', () => {
   })
 })
 
+const approvedArgs = {
+  summary: 'msg',
+  description: '',
+  paths: JSON.stringify(['a.ts']),
+  expected_branch: 'feature',
+  expected_head: 'old',
+  expected_tree: 't1'
+}
+
 describe('commit', () => {
-  it('stages only the files the card listed', async () => {
-    const stagePaths = vi.spyOn(useRepoStore.getState(), 'stagePaths').mockResolvedValue(undefined)
+  it('hands main the exact commit the card showed and stages nothing itself', async () => {
+    const stagePaths = vi.fn(async () => undefined)
     useRepoStore.setState({ stagePaths })
     api.git.log.mockResolvedValueOnce([{ hash: 'old' }]).mockResolvedValueOnce([{ hash: 'new' }])
-    await executeToolCall({
-      id: 'c',
-      name: 'commit',
-      arguments: { summary: 'msg', description: '', auto_stage: 'true', paths: JSON.stringify(['a.ts']) }
-    })
-    expect(stagePaths).toHaveBeenCalledWith(['a.ts'])
+    await executeToolCall({ id: 'c', name: 'commit', arguments: approvedArgs })
+    expect(api.git.commit).toHaveBeenCalledWith('msg', '', 'C:/b', { branch: 'feature', head: 'old', tree: 't1', paths: ['a.ts'] })
+    expect(stagePaths).not.toHaveBeenCalled()
+  })
+
+  it('says the commit is already on the remote when commit-and-push sent it', async () => {
+    const levelWithRemote = { branch: 'feature', upstream: 'origin/feature', ahead: 0, behind: 0, entries: [] }
+    // Every status read after the commit (the store's refresh, then the tool's) sees it level.
+    api.git.status.mockResolvedValue(levelWithRemote as never)
+    api.git.log.mockResolvedValueOnce([{ hash: 'old' }]).mockResolvedValueOnce([{ hash: 'new' }])
+    try {
+      const result = await executeToolCall({ id: 'c', name: 'commit', arguments: approvedArgs })
+      expect(result).toBe('Commit criado: "msg".\nJá enviado para origin/feature (push feito junto com o commit).')
+    } finally {
+      api.git.status.mockReset()
+    }
+  })
+
+  it('does not claim a push when the commit is still ahead of the remote', async () => {
+    const ahead = { branch: 'feature', upstream: 'origin/feature', ahead: 1, behind: 0, entries: [] }
+    api.git.status.mockResolvedValue(ahead as never)
+    api.git.log.mockResolvedValueOnce([{ hash: 'old' }]).mockResolvedValueOnce([{ hash: 'new' }])
+    try {
+      const result = await executeToolCall({ id: 'c', name: 'commit', arguments: approvedArgs })
+      expect(result).toBe('Commit criado: "msg".')
+    } finally {
+      api.git.status.mockReset()
+    }
   })
 
   it('is not failed by an error banner left from an earlier action', async () => {
-    // Staging does not clear the banner: before the fix the old error read as a staging failure.
-    const stagePaths = vi.fn(async () => undefined)
-    useRepoStore.setState({ stagePaths, error: 'old pull failure' })
+    useRepoStore.setState({ error: 'old pull failure' })
     api.git.log.mockResolvedValueOnce([{ hash: 'old' }]).mockResolvedValueOnce([{ hash: 'new' }])
-    const result = await executeToolCall({
-      id: 'c',
-      name: 'commit',
-      arguments: { summary: 'msg', description: '', auto_stage: 'true', paths: JSON.stringify(['a.ts']) }
-    })
+    const result = await executeToolCall({ id: 'c', name: 'commit', arguments: approvedArgs })
     expect(JSON.stringify(result)).not.toContain('old pull failure')
+  })
+
+  it('checks the protected-branch rule against the branch the card was built on', async () => {
+    // Card built on main, rule added while it waited; the store's lagging copy says feature.
+    useAppSettingsStore.setState({ settings: { ...DEFAULT_APP_SETTINGS, aiProtectedBranches: ['main'] } })
+    await expect(executeToolCall({ id: 'c', name: 'commit', arguments: { ...approvedArgs, expected_branch: 'main' } })).rejects.toThrow(/main/)
+    expect(api.git.commit).not.toHaveBeenCalled()
   })
 })
 
@@ -116,10 +148,27 @@ describe('commit during a merge with nothing left to stage', () => {
   it('offers to conclude the merge with the message git prepared', async () => {
     const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
     const merging = { branch: 'feature', upstream: null, ahead: 0, behind: 0, entries: [], mergeInProgress: true, operation: 'merge' }
-    api.git.status.mockResolvedValueOnce(merging)
-    Object.assign(api.git, { operationInProgress: vi.fn(async () => 'merge') })
+    api.git.status.mockResolvedValueOnce(merging).mockResolvedValueOnce(merging)
+    Object.assign(api.git, {
+      operationInProgress: vi.fn(async () => 'merge'),
+      commitTarget: vi.fn(async () => ({ branch: 'feature', head: 'h1', tree: 't1', paths: [] }))
+    })
     const { preview, resolvedArgs } = await prepareToolCall({ id: 'c', name: 'commit', arguments: {} })
     expect(preview.headline).toBe('Concluir o merge')
     expect(resolvedArgs.summary).toBe('')
+    // The card remembers the exact commit, for main to compare at approval.
+    expect(resolvedArgs).toMatchObject({ paths: '[]', expected_branch: 'feature', expected_head: 'h1', expected_tree: 't1' })
+  })
+
+  it('refuses to build the card when the files changed while it was being read', async () => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    const merging = { branch: 'feature', upstream: null, ahead: 0, behind: 0, entries: [], mergeInProgress: true, operation: 'merge' }
+    const changed = { ...merging, entries: [{ path: '.env', index: 'A', worktree: ' ' }] }
+    api.git.status.mockResolvedValueOnce(merging).mockResolvedValueOnce(changed as never)
+    Object.assign(api.git, {
+      operationInProgress: vi.fn(async () => 'merge'),
+      commitTarget: vi.fn(async () => ({ branch: 'feature', head: 'h1', tree: 't1', paths: [] }))
+    })
+    await expect(prepareToolCall({ id: 'c', name: 'commit', arguments: {} })).rejects.toThrow(/mudou desde que o cartão foi montado/)
   })
 })

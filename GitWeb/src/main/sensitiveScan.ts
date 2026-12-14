@@ -42,18 +42,19 @@ async function readTextFile(path: string): Promise<string | null> {
 // --diff-filter=d: a deletion only removes content, it never adds a secret.
 const DIFF_ARGS = ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-U0', '--diff-filter=d']
 
-export async function scanSensitive(cwd: string, scope: SensitiveScanScope): Promise<SensitiveFinding[]> {
-  const staged = await readGit([...DIFF_ARGS, '--cached'], cwd)
+/** `indexEnv`: points git at another index file, such as the private copy an approved commit is checked in. */
+export async function scanSensitive(cwd: string, scope: SensitiveScanScope, indexEnv?: Record<string, string>): Promise<SensitiveFinding[]> {
+  const staged = await readGit([...DIFF_ARGS, '--cached'], cwd, indexEnv)
   throwOnFailure(staged, ['diff', '--cached'])
-  const stagedNames = await readGit(['diff', '--cached', '--name-only', '-z', '--diff-filter=d'], cwd)
+  const stagedNames = await readGit(['diff', '--cached', '--name-only', '-z', '--diff-filter=d'], cwd, indexEnv)
   throwOnFailure(stagedNames, ['diff', '--cached', '--name-only'])
   if (scope === 'staged') return scanForSensitive(splitZ(stagedNames.stdout), staged.stdout)
 
-  const unstaged = await readGit([...DIFF_ARGS], cwd)
+  const unstaged = await readGit([...DIFF_ARGS], cwd, indexEnv)
   throwOnFailure(unstaged, ['diff'])
-  const unstagedNames = await readGit(['diff', '--name-only', '-z', '--diff-filter=d'], cwd)
+  const unstagedNames = await readGit(['diff', '--name-only', '-z', '--diff-filter=d'], cwd, indexEnv)
   throwOnFailure(unstagedNames, ['diff', '--name-only'])
-  const untracked = await readGit(['ls-files', '--others', '--exclude-standard', '-z'], cwd)
+  const untracked = await readGit(['ls-files', '--others', '--exclude-standard', '-z'], cwd, indexEnv)
   throwOnFailure(untracked, ['ls-files', '--others'])
 
   const untrackedPaths = splitZ(untracked.stdout)
@@ -71,13 +72,13 @@ export async function scanSensitive(cwd: string, scope: SensitiveScanScope): Pro
  * to block, a commit carrying a finding is refused here, whatever the renderer
  * did. In warn mode the renderer asks first; the commit itself goes through.
  */
-export async function assertNoBlockedSensitive(cwd: string): Promise<void> {
+export async function assertNoBlockedSensitive(cwd: string, indexEnv?: Record<string, string>): Promise<void> {
   const settings = await getSettings()
   if (!settings.sensitiveCheck || settings.sensitiveCheckMode !== 'block') return
   // Concluding a merge records what both histories already hold: a secret the
   // other branch committed is not this commit's to block (the UI skips it too).
   if ((await readGit(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], cwd)).exitCode === 0) return
-  const findings = await scanSensitive(cwd, 'staged')
+  const findings = await scanSensitive(cwd, 'staged', indexEnv)
   if (findings.length > 0) throw new Error(tMain().git.sensitiveBlocked(findingPaths(findings).join(', ')))
 }
 

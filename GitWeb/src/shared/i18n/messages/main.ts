@@ -69,6 +69,7 @@ const ptBR = {
       'Você reescreveu commits que já estavam no remoto (desfazer ou alterar o último commit). Para publicar, é preciso forçar o push — ele substitui no remoto os commits que você reescreveu.',
     noCommitsYet: 'Este repositório ainda não tem commits.',
     lastCommitChanged: 'O último commit mudou desde a aprovação. Peça de novo para ver o commit atual.',
+    commitTargetChanged: 'O repositório mudou desde que o cartão foi montado (outra branch, pull, novo commit ou arquivo alterado). Nada foi commitado nem preparado: peça o commit de novo para ver o estado atual.',
     mergeInProgress: 'Há um merge em andamento. Conclua ou aborte o merge antes de desfazer um commit.',
     noOperationInProgress: 'Não há merge, rebase, cherry-pick nem revert em andamento para abortar.',
     stashMoved: (ref: string) =>
@@ -274,6 +275,7 @@ const en: MainMessages = {
       'You rewrote commits that were already on the remote (undo or amend the last commit). To publish, you need to force push — it replaces the commits you rewrote on the remote.',
     noCommitsYet: 'This repository has no commits yet.',
     lastCommitChanged: 'The last commit changed since it was approved. Ask again to see the current commit.',
+    commitTargetChanged: 'The repository changed since the card was built (another branch, a pull, a new commit or an edited file). Nothing was committed or staged: ask for the commit again to see the current state.',
     mergeInProgress: 'A merge is in progress. Finish or abort the merge before undoing a commit.',
     noOperationInProgress: 'No merge, rebase, cherry-pick or revert is in progress to abort.',
     stashMoved: (ref) =>
@@ -475,6 +477,7 @@ const es: MainMessages = {
       'Reescribiste commits que ya estaban en el remoto (deshacer o modificar el último commit). Para publicar, hay que forzar el push — reemplaza en el remoto los commits que reescribiste.',
     noCommitsYet: 'Este repositorio todavía no tiene commits.',
     lastCommitChanged: 'El último commit cambió desde la aprobación. Pídelo de nuevo para ver el commit actual.',
+    commitTargetChanged: 'El repositorio cambió desde que se armó la tarjeta (otra rama, un pull, un commit nuevo o un archivo modificado). No se hizo commit ni se preparó nada: pide el commit de nuevo para ver el estado actual.',
     mergeInProgress: 'Hay un merge en curso. Termina o aborta el merge antes de deshacer un commit.',
     noOperationInProgress: 'No hay merge, rebase, cherry-pick ni revert en curso para abortar.',
     stashMoved: (ref) =>

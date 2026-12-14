@@ -14,6 +14,7 @@ import { basename, displayFolder, pathKey } from '../path'
 import {
   CASE_COLLISION_DISK_SOURCE,
   isConflicted,
+  sameRepoStatus,
   type BranchInfo,
   type BranchIntegration,
   type BranchIntegrationReport,
@@ -734,6 +735,17 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
       const autoStage = staged.length === 0
       const filesToShow = autoStage ? unstaged : staged
+      // What approving commits, read from git: branch, HEAD and the exact tree,
+      // the listed files staged. Main rebuilds it at approval and refuses unless
+      // it is identical. Status read again: the list on the card is that tree's.
+      const target = await window.api.git.commitTarget(repoPath, autoStage ? filesToShow.map((f) => f.path) : [])
+      if (!sameRepoStatus(status, await window.api.git.status(repoPath))) throw new Error(getT().main.git.commitTargetChanged)
+      const approved = {
+        paths: JSON.stringify(target.paths),
+        expected_branch: target.branch,
+        expected_head: target.head,
+        expected_tree: target.tree
+      }
       const appSettingsForPush = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
       // The commit-and-push setting makes the commit push too: the card says so.
       const pushNote = appSettingsForPush.commitAndPush ? t.commitAlsoPushes(status.branch ?? '?') : undefined
@@ -751,7 +763,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
             ],
             warning: pushNote
           },
-          resolvedArgs: { summary: '', description: '', auto_stage: 'false', paths: '[]' }
+          resolvedArgs: { summary: '', description: '', ...approved }
         }
       }
 
@@ -791,14 +803,9 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           ],
           warning: [sensitiveWarning, autoStage ? t.autoStageWarning : undefined, pushNote].filter(Boolean).join(' ') || undefined
         },
-        // Exactly the files the card lists: a file that shows up while the
-        // card waits (a new .env) is not staged along with them.
-        resolvedArgs: {
-          summary: suggestion.summary,
-          description: suggestion.description,
-          auto_stage: autoStage ? 'true' : 'false',
-          paths: JSON.stringify(autoStage ? filesToShow.map((f) => f.path) : [])
-        }
+        // Exactly the files the card lists, with the content they had: a file
+        // that shows up or changes while the card waits makes main refuse.
+        resolvedArgs: { summary: suggestion.summary, description: suggestion.description, ...approved }
       }
     }
 
@@ -1830,20 +1837,31 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'commit': {
       const repoPath = await requireCurrentRepo()
+      // The rule check at the top read the store's branch, which can lag a
+      // terminal checkout. This is the branch main makes sure the commit lands
+      // on, checked against the rules as they are now.
+      assertBranchAllowed(a.expected_branch)
       // An error banner left from an earlier action would read as this one failing.
       useRepoStore.setState({ error: null })
-      if (a.auto_stage === 'true') {
-        await repo.stagePaths(JSON.parse(a.paths || '[]') as string[])
-        if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.stageFailed)
-      }
       const [before] = await window.api.git.log(repoPath, 1)
-      await repo.commitChanges(a.summary, a.description ?? '')
+      // Main stages the listed paths itself, only once the commit checks out.
+      await repo.commitChanges(a.summary, a.description ?? '', {
+        branch: a.expected_branch ?? '',
+        head: a.expected_head ?? '',
+        tree: a.expected_tree ?? '',
+        paths: JSON.parse(a.paths || '[]') as string[]
+      })
       const error = useRepoStore.getState().error
       const [after] = await window.api.git.log(repoPath, 1)
       // The commit landed even if the push that follows it (commit-and-push) failed.
       if (after && after.hash !== before?.hash) {
         const created = a.summary ? t.commitCreated(a.summary) : t.mergeConcluded
-        return error ? `${created}\n${error}` : created
+        // Commit-and-push may already have sent it: a fresh commit level with
+        // its upstream is on the remote. Said, so the model doesn't offer a
+        // push that already happened.
+        const now = await window.api.git.status(repoPath)
+        const pushed = now.upstream && now.ahead === 0 ? t.commitPushedTo(now.upstream) : ''
+        return [created, pushed, error].filter(Boolean).join('\n')
       }
       throw new Error(error ?? t.commitFailed)
     }

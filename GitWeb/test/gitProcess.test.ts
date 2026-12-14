@@ -10,12 +10,14 @@ vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }
 const {
   checkoutRemoteBranch,
   cloneRepository,
+  commit,
   getStatus,
   isCommitPublished,
   locateFileInHistory,
   parseStatusBranchHeader,
   parseStatusEntries,
   pushBranch,
+  readCommitTarget,
   readGit,
   readRepoFile,
   runGit,
@@ -317,6 +319,111 @@ describe('with real repositories', () => {
 
     await expect(undoUnpublishedCommit(local, approved)).rejects.toThrow(/mudou desde a aprovação/)
     expect(git(local, 'log', '-1', '--format=%s')).toBe('b')
+  })
+
+  const REFUSED = /mudou desde que o cartão foi montado/
+  const staged = (cwd: string): string => git(cwd, 'diff', '--cached', '--name-only')
+
+  it('readCommitTarget: names the exact commit without touching the index', async () => {
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    const target = await readCommitTarget(local, ['a.txt'])
+    expect(target).toMatchObject({ branch: 'main', head: git(local, 'rev-parse', 'HEAD'), paths: ['a.txt'] })
+    expect(target.tree).toMatch(/^[0-9a-f]{40,64}$/)
+    expect(staged(local)).toBe('')
+  })
+
+  it('commit: stages the approved paths and lands when nothing moved', async () => {
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    writeFileSync(join(local, 'not-listed.txt'), 'x\n')
+    const target = await readCommitTarget(local, ['a.txt'])
+    await commit('add a', '', local, target)
+    expect(git(local, 'log', '-1', '--format=%s')).toBe('add a')
+    expect(git(local, 'rev-parse', 'HEAD^{tree}')).toBe(target.tree)
+    expect(git(local, 'status', '--porcelain')).toBe('?? not-listed.txt')
+  })
+
+  it('commit: commits what was staged when the card lists the staged files', async () => {
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    git(local, 'add', 'a.txt')
+    const target = await readCommitTarget(local, [])
+    await commit('add a', '', local, target)
+    expect(git(local, 'rev-parse', 'HEAD^{tree}')).toBe(target.tree)
+  })
+
+  it('commit: lands on an unborn branch approved with no HEAD', async () => {
+    git(local, 'checkout', '-q', '--orphan', 'new-root')
+    git(local, 'rm', '-q', '-r', '-f', '.')
+    writeFileSync(join(local, 'first.txt'), 'first\n')
+    const target = await readCommitTarget(local, ['first.txt'])
+    expect(target).toMatchObject({ branch: 'new-root', head: '' })
+    await commit('first', '', local, target)
+    expect(git(local, 'log', '-1', '--format=%s')).toBe('first')
+  })
+
+  it('commit: concludes an approved merge with the message git prepared', async () => {
+    git(local, 'checkout', '-q', '-b', 'topic')
+    commitFile(local, 't.txt', 't\n', 'topic work')
+    git(local, 'checkout', '-q', 'main')
+    git(local, 'merge', '-q', '--no-ff', '--no-commit', 'topic')
+    await commit('', '', local, await readCommitTarget(local, []))
+    expect(git(local, 'log', '-1', '--format=%p').split(' ')).toHaveLength(2)
+  })
+
+  it('commit: refuses after a branch switch made while the card waited, staging nothing', async () => {
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    const target = await readCommitTarget(local, ['a.txt'])
+    git(local, 'checkout', '-q', '-b', 'other-branch')
+
+    await expect(commit('add a', '', local, target)).rejects.toThrow(REFUSED)
+    expect(git(local, 'log', '-1', '--format=%s')).toBe('base')
+    expect(staged(local)).toBe('')
+  })
+
+  it('commit: refuses after a pull moved HEAD while the card waited', async () => {
+    commitFile(other, 'remote.txt', 'r\n', 'from other')
+    git(other, 'push', '-q', 'origin', 'main')
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    const target = await readCommitTarget(local, ['a.txt'])
+    git(local, 'pull', '-q', '--ff-only', 'origin', 'main')
+
+    await expect(commit('add a', '', local, target)).rejects.toThrow(REFUSED)
+    expect(git(local, 'log', '-1', '--format=%s')).toBe('from other')
+    expect(staged(local)).toBe('')
+  })
+
+  it('commit: refuses when a listed file was edited after the card was built', async () => {
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    const target = await readCommitTarget(local, ['a.txt'])
+    writeFileSync(join(local, 'a.txt'), 'a\nTOKEN=secret\n')
+
+    await expect(commit('add a', '', local, target)).rejects.toThrow(REFUSED)
+    expect(git(local, 'log', '-1', '--format=%s')).toBe('base')
+    expect(staged(local)).toBe('')
+  })
+
+  it('commit: refuses when something else was staged after the card was built', async () => {
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    git(local, 'add', 'a.txt')
+    const target = await readCommitTarget(local, [])
+    writeFileSync(join(local, '.env'), 'TOKEN=secret\n')
+    git(local, 'add', '.env')
+
+    await expect(commit('add a', '', local, target)).rejects.toThrow(REFUSED)
+    expect(git(local, 'log', '-1', '--format=%s')).toBe('base')
+  })
+
+  it('commit: the guard sees the approved content before anything is staged, and its refusal stages nothing', async () => {
+    writeFileSync(join(local, 'a.txt'), 'a\n')
+    const target = await readCommitTarget(local, ['a.txt'])
+    let seen = ''
+    const guard = async (indexEnv: Record<string, string>): Promise<void> => {
+      seen = (await readGit(['diff', '--cached', '--name-only'], local, indexEnv)).stdout.trim()
+      throw new Error('blocked by guard')
+    }
+
+    await expect(commit('add a', '', local, target, guard)).rejects.toThrow('blocked by guard')
+    expect(seen).toBe('a.txt')
+    expect(staged(local)).toBe('')
   })
 
   it('locateFileInHistory: a file already on the upstream', async () => {

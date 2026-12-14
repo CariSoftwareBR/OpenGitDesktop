@@ -16,6 +16,7 @@ import {
   cloneRepository,
   commit,
   commitAmend,
+  readCommitTarget,
   createBranch,
   checkoutRemoteBranch,
   deleteBranch,
@@ -124,7 +125,7 @@ import { sendChatRequest, sendToolAwareChatRequest, listModels, abortChatRequest
 import { detectHarnesses } from './harness'
 import type { AiSettings, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ToolDefinition } from '../shared/aiChat'
-import type { ConflictSide, RebaseStep } from '../shared/git'
+import type { CommitTarget, ConflictSide, RebaseStep } from '../shared/git'
 import { withProjectCoAuthor, type AppSettings } from '../shared/settings'
 import { checkForUpdates, getUpdateStatus, quitAndInstall } from './updater'
 import { applyProfileToRepo, getIdentityOverview, saveIdentityProfiles, setGlobalIdentity, setIdentityKeepingProfiles } from './gitIdentity'
@@ -241,11 +242,14 @@ export function registerIpcHandlers(): void {
   // Applied here rather than in the renderer so every commit path — the
   // Changes view and the AI agent alike — honors the setting. A merge being
   // concluded (empty summary) keeps git's prepared message untouched.
-  handle('git:commit', async (_e, summary: string, description: string, cwd: string) => {
-    await assertNoBlockedSensitive(cwd)
+  handle('git:commit', async (_e, summary: string, description: string, cwd: string, expected?: CommitTarget) => {
     const credit = summary.trim() && (await getSettings()).coAuthorProject
-    return commit(summary, credit ? withProjectCoAuthor(description) : description, cwd)
+    // Run by commit on exactly what it is about to record (an approved card's
+    // private index, before its files are staged).
+    const guard = (indexEnv: Record<string, string>): Promise<void> => assertNoBlockedSensitive(cwd, indexEnv)
+    return commit(summary, credit ? withProjectCoAuthor(description) : description, cwd, expected, guard)
   })
+  handle('git:commitTarget', (_e, cwd: string, paths: string[]) => readCommitTarget(cwd, paths))
   handle('git:applyPatch', (_e, cwd: string, patch: string, cached: boolean, reverse: boolean) =>
     applyPatch(cwd, patch, { cached, reverse })
   )

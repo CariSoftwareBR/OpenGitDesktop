@@ -556,12 +556,27 @@ function ChangesView(): JSX.Element {
     [sidebarWidth]
   )
 
+  // commitPanelHeight is only a floor: the summary wrapping or the hint can hold
+  // the panel taller. The divider reports and resizes from the real height, so
+  // a drag or arrow key never starts from a size that isn't on screen.
+  const [renderedPanelHeight, setRenderedPanelHeight] = useState(DEFAULT_COMMIT_PANEL_HEIGHT)
+  const panelObserverRef = useRef<ResizeObserver | null>(null)
+  const setCommitPanelNode = useCallback((el: HTMLDivElement | null) => {
+    commitPanelRef.current = el
+    panelObserverRef.current?.disconnect()
+    panelObserverRef.current = null
+    if (!el) return
+    const observer = new ResizeObserver(() => setRenderedPanelHeight(Math.round(el.getBoundingClientRect().height)))
+    observer.observe(el)
+    panelObserverRef.current = observer
+  }, [])
+
   const handleCommitPanelResizeStart = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault()
       commitPanelDraggingRef.current = true
       const startY = e.clientY
-      const startHeight = commitPanelHeight
+      const startHeight = renderedPanelHeight
       document.body.style.cursor = 'row-resize'
       document.body.style.userSelect = 'none'
 
@@ -583,7 +598,7 @@ function ChangesView(): JSX.Element {
       document.addEventListener('pointerup', onMouseUp)
       document.addEventListener('pointercancel', onMouseUp)
     },
-    [commitPanelHeight]
+    [renderedPanelHeight]
   )
 
   const { staged, unstaged, conflicted } = splitStatus(status)
@@ -1449,25 +1464,28 @@ function ChangesView(): JSX.Element {
           aria-label={t.resizeCommitPanel}
           aria-valuemin={MIN_COMMIT_PANEL_HEIGHT}
           aria-valuemax={MAX_COMMIT_PANEL_HEIGHT}
-          aria-valuenow={commitPanelHeight}
+          aria-valuenow={renderedPanelHeight}
           tabIndex={0}
           onPointerDown={handleCommitPanelResizeStart}
           onKeyDown={(e) => {
             if (e.key === 'ArrowUp') {
               e.preventDefault()
-              setCommitPanelHeight((h) => Math.min(MAX_COMMIT_PANEL_HEIGHT, h + 16))
+              setCommitPanelHeight(Math.min(MAX_COMMIT_PANEL_HEIGHT, renderedPanelHeight + 16))
             } else if (e.key === 'ArrowDown') {
               e.preventDefault()
-              setCommitPanelHeight((h) => Math.max(MIN_COMMIT_PANEL_HEIGHT, h - 16))
+              setCommitPanelHeight(Math.max(MIN_COMMIT_PANEL_HEIGHT, renderedPanelHeight - 16))
             }
           }}
           className="touch-none h-1.5 shrink-0 cursor-row-resize border-t border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
         />
 
         <div
-          ref={commitPanelRef}
+          ref={setCommitPanelNode}
           className="flex shrink-0 flex-col gap-2 overflow-y-auto border-t border-default-border bg-obsidian-panel p-3"
-          style={{ height: commitPanelHeight }}
+          // A floor, not a fixed height: when the summary wraps or the hint
+          // shows, the panel grows (the file list above gives way) instead of
+          // scrolling the commit button off its bottom edge.
+          style={{ minHeight: commitPanelHeight }}
         >
           <div className="flex shrink-0 items-center justify-between gap-2">
             <h2 className="text-caption font-semibold text-secondary-text">{t.commitHeading}</h2>
@@ -1489,7 +1507,10 @@ function ChangesView(): JSX.Element {
           {/* Summary, description and the AI action share one bordered object so
               the panel reads as a single composer instead of three stacked boxes.
               `.field` supplies the system border, hover and focus-within ring; the
-              children stay transparent and borderless inside it. */}
+              children stay transparent and borderless inside it. The description
+              starts at one line (h-10) and grows into the free space: sized by
+              its default two rows, it pushed the commit button off the bottom
+              edge whenever the summary wrapped or the hint showed. */}
           <div
             className={`field flex shrink-0 grow basis-auto flex-col p-0 ${
               generating ? 'border-command-blue ring-[3px] ring-command-blue-soft' : ''
@@ -1537,7 +1558,7 @@ function ChangesView(): JSX.Element {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               disabled={generating}
-              className="min-h-12 w-full shrink-0 grow basis-auto resize-none border-0 bg-transparent px-3 py-2.5 text-body text-primary-text outline-none placeholder:text-tertiary-text disabled:opacity-60"
+              className="h-10 w-full shrink-0 grow basis-auto resize-none border-0 bg-transparent px-3 py-2.5 text-body text-primary-text outline-none placeholder:text-tertiary-text disabled:opacity-60"
             />
 
             {/* Icon-only, so aria-label carries the name (or why it's unavailable). */}
