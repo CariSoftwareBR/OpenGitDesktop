@@ -24,6 +24,7 @@ import type {
   RepoChurn,
   WorkingTreeStats,
   RebaseStep,
+  CommitTarget,
   TagInfo,
   GitIdentity,
   GitResult,
@@ -148,8 +149,9 @@ const api = {
     diffUnstagedAll: (cwd: string): Promise<string> => invoke('git:diffUnstagedAll', cwd),
     branchDiff: (cwd: string, base: string, head: string): Promise<string> =>
       invoke('git:branchDiff', cwd, base, head),
-    commit: (summary: string, description: string, cwd: string): Promise<void> =>
-      invoke('git:commit', summary, description, cwd),
+    commit: (summary: string, description: string, cwd: string, expected?: CommitTarget): Promise<void> =>
+      invoke('git:commit', summary, description, cwd, expected),
+    commitTarget: (cwd: string, paths: string[]): Promise<CommitTarget> => invoke('git:commitTarget', cwd, paths),
     applyPatch: (cwd: string, patch: string, cached: boolean, reverse: boolean): Promise<void> =>
       invoke('git:applyPatch', cwd, patch, cached, reverse),
     resetSoftHead: (cwd: string): Promise<void> => invoke('git:resetSoftHead', cwd),

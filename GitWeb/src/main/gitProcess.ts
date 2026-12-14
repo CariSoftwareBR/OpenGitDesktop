@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { shell } from 'electron'
-import { lstat, readFile, readdir, rename, rm, rmdir, writeFile, mkdir, mkdtemp, access, realpath, stat } from 'fs/promises'
+import { copyFile, lstat, readFile, readdir, rename, rm, rmdir, writeFile, mkdir, mkdtemp, access, realpath, stat } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join, dirname, basename, relative, resolve, sep, normalize, toNamespacedPath, posix } from 'path'
 import type {
@@ -20,6 +20,7 @@ import type {
   CommitRef,
   CommitSummary,
   CommitSummaryWithStats,
+  CommitTarget,
   FileBlame,
   FileHistoryLocation,
   FileTimelineEntry,
@@ -97,8 +98,8 @@ function enqueue<T>(repoKey: string, task: () => Promise<T>): Promise<T> {
  * write, and GIT_OPTIONAL_LOCKS=0 stops the opportunistic index refresh that
  * would otherwise take .git/index.lock and race the queued writers.
  */
-export function readGit(args: string[], cwd: string): Promise<GitResult> {
-  return runGit(args, cwd, { serialize: false, extraEnv: { GIT_OPTIONAL_LOCKS: '0' } })
+export function readGit(args: string[], cwd: string, extraEnv?: Record<string, string>): Promise<GitResult> {
+  return runGit(args, cwd, { serialize: false, extraEnv: { GIT_OPTIONAL_LOCKS: '0', ...extraEnv } })
 }
 
 export function runGit(
@@ -836,18 +837,88 @@ export async function getBranchDiff(cwd: string, base: string, head: string): Pr
   return result.stdout
 }
 
-export async function commit(summary: string, description: string, cwd: string): Promise<void> {
-  // An empty summary is only accepted by the UI to conclude a merge, where git
-  // already prepared the message ("Merge remote-tracking branch …").
-  if (!summary.trim()) {
-    // --cleanup=strip: without an editor git keeps the prepared message's
-    // "# Conflicts:" comment lines verbatim in the commit.
-    throwOnFailure(await runGit(['commit', '--no-edit', '--cleanup=strip'], cwd), ['commit', '--no-edit'])
-    return
+/**
+ * The commit `paths` would make, built in a private copy of the index: the
+ * real one is only read. `env` points git at the copy until `dispose`.
+ */
+async function buildCommitIndex(
+  cwd: string,
+  paths: string[]
+): Promise<{ target: CommitTarget; env: Record<string, string>; dispose: () => Promise<void> }> {
+  const dir = await mkdtemp(join(tmpdir(), 'opengitdesktop-commit-'))
+  const dispose = (): Promise<void> => rm(dir, { recursive: true, force: true })
+  try {
+    const env = { GIT_INDEX_FILE: join(dir, 'index') }
+    const indexPath = await readGit(['rev-parse', '--git-path', 'index'], cwd)
+    throwOnFailure(indexPath, ['rev-parse', '--git-path'])
+    // No index file yet (nothing was ever staged): the copy starts empty too.
+    await copyFile(resolve(cwd, indexPath.stdout.trim()), env.GIT_INDEX_FILE).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== 'ENOENT') throw err
+    })
+    if (paths.length > 0) {
+      throwOnFailure(await runGit(['add', '--', ...paths.map(literalPath)], cwd, { serialize: false, extraEnv: env }), ['add'])
+    }
+    const tree = await runGit(['write-tree'], cwd, { serialize: false, extraEnv: env })
+    throwOnFailure(tree, ['write-tree'])
+    const { branch, head } = await readBranchAndHead(cwd)
+    return { target: { branch: branch ?? '', head: head ?? '', tree: tree.stdout.trim(), paths }, env, dispose }
+  } catch (err) {
+    await dispose()
+    throw err
   }
-  const args = ['commit', '-m', summary]
-  if (description.trim().length > 0) args.push('-m', description)
-  throwOnFailure(await runGit(args, cwd), ['commit'])
+}
+
+/** For an approval card: what committing now would record, `paths` staged first. Changes nothing in the repository. */
+export async function readCommitTarget(cwd: string, paths: string[]): Promise<CommitTarget> {
+  const built = await buildCommitIndex(cwd, paths)
+  await built.dispose()
+  return built.target
+}
+
+/**
+ * `expected` (an approved card): rebuilt in a private index and refused unless
+ * branch, HEAD and the whole tree are exactly the approved ones — a checkout,
+ * pull, file edited or staged while the card waited. Only then are its paths
+ * staged and the commit made, so a refusal leaves the index untouched.
+ * `guard` runs on the content about to be committed, before anything is staged.
+ */
+export async function commit(
+  summary: string,
+  description: string,
+  cwd: string,
+  expected?: CommitTarget,
+  guard?: (indexEnv: Record<string, string>) => Promise<void>
+): Promise<void> {
+  await enqueue(queueKey(cwd), async () => {
+    if (expected) {
+      const built = await buildCommitIndex(cwd, expected.paths)
+      try {
+        const { branch, head, tree } = built.target
+        if (branch !== expected.branch || head !== expected.head || tree !== expected.tree) {
+          throw new Error(tMain().git.commitTargetChanged)
+        }
+        await guard?.(built.env)
+      } finally {
+        await built.dispose()
+      }
+      if (expected.paths.length > 0) {
+        throwOnFailure(await runGit(['add', '--', ...expected.paths.map(literalPath)], cwd, { serialize: false }), ['add'])
+      }
+    } else {
+      await guard?.({})
+    }
+    // An empty summary is only accepted by the UI to conclude a merge, where git
+    // already prepared the message ("Merge remote-tracking branch …").
+    if (!summary.trim()) {
+      // --cleanup=strip: without an editor git keeps the prepared message's
+      // "# Conflicts:" comment lines verbatim in the commit.
+      throwOnFailure(await runGit(['commit', '--no-edit', '--cleanup=strip'], cwd, { serialize: false }), ['commit', '--no-edit'])
+      return
+    }
+    const args = ['commit', '-m', summary]
+    if (description.trim().length > 0) args.push('-m', description)
+    throwOnFailure(await runGit(args, cwd, { serialize: false }), ['commit'])
+  })
 }
 
 export async function applyPatch(
@@ -2741,11 +2812,17 @@ export async function getLatestTag(cwd: string, ref = 'HEAD', strict = false): P
 const MAX_LOCAL_REBASE_COMMITS = 100
 
 
-export async function getLocalRebaseInfo(cwd: string): Promise<LocalRebaseInfo> {
+/** Checked-out branch (null when detached) and HEAD hash (null before the first commit), read from git itself. */
+async function readBranchAndHead(cwd: string): Promise<{ branch: string | null; head: string | null }> {
   const branchResult = await readGit(['symbolic-ref', '--short', '-q', 'HEAD'], cwd)
   const branch = branchResult.exitCode === 0 ? branchResult.stdout.trim() || null : null
   const headResult = await readGit(['rev-parse', '--verify', '-q', 'HEAD'], cwd)
   const head = headResult.exitCode === 0 ? headResult.stdout.trim() : null
+  return { branch, head }
+}
+
+export async function getLocalRebaseInfo(cwd: string): Promise<LocalRebaseInfo> {
+  const { branch, head } = await readBranchAndHead(cwd)
   const empty: LocalRebaseInfo = { branch, head, base: null, commits: [], blocked: null }
   if (!branch || !head) return { ...empty, blocked: 'detached' }
 

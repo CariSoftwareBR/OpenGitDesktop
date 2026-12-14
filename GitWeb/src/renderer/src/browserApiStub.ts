@@ -483,6 +483,7 @@ function installBrowserApiStub(): void {
       diffUnstagedAll: async () => 'diff --git a/README.md b/README.md\n@@ -1 +1 @@\n-old\n+new\n',
       branchDiff: async () => '',
       commit: async () => undefined,
+      commitTarget: async (_cwd, paths) => ({ branch: 'main', head: 'demo-head', tree: 'demo-tree', paths }),
       applyPatch: async () => undefined,
       resetSoftHead: async () => undefined,
       commitAmend: async () => undefined,

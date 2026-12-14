@@ -406,6 +406,18 @@ export type LocalRebaseBlock = 'detached' | 'dirty' | 'operationInProgress' | 'm
  * that no remote has yet. Anything already published is off limits, which is
  * what keeps a reorganization from ever rewriting shared history.
  */
+/**
+ * The commit an approval card stands for: the branch ('' when detached), HEAD
+ * ('' before the first commit) and tree it was built on, and the paths the
+ * commit stages itself (none: exactly what was already staged).
+ */
+export interface CommitTarget {
+  branch: string
+  head: string
+  tree: string
+  paths: string[]
+}
+
 export interface LocalRebaseInfo {
   branch: string | null
   head: string | null

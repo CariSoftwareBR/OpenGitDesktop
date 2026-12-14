@@ -191,7 +191,9 @@ function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall: import
             </div>
           </div>
         ) : (
-          <dl key={index} className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-caption">
+          // fit-content(40%): a long label ("Arquivos que serão staged e
+          // commitados (1)") wraps instead of squeezing the values to a sliver.
+          <dl key={index} className="mt-2 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 gap-y-1 text-caption">
             {group.fields.map((f) => (
               <Fragment key={f.label}>
                 <dt className="text-secondary-text">{f.label}</dt>

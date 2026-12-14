@@ -12,6 +12,7 @@ import {
 import type {
   BranchInfo,
   CommitFile,
+  CommitTarget,
   ConflictSide,
   GitResult,
   GraphCommit,
@@ -148,7 +149,8 @@ interface RepoState {
   ignorePatterns: (patterns: string[], paths: string[], stopTracking: boolean) => Promise<void>
   /** Keeps one path of a case collision (agents.md / AGENTS.md); `source` picks the content. */
   resolveCaseCollision: (keepPath: string, source: string) => Promise<boolean>
-  commitChanges: (summary: string, description: string) => Promise<void>
+  /** `expected`: the commit an approval card showed; main stages its paths and commits only if nothing moved. */
+  commitChanges: (summary: string, description: string, expected?: CommitTarget) => Promise<void>
   /** Creates the repo on GitHub, sets origin and pushes; null (with `error` set) on failure. */
   publishRepository: (input: PublishRepositoryInput) => Promise<PublishRepositoryResult | null>
   /** With `expectedHash`, refuses unless HEAD is still that commit and unpublished. */
@@ -890,14 +892,16 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  commitChanges: async (summary: string, description: string) => {
+  commitChanges: async (summary: string, description: string, expected?: CommitTarget) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
       // Never commit onto a branch that would refuse the push: the commit
       // would be stranded locally, ahead of a remote it can never reach.
-      const block = await directPushBlock(get().status)
+      // An approved commit asks git for the branch: the store's copy can lag
+      // a checkout made in a terminal while the card waited.
+      const block = await directPushBlock(expected ? await window.api.git.status(currentRepoPath) : get().status)
       if (block) {
         const { branch, rules } = block
         set({ error: getT().stores.protectedBranchBlocked(branch, rules.requiresPullRequest, (rules.requiredChecks ?? []).join(', ')) })
@@ -905,7 +909,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       }
 
       const generation = repoOpenGeneration
-      await window.api.git.commit(summary, description, currentRepoPath)
+      await window.api.git.commit(summary, description, currentRepoPath, expected)
       set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
 

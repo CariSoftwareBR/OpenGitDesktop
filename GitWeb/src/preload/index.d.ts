@@ -23,6 +23,7 @@ import type {
   RepoChurn,
   WorkingTreeStats,
   RebaseStep,
+  CommitTarget,
   TagInfo,
   GitIdentity,
   GitResult,
@@ -111,7 +112,9 @@ export interface Api {
     diffStagedAll: (cwd: string) => Promise<string>
     diffUnstagedAll: (cwd: string) => Promise<string>
     branchDiff: (cwd: string, base: string, head: string) => Promise<string>
-    commit: (summary: string, description: string, cwd: string) => Promise<void>
+    commit: (summary: string, description: string, cwd: string, expected?: CommitTarget) => Promise<void>
+    /** What committing now would record (`paths` staged first), read in a private index copy. */
+    commitTarget: (cwd: string, paths: string[]) => Promise<CommitTarget>
     applyPatch: (cwd: string, patch: string, cached: boolean, reverse: boolean) => Promise<void>
     resetSoftHead: (cwd: string) => Promise<void>
     commitAmend: (cwd: string, summary?: string, description?: string) => Promise<void>
