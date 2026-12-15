@@ -66,6 +66,8 @@ import { tMain } from './i18n'
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 const NETWORK_TIMEOUT_MS = 30 * 60 * 1000
+// After a timeout kill: how long to wait for git to exit before giving up on it.
+const KILL_GRACE_MS = 10 * 1000
 const NETWORK_COMMANDS = new Set(['clone', 'fetch', 'pull', 'push'])
 
 const RS = '\x1e' // record separator
@@ -140,10 +142,15 @@ export function runGit(
       let spawnFailed = false
       // The rejection waits for 'close': rejecting here would free the repo
       // queue while git (or the transport helper it spawned) is still running.
+      // A grace period caps that wait, so a helper that outlives the kill
+      // (still holding the pipes) cannot hold the queue forever.
       let timedOut = false
+      const rejectTimedOut = (): void =>
+        reject(new Error(tMain().paths.gitTimedOut(args.join(' '), Math.round(timeoutMs / 1000))))
       const timer = setTimeout(() => {
         timedOut = true
         killProcessTree(child)
+        setTimeout(rejectTimedOut, KILL_GRACE_MS).unref()
       }, timeoutMs)
 
       child.stdout.setEncoding('utf-8')
@@ -170,7 +177,7 @@ export function runGit(
         // above is the answer, even while it awaits the folder check.
         if (spawnFailed) return
         if (timedOut) {
-          reject(new Error(tMain().paths.gitTimedOut(args.join(' '), Math.round(timeoutMs / 1000))))
+          rejectTimedOut()
           return
         }
         resolve({ stdout, stderr, exitCode })
