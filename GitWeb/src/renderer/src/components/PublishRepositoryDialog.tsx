@@ -27,6 +27,7 @@ const HOST = 'github.com'
 export default function PublishRepositoryDialog({ open, onClose }: { open: boolean; onClose: () => void }): JSX.Element | null {
   const t = useT().publish
   const common = useT().common
+  const security = useT().security
   const repoPath = useRepoStore((s) => s.currentRepoPath)
   const branch = useRepoStore((s) => s.status?.branch ?? 'main')
   const publishRepository = useRepoStore((s) => s.publishRepository)
@@ -55,6 +56,7 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
   const [owner, setOwner] = useState('')
   const [isPrivate, setIsPrivate] = useState(true)
   const [findings, setFindings] = useState<SensitiveFinding[] | null>(null)
+  const [scanPartial, setScanPartial] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -72,11 +74,15 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
     setFailed(null)
     setResult(null)
     setFindings(null)
+    setScanPartial(false)
     void loadCurrentUser(HOST)
     if (checkMode) {
       void window.api.git
         .scanSensitiveHistory(repoPath)
-        .then(setFindings)
+        .then((scan) => {
+          setFindings(scan.findings)
+          setScanPartial(scan.truncated)
+        })
         .catch(() => setFindings([]))
     } else {
       setFindings([])
@@ -303,6 +309,7 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
                     )}
                   </div>
                 )}
+                {scanPartial && <p className="mt-3 text-caption text-tertiary-text">{security.scanPartial}</p>}
 
                 {failed && (
                   <p role="alert" className="mt-3 break-words text-caption text-danger-red [overflow-wrap:anywhere]">

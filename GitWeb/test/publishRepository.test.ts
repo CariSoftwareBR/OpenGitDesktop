@@ -71,7 +71,7 @@ describe('publishRepository', () => {
       unlinkSync(join(dir, '.env'))
       git('commit', '-q', '-am', 'remove env')
 
-      expect(await scanHistory(dir)).toEqual([{ path: '.env', kind: 'envFile' }])
+      expect(await scanHistory(dir)).toEqual({ findings: [{ path: '.env', kind: 'envFile' }], truncated: false })
       await expect(publishRepository(dir, input)).rejects.toThrow('.env')
       expect(createRepository).not.toHaveBeenCalled()
     } finally {

@@ -44,7 +44,7 @@ import type { AppSettings } from '../shared/settings'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
-import type { SensitiveFinding } from '../shared/sensitiveFiles'
+import type { SensitiveScanResult } from '../shared/sensitiveFiles'
 import type { Locale } from '../shared/i18n/locales'
 import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../shared/githubAuth'
 import type {
@@ -119,9 +119,9 @@ export interface Api {
     resetSoftHead: (cwd: string) => Promise<void>
     commitAmend: (cwd: string, summary?: string, description?: string) => Promise<void>
     /** Names and kinds only, never the secret: see shared/sensitiveFiles. */
-    scanSensitive: (cwd: string, scope: 'staged' | 'all') => Promise<SensitiveFinding[]>
+    scanSensitive: (cwd: string, scope: 'staged' | 'all') => Promise<SensitiveScanResult>
     /** Every commit reachable from HEAD — what a first publish would push. */
-    scanSensitiveHistory: (cwd: string) => Promise<SensitiveFinding[]>
+    scanSensitiveHistory: (cwd: string) => Promise<SensitiveScanResult>
     branches: (cwd: string) => Promise<BranchInfo[]>
     /** `git worktree list`, the main worktree first. */
     worktrees: (cwd: string) => Promise<WorktreeInfo[]>

@@ -34,7 +34,7 @@ export async function publishRepository(cwd: string, input: PublishRepositoryInp
   // asked in the dialog or the approval card.
   const settings = await getSettings()
   if (settings.sensitiveCheck && settings.sensitiveCheckMode === 'block') {
-    const findings = await scanHistory(cwd)
+    const { findings } = await scanHistory(cwd)
     if (findings.length > 0) throw new Error(t.blocked(findingPaths(findings).join(', ')))
   }
 

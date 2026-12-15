@@ -14,7 +14,13 @@ const fake = {
   openai: 's' + 'k-proj-' + 'Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0Fe',
   anthropic: 's' + 'k-ant-api03-' + 'Zx9Yw8Vu7Ts6Rq5Po4Nm3Lk2Ji1Hg0Fe',
   privateKey: '-----BEGIN RSA PRIVATE ' + 'KEY-----',
-  hex: 'a8f5f167' + 'f44f4964' + 'e6c998de' + 'e827110c'
+  privateKeyEnd: '-----END RSA PRIVATE ' + 'KEY-----',
+  hex: 'a8f5f167' + 'f44f4964' + 'e6c998de' + 'e827110c',
+  envValue: 'Tr0ub4' + 'dor3xyz',
+  plainToken: 'aB3dE5' + 'fG7hJ9kL',
+  withExample: 'Real9Password' + 'Example',
+  jwt: 'ey' + 'JhbGciOiJIUzI1NiJ9.' + 'ey' + 'JzdWIiOiIxMjM0NTY3ODkwIn0.' + 'dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+  slackHook: 'https://hooks.slack' + '.com/services/' + 'T0A1B2C3D/B4E5F6G7H/' + 'q1W2e3R4t5Y6u7I8o9P0aSdF'
 }
 /* oxlint-enable no-useless-concat */
 
@@ -67,6 +73,35 @@ describe('sensitiveLineKind', () => {
     expect(sensitiveLineKind(`signInHint: 'Entre para listar os PRs'`)).toBeNull()
     expect(sensitiveLineKind(`const apiKey = useAiStore((s) => s.apiKey)`)).toBeNull()
   })
+
+  it('flags bearer tokens, unquoted .env secrets, plain token literals, JWTs and Slack webhooks', () => {
+    expect(sensitiveLineKind(`Authorization: Bearer ${fake.hex}`)).toBe('genericSecret')
+    expect(sensitiveLineKind('Authorization: `Bearer ${token}`')).toBeNull()
+    expect(sensitiveLineKind(`DATABASE_PASSWORD=${fake.envValue}`)).toBe('genericSecret')
+    expect(sensitiveLineKind(`+export API_TOKEN=${fake.envValue}`)).toBe('genericSecret')
+    expect(sensitiveLineKind('DATABASE_PASSWORD=${DB_PASSWORD}')).toBeNull()
+    expect(sensitiveLineKind('const API_TOKEN = process.env.TOKEN_V2')).toBeNull()
+    expect(sensitiveLineKind('x = y2')).toBeNull()
+    expect(sensitiveLineKind(`const token = "${fake.plainToken}"`)).toBe('genericSecret')
+    expect(sensitiveLineKind(`jwt: ${fake.jwt}`)).toBe('genericSecret')
+    expect(sensitiveLineKind(`url = "${fake.slackHook}"`)).toBe('slackToken')
+  })
+
+  it('treats a value as a placeholder only when it is one, not when it contains the word', () => {
+    expect(sensitiveLineKind(`password="${fake.withExample}"`)).toBe('genericSecret')
+    expect(sensitiveLineKind(`password="example-password-1"`)).toBeNull()
+    expect(sensitiveLineKind(`password="<senha-do-banco-1>"`)).toBeNull()
+  })
+})
+
+describe('sensitiveFileKind gaps', () => {
+  it('flags terraform state, kubeconfig and the old docker config', () => {
+    expect(sensitiveFileKind('infra/terraform.tfstate')).toBe('credentialsFile')
+    expect(sensitiveFileKind('infra/terraform.tfstate.backup')).toBe('credentialsFile')
+    expect(sensitiveFileKind('home/.kube/config')).toBe('credentialsFile')
+    expect(sensitiveFileKind('.dockercfg')).toBe('credentialsFile')
+    expect(sensitiveFileKind('src/kube/config.ts')).toBeNull()
+  })
 })
 
 describe('scanForSensitive', () => {
@@ -106,11 +141,19 @@ describe('scanSensitive in a real repository', () => {
       writeFileSync(join(repo, 'src', 'client.ts'), `export const key = "${fake.openai}"\n`)
       git('add', '.env')
 
-      expect(await scanSensitive(repo, 'staged')).toEqual([{ path: '.env', kind: 'envFile' }])
-      expect(await scanSensitive(repo, 'all')).toEqual([
-        { path: '.env', kind: 'envFile' },
-        { path: 'src/client.ts', kind: 'openaiKey', line: 1 }
-      ])
+      expect(await scanSensitive(repo, 'staged')).toEqual({ findings: [{ path: '.env', kind: 'envFile' }], truncated: false })
+      expect(await scanSensitive(repo, 'all')).toEqual({
+        findings: [
+          { path: '.env', kind: 'envFile' },
+          { path: 'src/client.ts', kind: 'openaiKey', line: 1 }
+        ],
+        truncated: false
+      })
+      // A new file over the read cap: its name still counts, its content is
+      // unread, and the result says the scan was partial.
+      writeFileSync(join(repo, 'src', 'big.txt'), 'x'.repeat(600 * 1024))
+      expect((await scanSensitive(repo, 'all')).truncated).toBe(true)
+      rmSync(join(repo, 'src', 'big.txt'))
       await expect(assertNoBlockedSensitive(repo)).rejects.toThrow('.env')
 
       git('reset', '-q')
@@ -154,6 +197,29 @@ describe('redactSensitiveText', () => {
     expect(text).toContain(`+${P}\ndiff --git a/src/config.ts`)
     expect(text).toContain(`+  ${P}`)
     expect(text).toContain(' export const config = {')
+  })
+
+  it('masks a whole PEM private key, body and END line included', () => {
+    const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'
+    const diff = [
+      'diff --git a/src/keys.ts b/src/keys.ts',
+      '--- a/src/keys.ts',
+      '+++ b/src/keys.ts',
+      '@@ -0,0 +1,5 @@',
+      '+const key = `',
+      `+${fake.privateKey}`,
+      `+${body}`,
+      `+${fake.privateKeyEnd}`,
+      '+`'
+    ].join('\n')
+    const { text, redacted } = redactSensitiveText(diff, P)
+    expect(redacted).toBe(3)
+    expect(text).not.toContain(body)
+    expect(text).not.toContain('-----END')
+    expect(text.endsWith(`+const key = \`\n+${P}\n+\``)).toBe(true)
+    // Plain prompt text too, and the line after the key is kept.
+    const plain = redactSensitiveText(`${fake.privateKey}\n${body}\n${fake.privateKeyEnd}\nconst total = 1`, P)
+    expect(plain.text).toBe(`-${P}\nconst total = 1`)
   })
 
   it('leaves ordinary text alone', () => {
