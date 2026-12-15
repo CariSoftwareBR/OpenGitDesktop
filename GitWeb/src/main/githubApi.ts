@@ -331,7 +331,7 @@ export async function listPullRequests(
   const head = headBranch ? `&head=${encodeURIComponent(`${owner}:${headBranch}`)}` : ''
   const prs = await request<ApiPullRequest[]>(
     host,
-    `/repos/${owner}/${repo}/pulls?state=${state}&per_page=50${head}`,
+    `${repositoryPath(owner, repo)}/pulls?state=${state}&per_page=50${head}`,
     token
   )
   return prs.map(toPullRequest)
@@ -344,7 +344,7 @@ export async function getPullRequest(
   number: number
 ): Promise<PullRequest> {
   const token = await requireToken(host)
-  const path = `/repos/${owner}/${repo}/pulls/${number}`
+  const path = `${repositoryPath(owner, repo)}/pulls/${number}`
   const pr = await request<ApiPullRequest>(host, path, token)
 
   // GitHub computes `mergeable` lazily: the first read of a PR it has not
@@ -408,8 +408,8 @@ async function readBranchRules(
   branchName: string,
   timeoutMs?: number
 ): Promise<BranchRules> {
-  const base = `/repos/${owner}/${repo}`
-  const branch = branchName.split('/').map(encodeURIComponent).join('/')
+  const base = repositoryPath(owner, repo)
+  const branch =branchName.split('/').map(encodeURIComponent).join('/')
   const [rules, branchInfo, protection] = await Promise.allSettled([
     request<ApiRule[]>(host, `${base}/rules/branches/${branch}`, token, undefined, timeoutMs),
     request<ApiBranch>(host, `${base}/branches/${branch}`, token, undefined, timeoutMs),
@@ -468,7 +468,7 @@ export async function getPullRequestStatus(
 ): Promise<PullRequestStatus> {
   const pr = await getPullRequest(host, owner, repo, number)
   const token = await requireToken(host)
-  const base = `/repos/${owner}/${repo}`
+  const base = repositoryPath(owner, repo)
 
   const pendingRules = readBranchRules(host, token, owner, repo, pr.baseRef)
   const [runs, statuses, reviews, decision] = await Promise.allSettled([
@@ -557,7 +557,7 @@ export async function createPullRequest(
   input: CreatePullRequestInput
 ): Promise<PullRequest> {
   const token = await requireToken(host)
-  const pr = await request<ApiPullRequest>(host, `/repos/${owner}/${repo}/pulls`, token, {
+  const pr = await request<ApiPullRequest>(host, `${repositoryPath(owner, repo)}/pulls`, token, {
     method: 'POST',
     body: JSON.stringify(input)
   })
@@ -573,7 +573,7 @@ export async function listPullRequestFiles(
   const token = await requireToken(host)
   const files = await requestAll<
     { filename: string; status: string; additions: number; deletions: number; patch?: string }
-  >(host, `/repos/${owner}/${repo}/pulls/${number}/files?per_page=100`, token)
+  >(host, `${repositoryPath(owner, repo)}/pulls/${number}/files?per_page=100`, token)
   return files.map((f) => ({
     filename: f.filename,
     status: f.status,
@@ -593,12 +593,12 @@ export async function listPullRequestComments(
   const [issueComments, reviewComments] = await Promise.all([
     requestAll<{ id: number; user: { login: string }; body: string; created_at: string }>(
       host,
-      `/repos/${owner}/${repo}/issues/${number}/comments?per_page=100`,
+      `${repositoryPath(owner, repo)}/issues/${number}/comments?per_page=100`,
       token
     ),
     requestAll<{ id: number; user: { login: string }; body: string; created_at: string; path: string; line: number | null }>(
       host,
-      `/repos/${owner}/${repo}/pulls/${number}/comments?per_page=100`,
+      `${repositoryPath(owner, repo)}/pulls/${number}/comments?per_page=100`,
       token
     )
   ])
@@ -629,7 +629,7 @@ export async function addPullRequestComment(
   // list endpoint often lags a moment behind the write that just succeeded.
   const created = await request<{ id: number; user: { login: string }; body: string; created_at: string }>(
     host,
-    `/repos/${owner}/${repo}/issues/${number}/comments`,
+    `${repositoryPath(owner, repo)}/issues/${number}/comments`,
     token,
     { method: 'POST', body: JSON.stringify({ body }) }
   )
@@ -648,7 +648,7 @@ export async function mergePullRequest(
   sha?: string
 ): Promise<void> {
   const token = await requireToken(host)
-  await request(host, `/repos/${owner}/${repo}/pulls/${number}/merge`, token, {
+  await request(host, `${repositoryPath(owner, repo)}/pulls/${number}/merge`, token, {
     method: 'PUT',
     body: JSON.stringify({ merge_method: method, commit_title: commitTitle, commit_message: commitMessage, sha })
   })
@@ -662,7 +662,7 @@ export async function setPullRequestState(
   state: 'open' | 'closed'
 ): Promise<void> {
   const token = await requireToken(host)
-  await request(host, `/repos/${owner}/${repo}/pulls/${number}`, token, {
+  await request(host, `${repositoryPath(owner, repo)}/pulls/${number}`, token, {
     method: 'PATCH',
     body: JSON.stringify({ state })
   })
@@ -686,7 +686,7 @@ export async function addPullRequestReviewComment(
   const token = await requireToken(host)
   const created = await request<{ id: number; user: { login: string }; body: string; created_at: string }>(
     host,
-    `/repos/${owner}/${repo}/pulls/${number}/comments`,
+    `${repositoryPath(owner, repo)}/pulls/${number}/comments`,
     token,
     { method: 'POST', body: JSON.stringify({ body, commit_id: commitId, path, line, side: 'RIGHT' }) }
   )
@@ -710,7 +710,7 @@ export async function submitPullRequestReview(
   comments: { path: string; body: string; line: number }[] = []
 ): Promise<void> {
   const token = await requireToken(host)
-  await request(host, `/repos/${owner}/${repo}/pulls/${number}/reviews`, token, {
+  await request(host, `${repositoryPath(owner, repo)}/pulls/${number}/reviews`, token, {
     method: 'POST',
     body: JSON.stringify({
       commit_id: commitId,

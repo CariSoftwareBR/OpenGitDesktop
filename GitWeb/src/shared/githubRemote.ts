@@ -19,15 +19,26 @@ export function parseGitHubRemote(url: string): RemoteInfo | null {
   if (!match) return null
 
   const [, rawHost, owner, repo] = match
+  // They end up in API paths, where `..` climbs out of /repos/{owner}/{repo}
+  // even once encoded.
+  if (![owner, repo].every((name) => /^[A-Za-z0-9._-]+$/.test(name) && name !== '.' && name !== '..')) return null
   // Hostnames are case-insensitive but the credential key is not, so normalize
   // here: `https://GitHub.com/...` must resolve to the same stored token as
   // `https://github.com/...`.
-  const host = normalizeHost(rawHost)
-  return { host, apiBase: apiBaseForHost(host), owner, repo }
+  try {
+    const host = normalizeHost(rawHost)
+    return { host, apiBase: apiBaseForHost(host), owner, repo }
+  } catch {
+    return null
+  }
 }
 
+// The host is pasted into https://{host}/... with the token attached, so
+// `@`, `/`, `\`, `?` or `#` in it would send that token somewhere else.
 function normalizeHost(host: string): string {
-  return host.toLowerCase()
+  const normalized = host.trim().toLowerCase()
+  if (!/^[a-z0-9.-]+(:\d+)?$/.test(normalized)) throw new Error(`Host do GitHub inválido: "${host}"`)
+  return normalized
 }
 
 export function apiBaseForHost(host: string): string {
