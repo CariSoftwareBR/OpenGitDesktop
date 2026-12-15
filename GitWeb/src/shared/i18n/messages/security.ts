@@ -40,6 +40,7 @@ const ptBR = {
   doneIgnored: 'Arquivos adicionados ao .gitignore e tirados do commit. Peça o commit de novo ao assistente.',
   more: (count: number) => `e mais ${count}`,
   aiWarning: (list: string) => `Possíveis arquivos sensíveis neste commit: ${list}. Revise antes de aprovar.`,
+  scanPartial: 'Verificação parcial: parte do conteúdo não foi lida (limite de arquivos, de tamanho ou de commits).',
   aiBlocked: (list: string) =>
     `Commit bloqueado pela verificação de segurança (Configurações › Segurança): ${list}. Sugira tirar esses arquivos do commit — ignore_files para arquivos como .env — ou remover o segredo do código. Nunca repita o valor de um segredo.`
 }
@@ -84,6 +85,7 @@ const en: M = {
   doneIgnored: 'Files added to .gitignore and taken out of the commit. Ask the assistant to commit again.',
   more: (count) => `and ${count} more`,
   aiWarning: (list) => `Possible sensitive files in this commit: ${list}. Review before approving.`,
+  scanPartial: 'Partial check: some content was not read (file, size or commit limit).',
   aiBlocked: (list) =>
     `Commit blocked by the security check (Settings › Security): ${list}. Suggest taking these files out of the commit — ignore_files for files like .env — or removing the secret from the code. Never repeat a secret's value.`
 }
@@ -126,6 +128,7 @@ const es: M = {
   doneIgnored: 'Archivos añadidos al .gitignore y sacados del commit. Pide el commit de nuevo al asistente.',
   more: (count) => `y ${count} más`,
   aiWarning: (list) => `Posibles archivos sensibles en este commit: ${list}. Revisa antes de aprobar.`,
+  scanPartial: 'Verificación parcial: parte del contenido no se leyó (límite de archivos, de tamaño o de commits).',
   aiBlocked: (list) =>
     `Commit bloqueado por la verificación de seguridad (Configuración › Seguridad): ${list}. Sugiere sacar esos archivos del commit — ignore_files para archivos como .env — o quitar el secreto del código. Nunca repitas el valor de un secreto.`
 }

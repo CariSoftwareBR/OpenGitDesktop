@@ -775,12 +775,13 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const appSettings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
       let sensitiveWarning: string | undefined
       if (appSettings.sensitiveCheck && !status.mergeInProgress) {
-        const findings = await window.api.git.scanSensitive(repoPath, autoStage ? 'all' : 'staged')
+        const { findings, truncated } = await window.api.git.scanSensitive(repoPath, autoStage ? 'all' : 'staged')
         if (findings.length > 0) {
           const list = describeFindings(findings, security)
           if (appSettings.sensitiveCheckMode === 'block') throw new SensitiveBlockedError(security.aiBlocked(list), findings)
           sensitiveWarning = security.aiWarning(list)
         }
+        if (truncated) sensitiveWarning = [sensitiveWarning, security.scanPartial].filter(Boolean).join(' ')
       }
 
       const { settings, apiKey } = await getActiveAiConfig()
@@ -1487,12 +1488,13 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const appSettings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
       let warning: string | undefined
       if (appSettings.sensitiveCheck) {
-        const findings = await window.api.git.scanSensitiveHistory(repoPath)
+        const { findings, truncated } = await window.api.git.scanSensitiveHistory(repoPath)
         if (findings.length > 0) {
           const list = describeFindings(findings, getT().security)
           if (appSettings.sensitiveCheckMode === 'block') throw new Error(p.aiHistoryBlocked(list))
           warning = p.aiHistoryWarn(list)
         }
+        if (truncated) warning = [warning, getT().security.scanPartial].filter(Boolean).join(' ')
       }
       return {
         preview: {

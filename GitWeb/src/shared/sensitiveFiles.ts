@@ -30,6 +30,12 @@ export interface SensitiveFinding {
   line?: number
 }
 
+/** `truncated`: a scan cap was hit, so some content went unread (names still count). */
+export interface SensitiveScanResult {
+  findings: SensitiveFinding[]
+  truncated: boolean
+}
+
 /** What the app does when a commit carries a finding. */
 export type SensitiveCheckMode = 'warn' | 'block'
 
@@ -54,7 +60,9 @@ const NAME_RULES: { kind: SensitiveKind; test: (name: string, path: string) => b
       /^(\.git-credentials|\.netrc|_netrc|\.htpasswd|\.pgpass)$/i.test(name) ||
       /^(credentials|secrets?)\.(json|ya?ml|toml|xml)$/i.test(name) ||
       /^service[-_]?account.*\.json$/i.test(name) ||
-      /(^|\/)\.aws\/credentials$/i.test(path)
+      // Terraform state holds every resource's secrets in plain text.
+      /^(terraform\.tfstate(\.backup)?|\.dockercfg)$/i.test(name) ||
+      /(^|\/)\.(aws\/credentials|kube\/config)$/i.test(path)
   }
 ]
 
@@ -62,10 +70,15 @@ const NAME_RULES: { kind: SensitiveKind; test: (name: string, path: string) => b
 // scanner (gitleaks, GitHub push protection, this module) would flag.
 // oxlint-disable-next-line no-useless-concat -- split on purpose, see above
 const PRIVATE_KEY_HEADER = new RegExp('-----BEGIN (?:[A-Z0-9]+ )*PRIVATE ' + 'KEY(?: BLOCK)?-----')
+// oxlint-disable-next-line no-useless-concat -- split on purpose, see above
+const PRIVATE_KEY_FOOTER = new RegExp('-----END (?:[A-Z0-9]+ )*PRIVATE ' + 'KEY(?: BLOCK)?-----')
 
 // Order matters: the first matching rule names the kind (sk-ant- before sk-).
 const CONTENT_RULES: { kind: SensitiveKind; pattern: RegExp }[] = [
   { kind: 'privateKey', pattern: PRIVATE_KEY_HEADER },
+  { kind: 'slackToken', pattern: /\bhooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]{8,}/ },
+  // A JWT: base64url header and payload, both JSON objects ("eyJ" = '{"').
+  { kind: 'genericSecret', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/ },
   { kind: 'githubToken', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/ },
   { kind: 'gitlabToken', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/ },
   { kind: 'awsKey', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
@@ -77,12 +90,20 @@ const CONTENT_RULES: { kind: SensitiveKind; pattern: RegExp }[] = [
   { kind: 'npmToken', pattern: /\bnpm_[A-Za-z0-9]{36}\b/ }
 ]
 
-// `password = "…"`, `apiKey: '…'`, `CLIENT_SECRET="…"`: a secret-ish name
-// assigned a quoted literal with no spaces. The value test below drops the
-// usual placeholders so a config template doesn't trip it.
-const GENERIC_ASSIGNMENT =
-  /(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|auth[_-]?token|access[_-]?token|private[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["'`]([^"'`\s]{12,})["'`]/i
-const PLACEHOLDER = /(example|changeme|change_me|placeholder|dummy|sample|your[_-]|<|>|\$\{|\{\{|%s|x{4,}|\*{3,}|\.{3})/i
+// The value test below drops the usual placeholders so a config template
+// doesn't trip these.
+const VALUE_RULES: RegExp[] = [
+  // `password = "…"`, `apiKey: '…'`, `CLIENT_SECRET="…"`: a secret-ish name
+  // assigned a quoted literal with no spaces.
+  /(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|token|private[_-]?key)["']?\s*[:=]\s*["'`]([^"'`\s]{12,})["'`]/i,
+  // `DATABASE_PASSWORD=…`, `export API_TOKEN=…`: the unquoted .env / shell
+  // form, the whole line (a diff marker allowed), so code like `x = y` is not it.
+  /^[+ -]?\s*(?:export\s+)?[A-Z0-9_]*(?:PASS(?:WORD|WD)?|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*=([^\s"'`()]{8,})\s*$/,
+  /\bBearer\s+([A-Za-z0-9._~+/-]{16,}=*)/i
+]
+// A template or masked value anywhere, or a value that opens with a
+// placeholder word — not one that merely contains it ("Real9PasswordExample").
+const PLACEHOLDER = /^(?:example|changeme|change_me|placeholder|dummy|sample|your[_-])|<|>|\$\{|\{\{|%s|x{4,}|\*{3,}|\.{3}/i
 
 function looksLikeRealSecret(value: string): boolean {
   if (PLACEHOLDER.test(value)) return false
@@ -107,8 +128,10 @@ export function sensitiveFileKind(path: string): SensitiveKind | null {
 /** The content-based kind found in one line of text, or null. */
 export function sensitiveLineKind(line: string): SensitiveKind | null {
   for (const rule of CONTENT_RULES) if (rule.pattern.test(line)) return rule.kind
-  const generic = GENERIC_ASSIGNMENT.exec(line)
-  if (generic && looksLikeRealSecret(generic[1])) return 'genericSecret'
+  for (const rule of VALUE_RULES) {
+    const value = rule.exec(line)?.[1]
+    if (value && looksLikeRealSecret(value)) return 'genericSecret'
+  }
   return null
 }
 
@@ -198,19 +221,24 @@ export function findingPaths(findings: SensitiveFinding[]): string[] {
  * Masks what the sensitive-file check would flag before text leaves for an AI
  * provider: inside a unified diff, every content line of a name-flagged file
  * (.env, keys…) collapses into one placeholder per run; anywhere, a line with
- * a token or secret becomes the placeholder (a diff's +/-/space marker kept).
+ * a token or secret becomes the placeholder (a diff's +/-/space marker kept),
+ * and a PEM private key collapses whole, from its BEGIN line to its END line.
  * Line-based on purpose — the model still sees which files and where changed.
  */
 export function redactSensitiveText(text: string, placeholder: string): { text: string; redacted: number } {
   let redacted = 0
   let inSensitiveFile = false
   let lastWasPlaceholder = false
+  // Inside a PEM private key: its body and END line carry no marker the line
+  // rules see, so everything up to the END line goes with the BEGIN line.
+  let inPrivateKey = false
   const out: string[] = []
 
   for (const line of text.split('\n')) {
     if (line.startsWith('diff --git ')) {
       const target = /^diff --git (?:"?a\/.*?"?) "?b\/(.+?)"?$/.exec(line)?.[1]
       inSensitiveFile = target ? sensitiveFileKind(target) !== null : false
+      inPrivateKey = false
       lastWasPlaceholder = false
       out.push(line)
       continue
@@ -227,7 +255,9 @@ export function redactSensitiveText(text: string, placeholder: string): { text: 
       continue
     }
     const marker = /^[+\- ]/.test(line) ? line[0] : ''
-    if (inSensitiveFile && marker) {
+    const keyLine: boolean = inPrivateKey || (PRIVATE_KEY_HEADER.test(line) && !PRIVATE_KEY_FOOTER.test(line))
+    inPrivateKey = keyLine && !PRIVATE_KEY_FOOTER.test(line)
+    if ((inSensitiveFile && marker) || keyLine) {
       redacted++
       if (!lastWasPlaceholder) out.push(`${marker}${placeholder}`)
       lastWasPlaceholder = true

@@ -45,7 +45,7 @@ import type { AppSettings } from '../shared/settings'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
-import type { SensitiveFinding } from '../shared/sensitiveFiles'
+import type { SensitiveScanResult } from '../shared/sensitiveFiles'
 import type { Locale } from '../shared/i18n/locales'
 import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../shared/githubAuth'
 import type {
@@ -157,9 +157,9 @@ const api = {
     resetSoftHead: (cwd: string): Promise<void> => invoke('git:resetSoftHead', cwd),
     commitAmend: (cwd: string, summary?: string, description?: string): Promise<void> =>
       invoke('git:commitAmend', cwd, summary, description),
-    scanSensitive: (cwd: string, scope: 'staged' | 'all'): Promise<SensitiveFinding[]> =>
+    scanSensitive: (cwd: string, scope: 'staged' | 'all'): Promise<SensitiveScanResult> =>
       invoke('git:scanSensitive', cwd, scope),
-    scanSensitiveHistory: (cwd: string): Promise<SensitiveFinding[]> => invoke('git:scanSensitiveHistory', cwd),
+    scanSensitiveHistory: (cwd: string): Promise<SensitiveScanResult> => invoke('git:scanSensitiveHistory', cwd),
     branches: (cwd: string): Promise<BranchInfo[]> => invoke('git:branches', cwd),
     worktrees: (cwd: string): Promise<WorktreeInfo[]> => invoke('git:worktrees', cwd),
     pruneWorktrees: (cwd: string): Promise<string[]> => invoke('git:pruneWorktrees', cwd),

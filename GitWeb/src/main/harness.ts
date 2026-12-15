@@ -3,7 +3,14 @@ import { constants } from 'fs'
 import { access, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { homedir, tmpdir } from 'os'
 import { delimiter, join, win32 } from 'path'
-import { HARNESS_IDS, HARNESS_NAMES, type DetectedHarness, type HarnessId, type ResolvedAiConfig } from '../shared/ai'
+import {
+  HARNESS_IDS,
+  HARNESS_NAMES,
+  normalizeReasoningEffort,
+  type DetectedHarness,
+  type HarnessId,
+  type ResolvedAiConfig
+} from '../shared/ai'
 import type { ChatMessage } from '../shared/aiChat'
 import { killProcessTree } from './gitProcess'
 import { tMain } from './i18n'
@@ -578,7 +585,8 @@ export async function runHarnessChat(
     await writeFile(join(cwd, '.cursor', 'cli.json'), CURSOR_PERMISSIONS, 'utf8')
   }
   try {
-    const spec = runSpec(id, config, systemFile, system, prompt)
+    // The effort lands in argv and inside a TOML `-c` string: only a known level goes.
+    const spec = runSpec(id, { ...config, reasoningEffort: normalizeReasoningEffort(config.reasoningEffort) }, systemFile, system, prompt)
     const result = await runProcess(launch.file, [...launch.args, ...spec.args], {
       input: spec.input,
       cwd,

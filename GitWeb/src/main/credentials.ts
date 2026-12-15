@@ -24,13 +24,24 @@ function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
   return next
 }
 
+// Only a missing file is an empty store. Anything else (unreadable, not
+// JSON) throws: read as empty, the next save would wipe every stored secret.
 async function readStore(): Promise<SecretMap> {
+  let raw: string
   try {
-    const raw = await readFile(STORE_FILE(), 'utf-8')
-    return JSON.parse(raw)
-  } catch {
-    return {}
+    raw = await readFile(STORE_FILE(), 'utf-8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw err
   }
+  let store: unknown
+  try {
+    store = JSON.parse(raw)
+  } catch {
+    store = null
+  }
+  if (!store || typeof store !== 'object' || Array.isArray(store)) throw new Error(tMain().secrets.storeCorrupt(STORE_FILE()))
+  return store as SecretMap
 }
 
 // Temp file + rename: a crash mid-write must not leave a truncated
@@ -65,6 +76,12 @@ async function requireEncryption(): Promise<void> {
 
 export async function saveSecret(key: string, value: string): Promise<void> {
   await requireEncryption()
+  // Linux without a keyring: Electron falls back to a fixed, public key, so
+  // the "encrypted" blob is plain text to anyone who can read the file. Only
+  // new writes are refused: secrets saved earlier must stay readable.
+  if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') {
+    throw new Error(tMain().secrets.encryptionUnavailable)
+  }
   const blob = (await safeStorage.encryptStringAsync(value)).toString('base64')
   return withLock(STORE_LOCK_KEY, async () => {
     const store = await readStore()

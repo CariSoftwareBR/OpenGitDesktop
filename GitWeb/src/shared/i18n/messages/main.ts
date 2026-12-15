@@ -116,7 +116,8 @@ const ptBR = {
   },
   secrets: {
     encryptionUnavailable: 'A criptografia de segredos do sistema operacional não está disponível neste computador.',
-    decryptFailed: (key: string, reason: string) => `Não foi possível descriptografar o segredo "${key}": ${reason}`
+    decryptFailed: (key: string, reason: string) => `Não foi possível descriptografar o segredo "${key}": ${reason}`,
+    storeCorrupt: (path: string) => `O arquivo de segredos está corrompido e não foi alterado: ${path}`
   },
   paths: {
     outsideRepo: (path: string) => `O caminho "${path}" fica fora do repositório.`,
@@ -146,6 +147,7 @@ const ptBR = {
   ai: {
     sensitiveOmitted: '[conteúdo sensível omitido pelo OpenGitDesktop]',
     localBaseUrlRequired: 'Configure a URL base para o provedor local nas configurações de IA.',
+    invalidBaseUrl: (url: string) => `A URL base "${url}" é inválida: use um endereço http:// ou https:// nas configurações de IA.`,
     listModelsFailed: (status: number) => `Não foi possível listar modelos (HTTP ${status}).`,
     harnessNotFound: (name: string) => `${name} não foi encontrado neste computador. Instale-o ou escolha outro provedor nas configurações de IA.`,
     harnessFailed: (name: string, exitCode: number | null, detail: string) =>
@@ -322,7 +324,8 @@ const en: MainMessages = {
   },
   secrets: {
     encryptionUnavailable: 'OS-level secret encryption is not available on this machine.',
-    decryptFailed: (key, reason) => `Failed to decrypt secret "${key}": ${reason}`
+    decryptFailed: (key, reason) => `Failed to decrypt secret "${key}": ${reason}`,
+    storeCorrupt: (path) => `The secrets file is corrupted and was left unchanged: ${path}`
   },
   paths: {
     outsideRepo: (path) => `Path "${path}" escapes the repository root.`,
@@ -351,6 +354,7 @@ const en: MainMessages = {
   ai: {
     sensitiveOmitted: '[sensitive content omitted by OpenGitDesktop]',
     localBaseUrlRequired: 'Set the base URL for the local provider in the AI settings.',
+    invalidBaseUrl: (url) => `The base URL "${url}" is invalid: use an http:// or https:// address in the AI settings.`,
     listModelsFailed: (status) => `Could not list models (HTTP ${status}).`,
     harnessNotFound: (name) => `${name} was not found on this computer. Install it or pick another provider in the AI settings.`,
     harnessFailed: (name, exitCode, detail) =>
@@ -524,7 +528,8 @@ const es: MainMessages = {
   },
   secrets: {
     encryptionUnavailable: 'El cifrado de secretos del sistema operativo no está disponible en este equipo.',
-    decryptFailed: (key, reason) => `No se pudo descifrar el secreto "${key}": ${reason}`
+    decryptFailed: (key, reason) => `No se pudo descifrar el secreto "${key}": ${reason}`,
+    storeCorrupt: (path) => `El archivo de secretos está dañado y no se modificó: ${path}`
   },
   paths: {
     outsideRepo: (path) => `La ruta "${path}" queda fuera del repositorio.`,
@@ -553,6 +558,7 @@ const es: MainMessages = {
   ai: {
     sensitiveOmitted: '[contenido sensible omitido por OpenGitDesktop]',
     localBaseUrlRequired: 'Configura la URL base del proveedor local en la configuración de IA.',
+    invalidBaseUrl: (url) => `La URL base "${url}" no es válida: usa una dirección http:// o https:// en la configuración de IA.`,
     listModelsFailed: (status) => `No se pudieron listar los modelos (HTTP ${status}).`,
     harnessNotFound: (name) => `${name} no se encontró en este equipo. Instálalo o elige otro proveedor en la configuración de IA.`,
     harnessFailed: (name, exitCode, detail) =>
