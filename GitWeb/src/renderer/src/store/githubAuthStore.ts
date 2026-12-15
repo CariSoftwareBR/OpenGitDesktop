@@ -33,6 +33,10 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+// Bumped by every load and every login/logout: a session read that started
+// before them must not put back the user they replaced.
+let userGeneration = 0
+
 export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
   user: null,
   userHost: null,
@@ -40,24 +44,30 @@ export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
   deviceFlow: null,
 
   loadCurrentUser: async (host = DEFAULT_HOST) => {
+    const generation = ++userGeneration
     set({ userLoading: true })
     try {
       // main validates the stored token and returns only the identity —
       // a null here means "no session", not an error.
       const user = await window.api.github.getSession(host)
+      if (generation !== userGeneration) return
       set({ user, userHost: user ? host : null, userLoading: false })
     } catch {
+      if (generation !== userGeneration) return
       set({ user: null, userHost: null, userLoading: false })
     }
   },
 
   setCurrentUser: (user, host = DEFAULT_HOST) => {
-    set({ user, userHost: user ? host : null })
+    userGeneration++
+    set({ user, userHost: user ? host : null, userLoading: false })
   },
 
   startDeviceFlowLogin: async (host: string) => {
+    let flowId: string | null = null
     try {
       const start = await window.api.github.deviceFlowStart(host)
+      flowId = start.flowId
       set({
         deviceFlow: {
           host,
@@ -71,12 +81,17 @@ export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
 
       // On success main has already stored the token; all we get is the user.
       const result = await window.api.github.deviceFlowPoll(start.flowId)
+      // Closed (and maybe reopened on a new flow) while polling: this flow's
+      // outcome belongs to no dialog any more.
+      if (get().deviceFlow?.flowId !== flowId) return null
 
       if (result.status === 'success' && result.user) {
+        userGeneration++
         set((state) => ({
           deviceFlow: state.deviceFlow ? { ...state.deviceFlow, status: 'success' } : null,
           user: result.user ?? null,
-          userHost: host
+          userHost: host,
+          userLoading: false
         }))
         return result.user
       }
@@ -86,6 +101,8 @@ export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
       }))
       return null
     } catch (err) {
+      // A failed start has no flow of its own to mark; a failed poll only its own.
+      if (get().deviceFlow?.flowId !== flowId) return null
       set((state) => ({
         deviceFlow: state.deviceFlow ? { ...state.deviceFlow, status: 'error', errorMessage: describeError(err) } : null
       }))
@@ -105,7 +122,8 @@ export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
     // Write-only direction: the token the user typed goes to main, which
     // validates and stores it. It is never readable from the renderer again.
     const user = await window.api.github.loginWithPat(host, token)
-    set({ user, userHost: host })
+    userGeneration++
+    set({ user, userHost: host, userLoading: false })
     return user
   },
 
@@ -113,7 +131,8 @@ export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
     await window.api.github.logout(host)
     const { userHost } = get()
     if (!userHost || userHost === host) {
-      set({ user: null, userHost: null })
+      userGeneration++
+      set({ user: null, userHost: null, userLoading: false })
     }
   }
 }))

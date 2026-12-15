@@ -121,6 +121,17 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
     }
   }
 
+  // A failed "mark as read" brings back only what it hid, never its old copy of
+  // the list: a refresh or another mark that landed meanwhile must stay. Kept
+  // newest first, the order GitHub lists them in.
+  function restoreUnread(hidden: GitHubNotification[], err: unknown): void {
+    set((state) => {
+      const shown = new Set(state.notifications.map((n) => n.id))
+      const notifications = [...state.notifications, ...hidden.filter((n) => !shown.has(n.id))]
+      return { notifications: notifications.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), error: describeError(err) }
+    })
+  }
+
   return {
     invitations: [],
     notifications: [],
@@ -173,7 +184,7 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
       try {
         await window.api.github.markNotificationRead(HOST, id)
       } catch (err) {
-        set({ notifications: previous, error: describeError(err) })
+        restoreUnread(previous.filter((n) => n.id === id), err)
       }
     },
 
@@ -186,7 +197,7 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
       try {
         await window.api.github.markAllNotificationsRead(HOST, newest.updatedAt)
       } catch (err) {
-        set({ notifications: previous, error: describeError(err) })
+        restoreUnread(previous, err)
       }
     },
 

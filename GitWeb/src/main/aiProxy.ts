@@ -310,29 +310,30 @@ async function sendHarness(
 export async function sendChatRequest(
   settings: ResolvedAiConfig,
   apiKey: string,
-  messages: ChatMessage[],
+  messages: ChatMessage[] | Promise<ChatMessage[]>,
   tools: ToolDefinition[] = [],
   requestId?: string
 ): Promise<ChatResponse> {
   const controller = new AbortController()
   if (requestId) activeRequests.set(requestId, controller)
 
-  if (isHarnessProvider(settings.provider)) {
-    try {
-      return await sendHarness(settings.provider, settings, messages, tools, controller.signal)
-    } finally {
-      if (requestId) activeRequests.delete(requestId)
-    }
-  }
-
-  const key = `${settings.provider}|${settings.apiBaseUrl}|${settings.model}`
-  const config = samplingUnsupported.has(key) ? { ...settings, sampling: undefined } : settings
-  const send = (cfg: ResolvedAiConfig): Promise<ChatResponse> =>
-    cfg.provider === 'claude'
-      ? sendClaude(cfg, apiKey, messages, tools, controller.signal)
-      : sendOpenAiCompatible(cfg, apiKey, messages, tools, controller.signal)
-
   try {
+    // Registered before the messages settle (ipc.ts hands over the redaction
+    // still running): a Stop in that window must not let the request go out.
+    const chat = await messages
+    controller.signal.throwIfAborted()
+
+    if (isHarnessProvider(settings.provider)) {
+      return await sendHarness(settings.provider, settings, chat, tools, controller.signal)
+    }
+
+    const key = `${settings.provider}|${settings.apiBaseUrl}|${settings.model}`
+    const config = samplingUnsupported.has(key) ? { ...settings, sampling: undefined } : settings
+    const send = (cfg: ResolvedAiConfig): Promise<ChatResponse> =>
+      cfg.provider === 'claude'
+        ? sendClaude(cfg, apiKey, chat, tools, controller.signal)
+        : sendOpenAiCompatible(cfg, apiKey, chat, tools, controller.signal)
+
     try {
       return await send(config)
     } catch (err) {
@@ -355,7 +356,7 @@ export async function sendChatRequest(
 export async function sendToolAwareChatRequest(
   settings: ResolvedAiConfig,
   apiKey: string,
-  messages: ChatMessage[],
+  messages: ChatMessage[] | Promise<ChatMessage[]>,
   tools: ToolDefinition[] = [],
   requestId?: string
 ): Promise<ChatRequestOutcome> {

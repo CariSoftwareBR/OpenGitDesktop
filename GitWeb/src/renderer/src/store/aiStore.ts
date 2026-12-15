@@ -177,6 +177,8 @@ export interface ChatUiMessage {
 
 export interface PendingFix {
   finding: InvestigationFinding
+  /** Repository the fix was computed in; it is never written into another one. */
+  repoPath: string
   path: string
   diff: string
   newContent: string
@@ -718,10 +720,18 @@ export const useAiStore = create<AiState>((set, get) => ({
     const requestId = nextRequestId()
     activeInvestigationRequestIds.add(requestId)
     set({
-      pendingFix: { finding, path: finding.path, diff: '', newContent: '', baseContent: '', status: 'proposing' },
+      pendingFix: { finding, repoPath, path: finding.path, diff: '', newContent: '', baseContent: '', status: 'proposing' },
       isBusy: true,
       error: null
     })
+    // Dismissed or replaced meanwhile: the proposal is no longer wanted. Another
+    // repository opened: it was computed from files that are not on screen.
+    const superseded = (): boolean => {
+      if (get().pendingFix?.finding !== finding) return true
+      if (useRepoStore.getState().currentRepoPath === repoPath) return false
+      set({ pendingFix: null, isBusy: false })
+      return true
+    }
     try {
       const fileContent = await window.api.fs.readRepoFile(repoPath, finding.path)
       const proposed = await proposeFileFix({
@@ -732,9 +742,11 @@ export const useAiStore = create<AiState>((set, get) => ({
         apiKey,
         requestId
       })
+      if (superseded()) return
       set({
         pendingFix: {
           finding,
+          repoPath,
           path: finding.path,
           diff: proposed.diff,
           newContent: proposed.content,
@@ -744,6 +756,7 @@ export const useAiStore = create<AiState>((set, get) => ({
         isBusy: false
       })
     } catch (error) {
+      if (superseded()) return
       const formatted = formatAiError(error)
       const missing = /ENOENT|no such file or directory/i.test(formatted)
       set({
@@ -762,6 +775,10 @@ export const useAiStore = create<AiState>((set, get) => ({
     const pending = get().pendingFix
     const repoPath = useRepoStore.getState().currentRepoPath
     if (!pending || pending.status !== 'ready' || !repoPath) return
+    if (pending.repoPath !== repoPath) {
+      set({ pendingFix: null, error: getT().stores.actionRepoChanged(pending.repoPath) })
+      return
+    }
     const language = getLocale()
     set({ pendingFix: { ...pending, status: 'applying' }, isBusy: true, error: null })
     try {
@@ -798,6 +815,8 @@ export const useAiStore = create<AiState>((set, get) => ({
     // Only a card waiting for approval can be approved: anything else (a
     // failed card, a double click) must not run the action.
     if (!uiCall || uiCall.status !== 'pending') return
+    // Not bumped: two cards approved together must not cancel each other; a Stop must.
+    const turn = activeTurn
     set({ isBusy: true, phase: 'executing' })
 
     const { blocked } = await runToolCall(set, messageId, callId, uiCall)
@@ -808,6 +827,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       if (blocked) logAiAction(finished, 'blocked', null, finished.result ?? null)
       else logAiAction(finished, 'approved', finished.status === 'completed' ? 'completed' : 'failed', finished.result ?? null)
     }
+    if (turn !== activeTurn) return
     await continueIfAllResolved(get, set, messageId)
     set({ isBusy: false, phase: 'idle' })
   },
@@ -1098,6 +1118,8 @@ async function requestAssistantTurn(
   const scmSkills = scmSkillIds.map((id) => SCM_SKILLS[getLocale()][id])
   const fileFacts = scmSkillIds.includes('unwanted-file') ? await unwantedFileFacts(messages, getLocale()) : ''
   const repoFacts = scmSkillIds.includes('publish-repository') ? await publishFacts(getLocale()) : ''
+  // No request is registered yet, so a Stop meanwhile has nothing to abort.
+  if (turn !== activeTurn) return
 
   function buildSystemContent(useNative: boolean): string {
     return [
@@ -1145,6 +1167,8 @@ async function requestAssistantTurn(
       outcome.statusCode !== undefined &&
       UNSUPPORTED_REASONING_STATUS_CODES.has(outcome.statusCode)
     ) {
+      // Stopped while the rejected request was out: no second, billed one.
+      if (turn !== activeTurn) return null
       const withEffort = config
       config = resolveActiveConfig(activeSettings, 'off')
       const retried = await attempt(useNative)

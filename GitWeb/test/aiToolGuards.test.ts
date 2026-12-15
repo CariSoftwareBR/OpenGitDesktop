@@ -13,7 +13,9 @@ const api = {
     stage: vi.fn(async () => undefined),
     graphLog: vi.fn(async () => [])
   },
-  aiLog: { record: vi.fn(async () => null) }
+  aiLog: { record: vi.fn(async () => null) },
+  ai: { sendToolAwareChatRequest: vi.fn(), sendChatRequest: vi.fn(), abortChatRequest: vi.fn(async () => undefined) },
+  fs: { readRepoFile: vi.fn(), writeRepoFile: vi.fn(async () => undefined) }
 }
 vi.stubGlobal('window', { api })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
@@ -56,6 +58,77 @@ describe('approval cards', () => {
     expect(card?.status).toBe('failed')
     expect(card?.result).toContain('C:/a')
     expect(api.github.mergePullRequest).not.toHaveBeenCalled()
+  })
+
+  it('stay stopped when Stop comes while an approved action runs', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    let finishMerge: () => void = () => undefined
+    api.github.mergePullRequest.mockReturnValueOnce(new Promise<undefined>((resolve) => (finishMerge = () => resolve(undefined))))
+    useAiStore.setState({
+      settings: { activeProvider: 'claude', samplingMode: 'none', reasoningEffort: 'off', providers: { claude: { model: 'm', apiBaseUrl: '' } } },
+      messages: [
+        {
+          id: 'm',
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            {
+              call: { id: 'c', name: 'merge_pull_request', arguments: { pull_request_number: '12' } },
+              preview: { headline: 'merge', fields: [], severity: 'danger' },
+              resolvedArgs: { pull_request_number: '12', merge_method: 'merge', head_sha: 'abc' },
+              repoPath: 'C:/b',
+              status: 'pending'
+            }
+          ]
+        }
+      ]
+    } as never)
+    const approving = useAiStore.getState().approveToolCall('m', 'c')
+    await vi.waitFor(() => expect(api.github.mergePullRequest).toHaveBeenCalled())
+    useAiStore.getState().stopGeneration()
+    finishMerge()
+    await approving
+    // The action itself finished, but nothing new goes to the model.
+    expect(useAiStore.getState().messages[0].toolCalls?.[0].status).toBe('completed')
+    expect(api.ai.sendToolAwareChatRequest).not.toHaveBeenCalled()
+    expect(useAiStore.getState().isBusy).toBe(false)
+  })
+})
+
+describe('proposed fixes', () => {
+  const settings = { activeProvider: 'claude', samplingMode: 'none', reasoningEffort: 'off', providers: { claude: { model: 'm', apiBaseUrl: '' } } }
+  const finding = { id: 'f1', path: 'src/a.ts', claim: 'bug' }
+
+  it('are dropped when another repository opens while they are computed', async () => {
+    useRepoStore.setState({ currentRepoPath: 'C:/a' })
+    useAiStore.setState({ settings, apiKey: 'k', pendingFix: null, error: null } as never)
+    let finishRead: (content: string) => void = () => undefined
+    api.fs.readRepoFile.mockReturnValueOnce(new Promise<string>((resolve) => (finishRead = resolve)))
+    api.ai.sendChatRequest.mockResolvedValueOnce({ content: JSON.stringify({ content: 'fixed\n' }), toolCalls: [] })
+
+    const proposing = useAiStore.getState().proposeFix(finding as never)
+    await vi.waitFor(() => expect(api.fs.readRepoFile).toHaveBeenCalled())
+    useRepoStore.setState({ currentRepoPath: 'C:/b' })
+    finishRead('old')
+    await proposing
+
+    expect(useAiStore.getState().pendingFix).toBeNull()
+    expect(useAiStore.getState().isBusy).toBe(false)
+  })
+
+  it('are never written into a repository other than the one they were computed in', async () => {
+    useRepoStore.setState({ currentRepoPath: 'C:/b' })
+    useAiStore.setState({
+      pendingFix: { finding, repoPath: 'C:/a', path: 'src/a.ts', diff: '', newContent: 'fixed', baseContent: 'old', status: 'ready' },
+      error: null
+    } as never)
+
+    await useAiStore.getState().applyPendingFix()
+
+    expect(api.fs.readRepoFile).not.toHaveBeenCalled()
+    expect(api.fs.writeRepoFile).not.toHaveBeenCalled()
+    expect(useAiStore.getState().pendingFix).toBeNull()
+    expect(useAiStore.getState().error).toContain('C:/a')
   })
 })
 
