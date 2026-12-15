@@ -904,7 +904,8 @@ function DashboardView(): JSX.Element {
   const openInHistory = useCallback((hash: string) => {
     const store = useRepoStore.getState()
     store.setView('history')
-    void store.focusCommitInHistory(hash)
+    // History is on screen by now, so the failure goes to the app's banner, not this page.
+    void store.focusCommitInHistory(hash).catch((err) => useRepoStore.setState({ error: err instanceof Error ? err.message : String(err) }))
   }, [])
   const periodInfo = t.period[period]
 

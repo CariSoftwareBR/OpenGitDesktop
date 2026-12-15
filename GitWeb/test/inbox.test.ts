@@ -355,6 +355,21 @@ describe('inbox store', () => {
     expect(store().error).toBe('denied')
   })
 
+  it('brings back only its own item when a refused mark fails after another one succeeded', async () => {
+    const older = notification('r1')
+    const newer = notification('r2', { updatedAt: '2026-11-06T20:00:00Z' })
+    useInboxStore.setState({ notifications: [newer, older] })
+    let refuse: (err: Error) => void = () => undefined
+    github.markNotificationRead.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject))).mockResolvedValueOnce(undefined)
+    const failing = store().markRead('r1')
+    await store().markRead('r2')
+    refuse(new Error('denied'))
+    await failing
+    // r2 was read on GitHub: the rollback of r1 must not bring it back too.
+    expect(store().notifications).toEqual([older])
+    expect(store().error).toBe('denied')
+  })
+
   it('marks everything read only up to the newest item on screen', async () => {
     useInboxStore.setState({ notifications: [notification('a', { updatedAt: '2026-11-06T20:00:00Z' }), notification('b')] })
     github.markAllNotificationsRead.mockResolvedValue(undefined)

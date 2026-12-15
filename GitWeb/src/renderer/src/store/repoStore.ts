@@ -983,6 +983,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     // is still refreshing, that diff is about to change — a second click would
     // resolve the index against the new diff and stage the wrong hunk.
     if (isHunkBusy) return
+    const generation = repoOpenGeneration
     set({ isHunkBusy: true })
     try {
       const stagedDiff = action === 'unstage'
@@ -1002,6 +1003,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       if (!patch.trim()) throw new Error(getT().stores.invalidHunk)
       await window.api.git.applyPatch(currentRepoPath, patch, action !== 'discard', action !== 'stage')
       await get().refreshStatus()
+      // Another file clicked, or another repo opened, meanwhile: keep that selection.
+      if (generation !== repoOpenGeneration || get().currentRepoPath !== currentRepoPath || get().selectedFile?.path !== path) return
       const { staged, unstaged } = splitStatus(get().status)
       const stillUnstaged = unstaged.some((entry) => entry.path === path)
       const stillStaged = staged.some((entry) => entry.path === path)
@@ -1112,12 +1115,14 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   },
 
   setLogPath: async (path) => {
+    selectCommitSeq++
     set({ logPath: path, selectedCommit: null, commitDiffText: '' })
     await get().refreshLog()
   },
 
   setLogScope: async (scope) => {
     if (get().logScope === scope) return
+    selectCommitSeq++
     set({ logScope: scope, selectedCommit: null, commitDiffText: '' })
     await get().refreshLog()
   },
@@ -1573,6 +1578,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   },
 
   clearSelectedCommit: () => {
+    // A commitFiles still in flight must not bring the cleared commit back.
+    selectCommitSeq++
     set({ selectedCommit: null, commitDiffText: '' })
   },
 
@@ -1600,24 +1607,28 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
     const path = currentRepoPath
+    const generation = repoOpenGeneration
+    // Writes the log like refreshLog does, so it takes a turn in the same sequence.
+    const request = ++refreshLogSeq
+    const stale = (): boolean => request !== refreshLogSeq || generation !== repoOpenGeneration || get().currentRepoPath !== path
     // A file filter shows one branch's commits only; the graph needs them all.
     const hadFilter = get().logPath !== null
     if (hadFilter) set({ logPath: null })
     const allBranches = get().logScope === 'all'
     if (hadFilter || !get().log.some((c) => c.hash === hash)) {
       const log = await window.api.git.graphLog(path, GRAPH_LOG_LIMIT, undefined, allBranches)
-      if (get().currentRepoPath !== path) return false
+      if (stale()) return false
       set({ log })
     }
     if (!get().log.some((c) => c.hash === hash)) {
       const deep = await window.api.git.graphLog(path, GRAPH_LOG_DEEP_LIMIT, undefined, allBranches)
-      if (get().currentRepoPath !== path) return false
+      if (stale()) return false
       set({ log: deep })
     }
     // Not on the checked-out branch: widen History to every branch to show it.
     if (!get().log.some((c) => c.hash === hash) && !allBranches) {
       const everywhere = await window.api.git.graphLog(path, GRAPH_LOG_DEEP_LIMIT, undefined, true)
-      if (get().currentRepoPath !== path) return false
+      if (stale()) return false
       if (everywhere.some((c) => c.hash === hash)) set({ log: everywhere, logScope: 'all' })
     }
     if (!get().log.some((c) => c.hash === hash)) return false
@@ -1668,6 +1679,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     set({ isBusy: true, error: null })
     try {
       const result = await window.api.git.runLocalRebase(currentRepoPath, steps, expectedHead)
+      selectCommitSeq++
       set({ selectedCommit: null, commitDiffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
       return result.commitCount

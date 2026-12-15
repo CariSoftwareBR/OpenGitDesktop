@@ -68,6 +68,7 @@ vi.mock('../src/renderer/src/lib/branchProtection', () => ({ directPushBlock: as
 const { useRepoStore } = await import('../src/renderer/src/store/repoStore')
 const { useAppSettingsStore } = await import('../src/renderer/src/store/appSettingsStore')
 const { usePullRequestStore } = await import('../src/renderer/src/store/pullRequestStore')
+const { useGithubAuthStore } = await import('../src/renderer/src/store/githubAuthStore')
 
 function repoStatus(branch: string, upstream: string | null, paths: string[] = []): RepoStatus {
   return { branch, upstream, ahead: 0, behind: 0, entries: paths.map((path) => ({ path, index: '?', worktree: '?' })) }
@@ -199,6 +200,66 @@ describe('refreshBranches and refreshStashes', () => {
   })
 })
 
+describe('focusCommitInHistory', () => {
+  it('does not overwrite the log of a scope chosen while it was loading', async () => {
+    useRepoStore.setState({ currentRepoPath: '/repo' })
+    const focusing = deferred<GraphCommit[]>()
+    graphLog.mockReturnValueOnce(focusing.promise).mockResolvedValueOnce([{ hash: 'every-branch' } as GraphCommit])
+
+    const shown = useRepoStore.getState().focusCommitInHistory('target')
+    await vi.waitFor(() => expect(graphLog).toHaveBeenCalledTimes(1))
+    await useRepoStore.getState().setLogScope('all')
+    focusing.resolve([{ hash: 'target' } as GraphCommit])
+
+    expect(await shown).toBe(false)
+    expect(useRepoStore.getState().log.map((c) => c.hash)).toEqual(['every-branch'])
+  })
+})
+
+describe('selectCommit', () => {
+  it('does not bring back a commit cleared while its files were loading', async () => {
+    useRepoStore.setState({ currentRepoPath: '/repo' })
+    const files = deferred<unknown[]>()
+    commitFiles.mockReturnValueOnce(files.promise)
+
+    const selecting = useRepoStore.getState().selectCommit('abc')
+    useRepoStore.getState().clearSelectedCommit()
+    files.resolve([{ path: 'a.txt' }])
+    await selecting
+
+    expect(useRepoStore.getState().selectedCommit).toBeNull()
+    expect(commitDiff).not.toHaveBeenCalled()
+  })
+})
+
+describe('applyHunk', () => {
+  const shownDiff = ['diff --git a/a.txt b/a.txt', 'index 1111111..2222222 100644', '--- a/a.txt', '+++ b/a.txt', '@@ -1 +1 @@', '-old', '+new', ''].join('\n')
+
+  it('leaves alone a file clicked while the hunk was being applied', async () => {
+    const modified = (path: string) => ({ path, index: ' ', worktree: 'M' })
+    status.mockResolvedValue({ ...repoStatus('main', null), entries: [modified('a.txt'), modified('b.txt')] })
+    useRepoStore.setState({
+      currentRepoPath: '/repo',
+      status: { ...repoStatus('main', null), entries: [modified('a.txt'), modified('b.txt')] },
+      selectedFile: { path: 'a.txt', staged: false, conflicted: false },
+      diffText: shownDiff,
+      isHunkBusy: false
+    })
+    diff.mockResolvedValueOnce(shownDiff)
+    const applying = deferred<void>()
+    applyPatch.mockReturnValueOnce(applying.promise)
+
+    const staging = useRepoStore.getState().applyHunk('a.txt', 0, 'stage')
+    await vi.waitFor(() => expect(applyPatch).toHaveBeenCalled())
+    await useRepoStore.getState().selectFile('b.txt', false)
+    applying.resolve()
+    await staging
+
+    expect(useRepoStore.getState().error).toBeNull()
+    expect(useRepoStore.getState().selectedFile?.path).toBe('b.txt')
+  })
+})
+
 describe('pull request store', () => {
   const remote = { host: 'github.com', owner: 'acme', repo: 'site' }
 
@@ -240,3 +301,37 @@ describe('pull request store', () => {
   })
 })
 
+describe('github sign-in', () => {
+  it('does not let a closed device flow settle onto the one opened after it', async () => {
+    useGithubAuthStore.setState({ deviceFlow: null })
+    const first = deferred<unknown>()
+    deviceFlowStart
+      .mockResolvedValueOnce({ flowId: 'A', userCode: 'AAAA', verificationUri: 'u' })
+      .mockResolvedValueOnce({ flowId: 'B', userCode: 'BBBB', verificationUri: 'u' })
+    deviceFlowPoll.mockReturnValueOnce(first.promise).mockReturnValueOnce(new Promise(() => undefined))
+
+    const closed = useGithubAuthStore.getState().startDeviceFlowLogin('github.com')
+    await vi.waitFor(() => expect(deviceFlowPoll).toHaveBeenCalledTimes(1))
+    useGithubAuthStore.getState().clearDeviceFlow()
+    void useGithubAuthStore.getState().startDeviceFlowLogin('github.com')
+    await vi.waitFor(() => expect(deviceFlowPoll).toHaveBeenCalledTimes(2))
+    first.resolve({ status: 'cancelled' })
+
+    expect(await closed).toBeNull()
+    expect(useGithubAuthStore.getState().deviceFlow).toMatchObject({ flowId: 'B', status: 'polling' })
+  })
+
+  it('does not let a session read started before a sign-in undo it', async () => {
+    useGithubAuthStore.setState({ user: null, userHost: null, userLoading: false })
+    const session = deferred<unknown>()
+    getSession.mockReturnValueOnce(session.promise)
+
+    const loading = useGithubAuthStore.getState().loadCurrentUser('github.com')
+    useGithubAuthStore.getState().setCurrentUser({ login: 'me' } as never, 'github.com')
+    session.resolve(null)
+    await loading
+
+    expect(useGithubAuthStore.getState().user?.login).toBe('me')
+    expect(useGithubAuthStore.getState().userLoading).toBe(false)
+  })
+})
