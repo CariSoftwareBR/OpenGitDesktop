@@ -35,11 +35,21 @@ export function parseHunkHeader(header: string): Pick<DiffHunk, 'oldStart' | 'ol
   }
 }
 
+/**
+ * Lines of a text, with the newline that ends the last one not read as an
+ * extra empty line: "x\n" is one line, "" is none. Split on LF only — a CR
+ * before it is content (a CRLF file), kept so patches still apply.
+ */
+function splitLines(text: string): string[] {
+  if (text === '') return []
+  return (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n')
+}
+
 export function parseFileDiff(diffText: string): ParsedFileDiff | null {
   // Split on LF only. git terminates every diff line with LF, and a CR before it
   // is file content (a CRLF file committed as-is). Dropping it made every hunk
   // extracted from such a file fail `git apply` with "patch does not apply".
-  const lines = diffText.endsWith('\n') ? diffText.slice(0, -1).split('\n') : diffText.split('\n')
+  const lines = splitLines(diffText)
   if (lines.length === 0 || (lines.length === 1 && !lines[0])) return null
 
   let oldPath = ''
@@ -118,11 +128,13 @@ export function splitPatchByFile(patch: string): { path: string; diff: string }[
     if (current) files.push({ path, diff: current.join('\n') })
   }
   for (const line of lines) {
-    const header = line.match(/^diff --git a\/(.+?) b\/(.+)$/)
+    // Same path on both sides first, so a name containing " b/" is read whole;
+    // the lazy form is only for renames.
+    const header = line.match(/^diff --git a\/(.+) b\/\1$/) ?? line.match(/^diff --git a\/(.+?) b\/(.+)$/)
     if (header) {
       flush()
       current = [line]
-      path = header[2]
+      path = header[2] ?? header[1]
       continue
     }
     current?.push(line)
@@ -200,8 +212,8 @@ type LineEdit = { kind: 'eq' | 'del' | 'add'; text: string }
 
 export function unifiedPreview(path: string, before: string, after: string): string {
   if (before === after) return `--- a/${path}\n+++ b/${path}\n@@ arquivo inalterado @@\n`
-  const oldLines = before.split('\n')
-  const newLines = after.split('\n')
+  const oldLines = splitLines(before)
+  const newLines = splitLines(after)
   const edits = diffLines(oldLines, newLines)
   return formatUnified(path, edits)
 }

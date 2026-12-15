@@ -33,8 +33,6 @@ export function parseDecorations(raw: string): CommitRef[] {
   return refs.sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)) || rank[a.kind] - rank[b.kind])
 }
 
-export const UNCOMMITTED_HASH = '0000000000000000000000000000000000000000'
-
 /** Parses `git blame --porcelain`. Commit headers appear only on a hash's first line. */
 export function parseBlamePorcelain(stdout: string): { lines: BlameLine[]; commits: Record<string, BlameCommit> } {
   const lines: BlameLine[] = []
@@ -48,7 +46,8 @@ export function parseBlamePorcelain(stdout: string): { lines: BlameLine[]; commi
       current = null
       continue
     }
-    const header = /^([0-9a-f]{40}) \d+ (\d+)(?: \d+)?$/.exec(row)
+    // 40 hex digits, or 64 in a SHA-256 repository.
+    const header = /^([0-9a-f]{40}(?:[0-9a-f]{24})?) \d+ (\d+)(?: \d+)?$/.exec(row)
     if (header) {
       const hash = header[1]
       current = { hash, line: Number(header[2]) }
@@ -59,7 +58,8 @@ export function parseBlamePorcelain(stdout: string): { lines: BlameLine[]; commi
           authorName: '',
           date: '',
           summary: '',
-          uncommitted: hash === UNCOMMITTED_HASH
+          // Not yet committed lines carry the all-zero hash, of either length.
+          uncommitted: /^0+$/.test(hash)
         }
       }
       continue
@@ -117,7 +117,7 @@ export function parseRebasePlan(text: string): RebaseStep[] {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
-    const match = /^(\w+)\s+([0-9a-fA-F]{4,40})\b\s*(.*)$/.exec(line)
+    const match = /^(\w+)\s+([0-9a-fA-F]{4,64})\b\s*(.*)$/.exec(line)
     if (!match) throw new Error(line)
     const action = REBASE_ACTIONS[match[1].toLowerCase()]
     if (!action) throw new Error(line)
@@ -210,34 +210,24 @@ export function parseBranchOverview(out: string): BranchOverview[] {
     })
 }
 
-/** "src/{old => new}/a.ts" and "old.ts => new.ts" both resolve to the new path. */
-export function renamedPath(path: string): string {
-  const braced = path.replace(/\{([^{}]*) => ([^{}]*)\}/g, (_m, _from: string, to: string) => to)
-  const plain = braced.includes(' => ') ? braced.split(' => ').pop() ?? braced : braced
-  return plain.replace(/\/{2,}/g, '/').replace(/^\//, '')
-}
-
 /**
- * `git log --numstat --format=\x1e%aI`: one record per commit, its date then
- * numstat lines. Returns per-commit totals and the most-touched files.
+ * `git log -z --numstat --format=\x1e%aI`: one record per commit, its date and
+ * a NUL, then a newline and the `--numstat -z` rows (see parseNumstatZ).
+ * Returns per-commit totals and the most-touched files.
  */
 export function parseChurnLog(out: string, limit: number, hotspotCount = 12): RepoChurn {
   const records = out.split('\x1e').filter((record) => record.trim())
   const commits: ChurnPoint[] = []
   const files = new Map<string, FileHotspot>()
   for (const record of records) {
-    const lines = record.split('\n')
-    const date = lines[0].trim()
+    const end = record.indexOf('\0')
+    const date = (end === -1 ? record : record.slice(0, end)).trim()
     let additions = 0
     let deletions = 0
-    for (const line of lines.slice(1)) {
-      const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line)
-      if (!match) continue
-      const adds = match[1] === '-' ? 0 : Number(match[1])
-      const dels = match[2] === '-' ? 0 : Number(match[2])
+    const rows = end === -1 ? [] : parseNumstatZ(record.slice(end + 1).replace(/^\n/, ''))
+    for (const { path, additions: adds, deletions: dels } of rows) {
       additions += adds
       deletions += dels
-      const path = renamedPath(match[3])
       const entry = files.get(path)
       if (entry) {
         entry.commits++

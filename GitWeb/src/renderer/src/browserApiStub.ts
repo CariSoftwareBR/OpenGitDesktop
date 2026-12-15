@@ -251,6 +251,8 @@ function demoYear(): CommitSummary[] {
 
 const DEMO_ROOT = DEMO_PATH.replace(/OpenGitDesktop$/, '')
 const recentGroups: RepoGroup[] = []
+// Not derived from the list length: that reissues an id after a delete.
+let lastGroupId = 0
 const recent: RecentRepository[] = [
   { path: DEMO_PATH, name: 'OpenGitDesktop', groupId: null, missing: false },
   { path: `${DEMO_ROOT}api-pagamentos`, name: 'api-pagamentos', groupId: null, missing: false },
@@ -487,8 +489,8 @@ function installBrowserApiStub(): void {
       applyPatch: async () => undefined,
       resetSoftHead: async () => undefined,
       commitAmend: async () => undefined,
-      scanSensitive: async () => [],
-      scanSensitiveHistory: async () => [],
+      scanSensitive: async () => ({ findings: [], truncated: false }),
+      scanSensitiveHistory: async () => ({ findings: [], truncated: false }),
       branches: async () => demoBranches,
       worktrees: async () => demoWorktrees,
       pruneWorktrees: async () => [],
@@ -835,7 +837,7 @@ function installBrowserApiStub(): void {
         return recentData()
       },
       createGroup: async (name) => {
-        recentGroups.push({ id: `g${recentGroups.length + 1}`, name, collapsed: false })
+        recentGroups.push({ id: `g${++lastGroupId}`, name, collapsed: false })
         return recentData()
       },
       renameGroup: async (id, name) => {

@@ -86,7 +86,11 @@ const ptBR = {
     agentReadIgnored: (path: string) =>
       `"${path}" está no .gitignore e não pode ser lido pela IA — arquivos ignorados costumam guardar segredos.`,
     agentReadBinary: (path: string) => `"${path}" parece ser um arquivo binário e não pode ser lido como texto.`,
+    agentReadTooLarge: (path: string, megabytes: number) =>
+      `"${path}" passa de ${megabytes} MB e é grande demais para a IA ler.`,
     gitignorePatternExists: 'O padrão já existe no .gitignore.',
+    gitignorePatternMultiline: 'Padrão inválido para o .gitignore: ele não pode ter quebra de linha.',
+    invalidValue: (value: string) => `Valor inválido: "${value}".`,
     gitignoreAdded: (patterns: string) => `Adicionado ao .gitignore: ${patterns}`,
     stopTrackingFailed: 'Falha ao parar o tracking dos arquivos.',
     caseCollisionConflicted: (path: string) =>
@@ -116,10 +120,12 @@ const ptBR = {
   },
   secrets: {
     encryptionUnavailable: 'A criptografia de segredos do sistema operacional não está disponível neste computador.',
-    decryptFailed: (key: string, reason: string) => `Não foi possível descriptografar o segredo "${key}": ${reason}`
+    decryptFailed: (key: string, reason: string) => `Não foi possível descriptografar o segredo "${key}": ${reason}`,
+    storeCorrupt: (path: string) => `O arquivo de segredos está corrompido e não foi alterado: ${path}`
   },
   paths: {
     outsideRepo: (path: string) => `O caminho "${path}" fica fora do repositório.`,
+    insideGitDir: (path: string) => `"${path}" está dentro de .git/, cujos arquivos internos o app não lê nem altera por aqui.`,
     gitTimedOut: (command: string, seconds: number) => `O comando git ${command} não respondeu em ${seconds} s e foi interrompido.`
   },
   shell: {
@@ -146,6 +152,7 @@ const ptBR = {
   ai: {
     sensitiveOmitted: '[conteúdo sensível omitido pelo OpenGitDesktop]',
     localBaseUrlRequired: 'Configure a URL base para o provedor local nas configurações de IA.',
+    invalidBaseUrl: (url: string) => `A URL base "${url}" é inválida: use um endereço http:// ou https:// nas configurações de IA.`,
     listModelsFailed: (status: number) => `Não foi possível listar modelos (HTTP ${status}).`,
     harnessNotFound: (name: string) => `${name} não foi encontrado neste computador. Instale-o ou escolha outro provedor nas configurações de IA.`,
     harnessFailed: (name: string, exitCode: number | null, detail: string) =>
@@ -187,6 +194,7 @@ const ptBR = {
     collaboratorsForbidden: (reason: string) =>
       `A organização não liberou a lista de colaboradores para este login. Peça a um administrador da organização para aprovar o app ou, se você entrou com um token, confira o acesso dele. (${reason})`,
     tokenRequired: 'Informe um token.',
+    invalidHost: (host: string) => `Host do GitHub inválido: "${host}". Use só o nome, como github.com ou github.empresa.com.`,
     deviceFlowGithubOnly:
       'OAuth Device Flow só é suportado em github.com. Para GitHub Enterprise, use um Personal Access Token.',
     deviceFlowStartFailed: (status: number) => `GitHub respondeu ${status} ao iniciar o login por OAuth.`,
@@ -292,7 +300,10 @@ const en: MainMessages = {
     agentReadIgnored: (path) =>
       `"${path}" is in .gitignore and cannot be read by the AI — ignored files often hold secrets.`,
     agentReadBinary: (path) => `"${path}" looks like a binary file and cannot be read as text.`,
+    agentReadTooLarge: (path, megabytes) => `"${path}" is over ${megabytes} MB, too large for the AI to read.`,
     gitignorePatternExists: 'The pattern already exists in .gitignore.',
+    gitignorePatternMultiline: 'Invalid .gitignore pattern: it cannot contain a line break.',
+    invalidValue: (value) => `Invalid value: "${value}".`,
     gitignoreAdded: (patterns) => `Added to .gitignore: ${patterns}`,
     stopTrackingFailed: 'Failed to stop tracking the files.',
     caseCollisionConflicted: (path: string) =>
@@ -322,10 +333,12 @@ const en: MainMessages = {
   },
   secrets: {
     encryptionUnavailable: 'OS-level secret encryption is not available on this machine.',
-    decryptFailed: (key, reason) => `Failed to decrypt secret "${key}": ${reason}`
+    decryptFailed: (key, reason) => `Failed to decrypt secret "${key}": ${reason}`,
+    storeCorrupt: (path) => `The secrets file is corrupted and was left unchanged: ${path}`
   },
   paths: {
     outsideRepo: (path) => `Path "${path}" escapes the repository root.`,
+    insideGitDir: (path) => `"${path}" is inside .git/, whose internal files the app does not read or change here.`,
     gitTimedOut: (command, seconds) => `git ${command} timed out after ${seconds}s.`
   },
   shell: {
@@ -351,6 +364,7 @@ const en: MainMessages = {
   ai: {
     sensitiveOmitted: '[sensitive content omitted by OpenGitDesktop]',
     localBaseUrlRequired: 'Set the base URL for the local provider in the AI settings.',
+    invalidBaseUrl: (url) => `The base URL "${url}" is invalid: use an http:// or https:// address in the AI settings.`,
     listModelsFailed: (status) => `Could not list models (HTTP ${status}).`,
     harnessNotFound: (name) => `${name} was not found on this computer. Install it or pick another provider in the AI settings.`,
     harnessFailed: (name, exitCode, detail) =>
@@ -390,6 +404,7 @@ const en: MainMessages = {
     collaboratorsForbidden: (reason) =>
       `The organization did not allow this sign-in to read the collaborator list. Ask an organization admin to approve the app or, if you signed in with a token, check its access. (${reason})`,
     tokenRequired: 'Enter a token.',
+    invalidHost: (host: string) => `Invalid GitHub host: "${host}". Use just the name, such as github.com or github.company.com.`,
     deviceFlowGithubOnly:
       'OAuth Device Flow is only supported on github.com. For GitHub Enterprise, use a Personal Access Token.',
     deviceFlowStartFailed: (status) => `GitHub responded ${status} when starting the OAuth sign-in.`,
@@ -494,7 +509,10 @@ const es: MainMessages = {
     agentReadIgnored: (path) =>
       `"${path}" está en .gitignore y la IA no puede leerlo — los archivos ignorados suelen guardar secretos.`,
     agentReadBinary: (path) => `"${path}" parece ser un archivo binario y no se puede leer como texto.`,
+    agentReadTooLarge: (path, megabytes) => `"${path}" supera los ${megabytes} MB y es demasiado grande para que la IA lo lea.`,
     gitignorePatternExists: 'El patrón ya existe en .gitignore.',
+    gitignorePatternMultiline: 'Patrón no válido para .gitignore: no puede tener saltos de línea.',
+    invalidValue: (value) => `Valor no válido: "${value}".`,
     gitignoreAdded: (patterns) => `Añadido a .gitignore: ${patterns}`,
     stopTrackingFailed: 'Error al dejar de rastrear los archivos.',
     caseCollisionConflicted: (path: string) =>
@@ -524,10 +542,12 @@ const es: MainMessages = {
   },
   secrets: {
     encryptionUnavailable: 'El cifrado de secretos del sistema operativo no está disponible en este equipo.',
-    decryptFailed: (key, reason) => `No se pudo descifrar el secreto "${key}": ${reason}`
+    decryptFailed: (key, reason) => `No se pudo descifrar el secreto "${key}": ${reason}`,
+    storeCorrupt: (path) => `El archivo de secretos está dañado y no se modificó: ${path}`
   },
   paths: {
     outsideRepo: (path) => `La ruta "${path}" queda fuera del repositorio.`,
+    insideGitDir: (path) => `"${path}" está dentro de .git/, cuyos archivos internos la app no lee ni modifica por aquí.`,
     gitTimedOut: (command, seconds) => `El comando git ${command} no respondió en ${seconds} s y se interrumpió.`
   },
   shell: {
@@ -553,6 +573,7 @@ const es: MainMessages = {
   ai: {
     sensitiveOmitted: '[contenido sensible omitido por OpenGitDesktop]',
     localBaseUrlRequired: 'Configura la URL base del proveedor local en la configuración de IA.',
+    invalidBaseUrl: (url) => `La URL base "${url}" no es válida: usa una dirección http:// o https:// en la configuración de IA.`,
     listModelsFailed: (status) => `No se pudieron listar los modelos (HTTP ${status}).`,
     harnessNotFound: (name) => `${name} no se encontró en este equipo. Instálalo o elige otro proveedor en la configuración de IA.`,
     harnessFailed: (name, exitCode, detail) =>
@@ -592,6 +613,7 @@ const es: MainMessages = {
     collaboratorsForbidden: (reason) =>
       `La organización no permitió a este inicio de sesión leer la lista de colaboradores. Pide a un administrador de la organización que apruebe la app o, si entraste con un token, revisa su acceso. (${reason})`,
     tokenRequired: 'Introduce un token.',
+    invalidHost: (host: string) => `Host de GitHub no válido: "${host}". Usa solo el nombre, como github.com o github.empresa.com.`,
     deviceFlowGithubOnly:
       'OAuth Device Flow solo es compatible con github.com. Para GitHub Enterprise, usa un Personal Access Token.',
     deviceFlowStartFailed: (status) => `GitHub respondió ${status} al iniciar el inicio de sesión por OAuth.`,

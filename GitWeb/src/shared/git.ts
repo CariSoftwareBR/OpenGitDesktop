@@ -473,7 +473,9 @@ export type SwitchBranchResult =
  * untranslated output.
  */
 export function parseWorktreeConflict(message: string): { branch: string; path: string } | null {
-  const match = /'([^'\n]+)'\s+(?:is already\s+)?(?:used by worktree|checked out) at '([^'\n]+)'/i.exec(message)
+  // Names may hold apostrophes: the branch runs to the last quote before the
+  // phrase (branch names have no spaces), the folder to the quote ending the line.
+  const match = /'(\S+)'\s+(?:is already\s+)?(?:used by worktree|checked out) at '(.+)'\s*$/im.exec(message)
   return match ? { branch: match[1], path: match[2] } : null
 }
 

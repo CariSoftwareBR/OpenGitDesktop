@@ -799,7 +799,7 @@ function ChangesView(): JSX.Element {
       const rect = prefersReducedMotion() ? null : stagedRowsRect()
       const [block, findings, dust] = await Promise.all([
         directPushBlock(status),
-        scan ? window.api.git.scanSensitive(currentRepoPath, 'staged').catch(() => []) : [],
+        scan ? window.api.git.scanSensitive(currentRepoPath, 'staged').then((r) => r.findings, () => []) : [],
         rect ? captureDust(rect, { mount: false }).catch(() => null) : null
       ])
       commitDustRef.current = dust && { dust, paths: new Set(staged.map((e) => e.path)), left: false }

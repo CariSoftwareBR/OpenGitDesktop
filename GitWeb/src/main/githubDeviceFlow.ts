@@ -78,7 +78,8 @@ export async function startDeviceFlow(host: string): Promise<DeviceFlowStart> {
   pendingFlows.set(flowId, {
     host,
     deviceCode: json.device_code,
-    interval: Math.max(json.interval, 1),
+    // RFC 8628 makes the field optional, with 5 s as the default.
+    interval: Math.max(Number(json.interval) || 5, 1),
     expiresAt: Date.now() + json.expires_in * 1000,
     controller: new AbortController()
   })

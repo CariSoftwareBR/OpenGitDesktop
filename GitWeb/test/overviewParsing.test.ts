@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseBranchOverview, parseChurnLog, parseNumstatZ, renamedPath } from '../src/shared/gitParsing'
+import { parseBranchOverview, parseChurnLog, parseNumstatZ } from '../src/shared/gitParsing'
 
 describe('parseNumstatZ', () => {
   it('reads plain rows, binaries and renames', () => {
@@ -30,10 +30,13 @@ describe('parseBranchOverview', () => {
 })
 
 describe('parseChurnLog', () => {
+  // The shape of `git log -z --numstat --format=\x1e%aI`: date, NUL, newline, then NUL-ended rows.
+  const record = (date: string, ...rows: string[]): string => ['\x1e' + date, '\n' + rows.join('\0'), ''].join('\0')
+
   it('sums per commit and ranks hotspots, following renames', () => {
     const out =
-      '\x1e2026-10-02T10:00:00Z\n\n10\t2\tsrc/a.ts\n1\t1\tREADME.md\n' +
-      '\x1e2026-10-01T10:00:00Z\n\n4\t0\tsrc/{old => a}.ts\n-\t-\tlogo.png\n'
+      record('2026-10-02T10:00:00Z', '10\t2\tsrc/a.ts', '1\t1\tREADME.md') +
+      record('2026-10-01T10:00:00Z', '4\t0\t', 'src/old.ts', 'src/a.ts', '-\t-\tlogo.png')
     const churn = parseChurnLog(out, 100)
     expect(churn.commits).toEqual([
       { date: '2026-10-02T10:00:00Z', additions: 11, deletions: 3 },
@@ -44,9 +47,8 @@ describe('parseChurnLog', () => {
     expect(parseChurnLog(out, 2).truncated).toBe(true)
   })
 
-  it('resolves both rename spellings', () => {
-    expect(renamedPath('src/{lib => util}/x.ts')).toBe('src/util/x.ts')
-    expect(renamedPath('a.ts => b.ts')).toBe('b.ts')
-    expect(renamedPath('src/{ => sub}/x.ts')).toBe('src/sub/x.ts')
+  it('keeps names verbatim: accents and a literal " => "', () => {
+    const churn = parseChurnLog(record('2026-10-02T10:00:00Z', '1\t0\tcafé.txt', '2\t0\tx => y.txt'), 100)
+    expect(churn.hotspots.map((h) => h.path).sort()).toEqual(['café.txt', 'x => y.txt'])
   })
 })

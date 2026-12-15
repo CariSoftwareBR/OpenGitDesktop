@@ -66,6 +66,8 @@ import { tMain } from './i18n'
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 const NETWORK_TIMEOUT_MS = 30 * 60 * 1000
+// After a timeout kill: how long to wait for git to exit before giving up on it.
+const KILL_GRACE_MS = 10 * 1000
 const NETWORK_COMMANDS = new Set(['clone', 'fetch', 'pull', 'push'])
 
 const RS = '\x1e' // record separator
@@ -138,9 +140,17 @@ export function runGit(
       let stdout = ''
       let stderr = ''
       let spawnFailed = false
-      const timer = setTimeout(() => {
-        child.kill()
+      // The rejection waits for 'close': rejecting here would free the repo
+      // queue while git (or the transport helper it spawned) is still running.
+      // A grace period caps that wait, so a helper that outlives the kill
+      // (still holding the pipes) cannot hold the queue forever.
+      let timedOut = false
+      const rejectTimedOut = (): void =>
         reject(new Error(tMain().paths.gitTimedOut(args.join(' '), Math.round(timeoutMs / 1000))))
+      const timer = setTimeout(() => {
+        timedOut = true
+        killProcessTree(child)
+        setTimeout(rejectTimedOut, KILL_GRACE_MS).unref()
       }, timeoutMs)
 
       child.stdout.setEncoding('utf-8')
@@ -166,6 +176,10 @@ export function runGit(
         // A failed spawn still emits 'close' (-4058 on Windows); the rejection
         // above is the answer, even while it awaits the folder check.
         if (spawnFailed) return
+        if (timedOut) {
+          rejectTimedOut()
+          return
+        }
         resolve({ stdout, stderr, exitCode })
       })
     })
@@ -345,6 +359,10 @@ export async function cloneRepository(
   const handleStderr = onProgress ? createCloneProgressParser(destination, onProgress) : undefined
   // Git runs from the parent, so it has to exist (e.g. a new account's folder).
   const firstCreated = await mkdir(parent, { recursive: true })
+  const undoClone = async (): Promise<void> => {
+    if (!preexisting) await removePartialClone(destination)
+    await removeCreatedFolders(parent, firstCreated)
+  }
 
   let result: GitResult
   try {
@@ -360,14 +378,17 @@ export async function cloneRepository(
         else activeClones.set(key, child)
       }
     })
+  } catch (err) {
+    // Timed out (git was killed mid-clone) or never spawned: same cleanup as a cancel.
+    await undoClone()
+    throw err
   } finally {
     activeClones.delete(key)
   }
 
   if (cancelledClones.has(key)) {
     cancelledClones.delete(key)
-    if (!preexisting) await removePartialClone(destination)
-    await removeCreatedFolders(parent, firstCreated)
+    await undoClone()
     return { status: 'cancelled' }
   }
 
@@ -694,15 +715,15 @@ export async function resolveCaseCollision(cwd: string, keepPath: string, source
   if (source === CASE_COLLISION_DISK_SOURCE) {
     if (!diskPath) throw new Error(t.caseCollisionNoDiskFile(keepPath))
     if (diskPath !== keepPath) await renameCaseOnly(cwd, diskPath, keepPath)
-    throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others], cwd), ['rm', '--cached'])
-    throwOnFailure(await runGit(['add', '--', keepPath], cwd), ['add'])
+    throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others.map(literalPath)], cwd), ['rm', '--cached'])
+    throwOnFailure(await runGit(['add', '--', literalPath(keepPath)], cwd), ['add'])
     return
   }
 
   const chosen = group.find((e) => e.path === source)
   if (!chosen) throw new Error(t.caseCollisionGone(source))
   // Index first: if it fails, the file on disk is still untouched.
-  throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others], cwd), ['rm', '--cached'])
+  throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others.map(literalPath)], cwd), ['rm', '--cached'])
   throwOnFailure(
     await runGit(['update-index', '--cacheinfo', `${chosen.mode},${chosen.blob},${keepPath}`], cwd),
     ['update-index']
@@ -717,6 +738,10 @@ export async function resolveCaseCollision(cwd: string, keepPath: string, source
       try {
         await shell.trashItem(target)
       } catch {
+        // Put every version back in the index exactly as it was (not reset to
+        // HEAD, which may lack them), so a retry still finds the collision.
+        const entries = group.map((e) => `${e.mode} ${e.blob} ${e.stage}\t${e.path}\0`).join('')
+        await runGit(['update-index', '-z', '--index-info'], cwd, { stdin: entries })
         throw new Error(t.caseCollisionTrashFailed(diskPath))
       }
     }
@@ -810,7 +835,7 @@ export async function discardFiles(paths: string[], cwd: string, statusByPath: M
 }
 
 export async function getDiff(path: string, cwd: string, staged: boolean): Promise<string> {
-  const args = staged ? ['diff', '--cached', '-U3', '--', path] : ['diff', '-U3', '--', path]
+  const args = staged ? ['diff', '--cached', '-U3', '--', literalPath(path)] : ['diff', '-U3', '--', literalPath(path)]
   const result = await readGit(args, cwd)
   throwOnFailure(result, args)
   return result.stdout
@@ -1188,7 +1213,7 @@ function parseCommitRecords(stdout: string): CommitSummary[] {
 export async function getLog(cwd: string, limit = 100, path?: string): Promise<CommitSummary[]> {
   const format = LOG_FORMAT_FIELDS.join(FS)
   const args = ['log', `--pretty=format:${format}${RS}`, `-n`, String(limit)]
-  if (path?.trim()) args.push('--', path.trim())
+  if (path?.trim()) args.push('--', literalPath(path.trim()))
   const result = await readGit(args, cwd)
   if (result.exitCode !== 0) {
     // Empty repo with no commits yet is not an error condition for the UI.
@@ -1269,7 +1294,7 @@ export async function getCommitDiff(hash: string, path: string, cwd: string): Pr
   assertNotOption(hash, tMain().git.labels.commitRef)
   // Same first-parent handling as getCommitPatch/getCommitFiles — a plain
   // `git show` on a merge commit prints no diff at all.
-  const result = await runShowWithMergeDiff(['-U3', '--pretty=format:', hash, '--', path], cwd)
+  const result = await runShowWithMergeDiff(['-U3', '--pretty=format:', hash, '--', literalPath(path)], cwd)
   throwOnFailure(result, ['show'])
   return result.stdout
 }
@@ -1303,6 +1328,8 @@ export async function setGitIdentity(
   scope: 'local' | 'global',
   values: { name?: string; email?: string }
 ): Promise<void> {
+  // Interpolated into the option: "file=<path>" would write any config file.
+  if (scope !== 'local' && scope !== 'global') throw new Error(tMain().git.invalidValue(String(scope)))
   if (values.name) throwOnFailure(await runGit(['config', `--${scope}`, 'user.name', values.name], cwd), ['config'])
   if (values.email) throwOnFailure(await runGit(['config', `--${scope}`, 'user.email', values.email], cwd), ['config'])
 }
@@ -1830,13 +1857,28 @@ export async function getBranchDeleteCheck(cwd: string, name: string): Promise<B
  */
 export async function deleteCheckedBranch(cwd: string, name: string, expectedTip: string): Promise<void> {
   assertNotOption(name, tMain().git.optionLabel.branchName)
-  const tip = await readGit(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], cwd)
-  if (tip.exitCode !== 0) throw new Error(tMain().git.notALocalBranch(name))
-  if (!expectedTip || !tip.stdout.trim().startsWith(expectedTip)) {
-    throw new Error(tMain().git.branchMovedSinceCheck(name))
-  }
-  const args = ['branch', '-D', name]
-  throwOnFailure(await runGit(args, cwd), args)
+  throwOnFailure(await deleteBranchAtTip(cwd, name, expectedTip), ['branch', '-D', name])
+}
+
+/**
+ * `branch -D` only while the branch still points at `expectedTip` (a full or
+ * abbreviated hash). The check and the delete hold the repo queue together,
+ * so no queued operation can move the branch in between. Both sides are
+ * resolved to full hashes: a short prefix alone could match a new commit.
+ */
+async function deleteBranchAtTip(cwd: string, name: string, expectedTip: string): Promise<GitResult> {
+  return enqueue(queueKey(cwd), async () => {
+    const t = tMain().git
+    const tip = await readGit(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], cwd)
+    if (tip.exitCode !== 0) throw new Error(t.notALocalBranch(name))
+    const expected = /^[0-9a-f]{4,64}$/i.test(expectedTip)
+      ? await readGit(['rev-parse', '--verify', '--quiet', `${expectedTip}^{commit}`], cwd)
+      : null
+    if (!expected || expected.exitCode !== 0 || expected.stdout.trim() !== tip.stdout.trim()) {
+      throw new Error(t.branchMovedSinceCheck(name))
+    }
+    return runGit(['branch', '-D', name], cwd, { serialize: false })
+  })
 }
 
 /**
@@ -1870,8 +1912,15 @@ export async function deleteIntegratedBranches(
     }
 
     // -D, not -d: -d checks against HEAD/upstream rather than the base, and
-    // rejects squash-merged branches outright. Integration was verified above.
-    const result = await runGit(['branch', '-D', name], cwd)
+    // rejects squash-merged branches outright. Integration was verified above,
+    // for the tip it had then: a branch that moved since is refused.
+    let result: GitResult
+    try {
+      result = await deleteBranchAtTip(cwd, name, info.tip)
+    } catch (err) {
+      results.push({ name, deleted: false, reason: err instanceof Error ? err.message : String(err) })
+      continue
+    }
     results.push(
       result.exitCode === 0
         ? { name, deleted: true, tip: info.tip }
@@ -2152,6 +2201,8 @@ export async function getConflictSides(cwd: string, relativePath: string): Promi
  * side deleted it, keeping it means accepting the deletion.
  */
 export async function resolveConflictWithSide(cwd: string, relativePath: string, side: ConflictSide): Promise<void> {
+  // Anything else would land in the `git rm` branch below.
+  if (side !== 'ours' && side !== 'theirs') throw new Error(tMain().git.invalidValue(String(side)))
   const sides = await getConflictSides(cwd, relativePath)
   if (sides[side]) {
     throwOnFailure(await runGit(['checkout', `--${side}`, '--', literalPath(relativePath)], cwd), ['checkout', `--${side}`])
@@ -2218,10 +2269,11 @@ export async function pushStash(cwd: string, message: string): Promise<void> {
  */
 export async function getStashPatch(cwd: string, ref: string): Promise<string> {
   assertNotOption(ref, tMain().git.labels.stashRef)
-  const withUntracked = await readGit(['stash', 'show', '-p', '--include-untracked', ref], cwd)
+  // core.quotePath=false keeps non-ASCII names unquoted, so splitPatchByFile reads their headers.
+  const withUntracked = await readGit(['-c', 'core.quotePath=false', 'stash', 'show', '-p', '--include-untracked', ref], cwd)
   if (withUntracked.exitCode === 0) return withUntracked.stdout
   if (!/unknown option|include-untracked/i.test(withUntracked.stderr)) throwOnFailure(withUntracked, ['stash', 'show'])
-  const plain = await readGit(['stash', 'show', '-p', ref], cwd)
+  const plain = await readGit(['-c', 'core.quotePath=false', 'stash', 'show', '-p', ref], cwd)
   throwOnFailure(plain, ['stash', 'show'])
   return plain.stdout
 }
@@ -2293,7 +2345,7 @@ export async function realRepoRelativePath(cwd: string, relativePath: string): P
   return toRepoRelative(await realpath(resolve(cwd)), await resolveRealWithinRepo(cwd, relativePath))
 }
 
-async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise<string> {
+export async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise<string> {
   const lexical = resolveWithinRepo(cwd, relativePath)
   const realRoot = await realpath(resolve(cwd))
 
@@ -2309,6 +2361,11 @@ async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise
       return target
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      // There but unresolvable: a link to a missing target, which a write
+      // would create wherever the link points.
+      if (await lstat(existing).then(() => true, () => false)) {
+        throw new Error(tMain().paths.outsideRepo(relativePath), { cause: err })
+      }
       const parent = dirname(existing)
       if (parent === existing) throw err
       suffix = suffix ? join(basename(existing), suffix) : basename(existing)
@@ -2317,11 +2374,28 @@ async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise
   }
 }
 
+/**
+ * resolveRealWithinRepo, refusing the repo's own internals too (see
+ * isInsideGitDir): .git/config can hold a token, and a write to .git/config or
+ * .git/hooks runs code on the next git command.
+ */
+async function resolveRealOutsideGitDir(
+  cwd: string,
+  relativePath: string,
+  refusal: (path: string) => string
+): Promise<{ target: string; realRoot: string }> {
+  const target = await resolveRealWithinRepo(cwd, relativePath)
+  const realRoot = await realpath(resolve(cwd))
+  if (isInsideGitDir(realRoot, target)) throw new Error(refusal(relativePath))
+  return { target, realRoot }
+}
+
 export async function readRepoFile(cwd: string, relativePath: string): Promise<string> {
   // Same real-path check as writeRepoFile. A lexical join follows a symlink
   // (`notes.txt` → `~/.ssh/id_rsa`) out of the repo, and this reader feeds the
   // diff, conflict resolution and the fix proposal that goes to the model.
-  return readFile(await resolveRealWithinRepo(cwd, relativePath), 'utf-8')
+  const { target } = await resolveRealOutsideGitDir(cwd, relativePath, tMain().paths.insideGitDir)
+  return readFile(target, 'utf-8')
 }
 
 // --- Files the AI agent is allowed to see -----------------------------------
@@ -2337,12 +2411,13 @@ export async function readRepoFile(cwd: string, relativePath: string): Promise<s
  * can never show a file that readFileForAgent would refuse.
  */
 export async function listRepoFiles(cwd: string, pattern?: string): Promise<string[]> {
-  const args = ['ls-files', '--cached', '--others', '--exclude-standard']
+  // -z: names come raw, not quoted ("caf\303\251.txt") and not trimmed.
+  const args = ['ls-files', '-z', '--cached', '--others', '--exclude-standard']
   // After `--` so a pattern starting with "-" cannot be read as an option.
   if (pattern?.trim()) args.push('--', pattern.trim())
   const result = await readGit(args, cwd)
   throwOnFailure(result, args)
-  return result.stdout.split('\n').map((line) => line.trim()).filter(Boolean)
+  return result.stdout.split('\0').filter(Boolean)
 }
 
 /**
@@ -2406,7 +2481,7 @@ export async function locateFileInHistory(cwd: string, relativePath: string): Pr
   const touching = await readGit(
     [
       'log', '--full-history', '--diff-merges=first-parent', '--no-patch',
-      '--diff-filter=d', '--format=%H%x09%h%x09%s', ...UNPUBLISHED_RANGE, '--', path
+      '--diff-filter=d', '--format=%H%x09%h%x09%s', ...UNPUBLISHED_RANGE, '--', literalPath(path)
     ],
     cwd
   )
@@ -2441,7 +2516,7 @@ export async function locateFileInHistory(cwd: string, relativePath: string): Pr
     }
   }
 
-  const remoteResult = await readGit(['log', '-1', '--format=%h', '--remotes', '--', path], cwd)
+  const remoteResult = await readGit(['log', '-1', '--format=%h', '--remotes', '--', literalPath(path)], cwd)
   const onRemote = remoteResult.exitCode === 0 && remoteResult.stdout.trim() !== ''
 
   let existsOnDisk = true
@@ -2450,7 +2525,7 @@ export async function locateFileInHistory(cwd: string, relativePath: string): Pr
   } catch {
     existsOnDisk = false
   }
-  const inIndex = (await readGit(['ls-files', '--error-unmatch', '--', path], cwd)).exitCode === 0
+  const inIndex = (await readGit(['ls-files', '--error-unmatch', '--', literalPath(path)], cwd)).exitCode === 0
 
   return { path, upstream, localCommits, undoCount, onRemote, existsOnDisk, inIndex }
 }
@@ -2479,19 +2554,22 @@ function isInsideGitDir(root: string, absoluteTarget: string): boolean {
     .some((segment) => segment.toLowerCase() === '.git')
 }
 
+// The model reads by line range and sees a few thousand characters at a time;
+// past this, the whole file would only sit in the main process's heap.
+const AGENT_READ_MAX_MB = 10
+
 export async function readFileForAgent(cwd: string, relativePath: string): Promise<string> {
   // Throws on anything outside the repo, and hands back the real (symlinks and
   // Windows aliases resolved) absolute path — which is what makes the .git
-  // check below safe to do by segment.
-  const target = await resolveRealWithinRepo(cwd, relativePath)
-  const realRoot = await realpath(resolve(cwd))
-  if (isInsideGitDir(realRoot, target)) {
-    throw new Error(tMain().git.agentReadGitDir(relativePath))
-  }
+  // check safe to do by segment.
+  const { target, realRoot } = await resolveRealOutsideGitDir(cwd, relativePath, tMain().git.agentReadGitDir)
   // Both names: a symlink or a Windows short name ("SECRET~1.LOC") is not what
   // .gitignore lists, but the file it reads is.
   if ((await isPathIgnored(cwd, relativePath)) || (await isPathIgnored(cwd, toRepoRelative(realRoot, target)))) {
     throw new Error(tMain().git.agentReadIgnored(relativePath))
+  }
+  if ((await stat(target)).size > AGENT_READ_MAX_MB * 1024 * 1024) {
+    throw new Error(tMain().git.agentReadTooLarge(relativePath, AGENT_READ_MAX_MB))
   }
   const content = await readFile(target, 'utf-8')
   if (looksBinary(content)) {
@@ -2503,7 +2581,7 @@ export async function readFileForAgent(cwd: string, relativePath: string): Promi
 export async function writeRepoFile(cwd: string, relativePath: string, content: string): Promise<void> {
   // Real path, so a symlinked file or folder in the repo cannot redirect the
   // write (a conflict resolution or an AI-proposed fix) outside of it.
-  const target = await resolveRealWithinRepo(cwd, relativePath)
+  const { target } = await resolveRealOutsideGitDir(cwd, relativePath, tMain().paths.insideGitDir)
   await mkdir(dirname(target), { recursive: true })
   await writeFile(target, content, 'utf-8')
 }
@@ -2524,18 +2602,21 @@ export async function addToGitIgnore(
   cwd: string,
   patterns: string[]
 ): Promise<{ success: boolean; message: string }> {
+  // A line break would slip extra rules (a "!" negation, say) into the file.
+  if (patterns.some((p) => /[\r\n]/.test(p))) return { success: false, message: tMain().git.gitignorePatternMultiline }
   const normalized = [...new Set(patterns.map(normalizeGitIgnorePattern).filter(Boolean))]
   if (normalized.length === 0) return { success: true, message: '' }
 
   try {
-    const gitignorePath = join(cwd, '.gitignore')
+    // Through readRepoFile/writeRepoFile: a .gitignore committed as a link to a
+    // file outside the repo (~/.gitconfig) is refused, not appended to.
     let existingText = ''
     const existing = new Set<string>()
     try {
-      existingText = await readFile(gitignorePath, 'utf-8')
+      existingText = await readRepoFile(cwd, '.gitignore')
       for (const line of existingText.split('\n')) existing.add(line.trim())
-    } catch {
-      // .gitignore may not exist yet
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     }
 
     const toAdd = normalized.filter((p) => !existing.has(p))
@@ -2546,7 +2627,7 @@ export async function addToGitIgnore(
     let next = existingText
     if (next.length > 0 && !next.endsWith('\n')) next += '\n'
     next += toAdd.map((p) => `${p}\n`).join('')
-    await writeFile(gitignorePath, next, 'utf-8')
+    await writeRepoFile(cwd, '.gitignore', next)
     return { success: true, message: tMain().git.gitignoreAdded(toAdd.join(', ')) }
   } catch (err) {
     return { success: false, message: err instanceof Error ? err.message : String(err) }
@@ -2600,7 +2681,7 @@ async function getUnpublishedHashes(cwd: string): Promise<Set<string> | null> {
 export async function getGraphLog(cwd: string, limit = 400, path?: string, allBranches = false): Promise<GraphCommit[]> {
   const format = [...LOG_FORMAT_FIELDS, '%P', '%D'].join(FS)
   const args = ['log', '--date-order', '--decorate=full', `--pretty=format:${format}${RS}`, '-n', String(limit)]
-  if (path?.trim()) args.push('HEAD', '--', path.trim())
+  if (path?.trim()) args.push('HEAD', '--', literalPath(path.trim()))
   else if (allBranches) args.push('--branches', '--remotes', '--tags', 'HEAD')
   else args.push('HEAD')
   const [result, unpublished] = await Promise.all([readGit(args, cwd), getUnpublishedHashes(cwd)])
@@ -2737,7 +2818,7 @@ export async function getFileTimeline(cwd: string, relativePath: string, limit =
   const path = normalizeGitIgnorePattern(relativePath)
   resolveWithinRepo(cwd, path)
   const format = `${RS}${LOG_FORMAT_FIELDS.join(FS)}${GS}`
-  const result = await readGit(['log', '--follow', '-n', String(limit), `--pretty=format:${format}`, '--numstat', '--', path], cwd)
+  const result = await readGit(['log', '--follow', '-n', String(limit), `--pretty=format:${format}`, '--numstat', '--', literalPath(path)], cwd)
   if (result.exitCode !== 0) {
     if (/does not have any commits yet|unknown revision/i.test(result.stderr)) return []
     throwOnFailure(result, ['log', '--follow'])
@@ -2967,7 +3048,7 @@ export async function getBranchOverview(cwd: string): Promise<BranchOverview[]> 
 
 /** Line churn since `sinceDays` ago (or the whole history when null), merges left out. */
 export async function getRepoChurn(cwd: string, sinceDays: number | null, limit = 3000): Promise<RepoChurn> {
-  const args = ['log', '--no-merges', '-n', String(limit), '--numstat', `--format=${RS}%aI`]
+  const args = ['log', '--no-merges', '-n', String(limit), '-z', '--numstat', `--format=${RS}%aI`]
   if (sinceDays !== null) args.push(`--since=${Math.max(1, Math.round(sinceDays))}.days.ago`)
   const result = await readGit(args, cwd)
   if (result.exitCode !== 0) {

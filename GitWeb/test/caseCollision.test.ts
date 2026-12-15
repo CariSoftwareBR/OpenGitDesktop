@@ -128,6 +128,17 @@ describe.skipIf(!caseInsensitiveDisk)('case collisions on a case-insensitive dis
     expect(readFileSync(join(repo, 'front', 'AGENTS.md'), 'utf8')).toBe(FULL)
   })
 
+  it('puts the index back as it was when the disk edits cannot go to the trash', async () => {
+    writeFileSync(join(repo, 'front', 'AGENTS.md'), 'editado\n')
+    const before = git(repo, 'ls-files', '-s', 'front')
+    trashItem.mockRejectedValueOnce(new Error('locked'))
+
+    await expect(resolveCaseCollision(repo, 'front/AGENTS.md', 'front/agents.md')).rejects.toThrow(/lixeira/)
+
+    expect(git(repo, 'ls-files', '-s', 'front')).toBe(before)
+    expect(readFileSync(join(repo, 'front', 'AGENTS.md'), 'utf8')).toBe('editado\n')
+  })
+
   it('refuses a path that is not part of a collision', async () => {
     await resolveCaseCollision(repo, 'front/AGENTS.md', 'front/agents.md')
     await expect(resolveCaseCollision(repo, 'front/AGENTS.md', 'front/agents.md')).rejects.toThrow(/maiúsculas/)

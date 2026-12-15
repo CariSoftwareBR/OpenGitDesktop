@@ -1,6 +1,6 @@
 import { isHarnessProvider, type HarnessId, type ResolvedAiConfig, type SamplingParams } from '../shared/ai'
 import type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolCallRequest, ToolDefinition } from '../shared/aiChat'
-import { toToolArguments } from '../shared/aiChat'
+import { sanitizeToolJson, toToolArguments } from '../shared/aiChat'
 import { listHarnessModels, runHarnessChat } from './harness'
 import { httpFetch } from './httpFetch'
 import { tMain } from './i18n'
@@ -46,6 +46,10 @@ export function abortChatRequest(requestId: string): void {
 
 function normalizeBaseUrl(url: string): string {
   let trimmed = url.trim().replace(/\/+$/, '')
+  // Plain http stays allowed (Ollama, LM Studio, a server on the LAN); any
+  // other scheme, or no URL at all, is a settings mistake.
+  const protocol = URL.canParse(trimmed) ? new URL(trimmed).protocol : ''
+  if (protocol !== 'http:' && protocol !== 'https:') throw new Error(tMain().ai.invalidBaseUrl(trimmed))
   for (const suffix of KNOWN_ENDPOINT_SUFFIXES) {
     if (trimmed.toLowerCase().endsWith(suffix)) {
       trimmed = trimmed.slice(0, -suffix.length)
@@ -173,7 +177,7 @@ async function sendOpenAiCompatible(
       try {
         // Some OpenAI-compatible servers send an object instead of a JSON string.
         const raw: unknown = tc.function.arguments
-        args = toToolArguments(typeof raw === 'string' ? JSON.parse(raw || '{}') : raw)
+        args = toToolArguments(typeof raw === 'string' ? JSON.parse(sanitizeToolJson(raw) || '{}') : raw)
       } catch {
         // malformed tool arguments JSON; treat as no-arg call
       }

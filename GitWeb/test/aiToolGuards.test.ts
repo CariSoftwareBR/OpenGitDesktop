@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '../src/shared/settings'
-import { parseTextualToolCall } from '../src/shared/aiChat'
+import { looksLikeToolCall, parseTextualToolCall } from '../src/shared/aiChat'
 
 const api = {
   github: { mergePullRequest: vi.fn(async () => undefined), listPullRequests: vi.fn(), getPullRequest: vi.fn() },
@@ -214,6 +214,24 @@ describe('parseTextualToolCall', () => {
   it('still reads a json block that names a real tool', () => {
     const { call } = parseTextualToolCall('```json\n{ "tool": "list_branches", "args": {} }\n```')
     expect(call?.name).toBe('list_branches')
+  })
+
+  it('repairs trailing commas and keeps raw line breaks inside strings', () => {
+    expect(parseTextualToolCall('<tool_call>{"tool":"list_branches","args":{},}</tool_call>').call?.name).toBe('list_branches')
+    const { call } = parseTextualToolCall('<tool_call>{"tool":"create_pull_request","args":{"body":"line1\nline2\tend",},}</tool_call>')
+    expect(call?.arguments).toEqual({ body: 'line1\nline2\tend' })
+    // A line break the model put inside a key still names it.
+    expect(parseTextualToolCall('<tool_call>{"\ntool":"list_branches","args":{"\npath":"a.ts"}}</tool_call>').call).toMatchObject({
+      name: 'list_branches',
+      arguments: { path: 'a.ts' }
+    })
+  })
+
+  it('reports nested arguments that do not parse as a malformed call, not as no arguments', () => {
+    const text = '<tool_call>{"name":"read_file","arguments":"{\\"path\\": oops}"}</tool_call>'
+    expect(parseTextualToolCall(text).call).toBeNull()
+    expect(looksLikeToolCall(text)).toBe(true)
+    expect(parseTextualToolCall('<tool_call>{"name":"list_branches","arguments":""}</tool_call>').call?.arguments).toEqual({})
   })
 })
 
