@@ -797,6 +797,8 @@ export const useAiStore = create<AiState>((set, get) => ({
     // Only a card waiting for approval can be approved: anything else (a
     // failed card, a double click) must not run the action.
     if (!uiCall || uiCall.status !== 'pending') return
+    // Not bumped: two cards approved together must not cancel each other; a Stop must.
+    const turn = activeTurn
     set({ isBusy: true, phase: 'executing' })
 
     const { blocked } = await runToolCall(set, messageId, callId, uiCall)
@@ -807,6 +809,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       if (blocked) logAiAction(finished, 'blocked', null, finished.result ?? null)
       else logAiAction(finished, 'approved', finished.status === 'completed' ? 'completed' : 'failed', finished.result ?? null)
     }
+    if (turn !== activeTurn) return
     await continueIfAllResolved(get, set, messageId)
     set({ isBusy: false, phase: 'idle' })
   },
@@ -1097,6 +1100,8 @@ async function requestAssistantTurn(
   const scmSkills = scmSkillIds.map((id) => SCM_SKILLS[getLocale()][id])
   const fileFacts = scmSkillIds.includes('unwanted-file') ? await unwantedFileFacts(messages, getLocale()) : ''
   const repoFacts = scmSkillIds.includes('publish-repository') ? await publishFacts(getLocale()) : ''
+  // No request is registered yet, so a Stop meanwhile has nothing to abort.
+  if (turn !== activeTurn) return
 
   function buildSystemContent(useNative: boolean): string {
     return [
@@ -1139,6 +1144,8 @@ async function requestAssistantTurn(
       outcome.statusCode !== undefined &&
       UNSUPPORTED_REASONING_STATUS_CODES.has(outcome.statusCode)
     ) {
+      // Stopped while the rejected request was out: no second, billed one.
+      if (turn !== activeTurn) return null
       const withEffort = config
       config = resolveActiveConfig(activeSettings, 'off')
       const retried = await attempt(useNative)

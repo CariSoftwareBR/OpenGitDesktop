@@ -13,7 +13,8 @@ const api = {
     stage: vi.fn(async () => undefined),
     graphLog: vi.fn(async () => [])
   },
-  aiLog: { record: vi.fn(async () => null) }
+  aiLog: { record: vi.fn(async () => null) },
+  ai: { sendToolAwareChatRequest: vi.fn(), abortChatRequest: vi.fn(async () => undefined) }
 }
 vi.stubGlobal('window', { api })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
@@ -57,7 +58,42 @@ describe('approval cards', () => {
     expect(card?.result).toContain('C:/a')
     expect(api.github.mergePullRequest).not.toHaveBeenCalled()
   })
+
+  it('stay stopped when Stop comes while an approved action runs', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    let finishMerge: () => void = () => undefined
+    api.github.mergePullRequest.mockReturnValueOnce(new Promise<undefined>((resolve) => (finishMerge = () => resolve(undefined))))
+    useAiStore.setState({
+      settings: { activeProvider: 'claude', samplingMode: 'none', reasoningEffort: 'off', providers: { claude: { model: 'm', apiBaseUrl: '' } } },
+      messages: [
+        {
+          id: 'm',
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            {
+              call: { id: 'c', name: 'merge_pull_request', arguments: { pull_request_number: '12' } },
+              preview: { headline: 'merge', fields: [], severity: 'danger' },
+              resolvedArgs: { pull_request_number: '12', merge_method: 'merge', head_sha: 'abc' },
+              repoPath: 'C:/b',
+              status: 'pending'
+            }
+          ]
+        }
+      ]
+    } as never)
+    const approving = useAiStore.getState().approveToolCall('m', 'c')
+    await vi.waitFor(() => expect(api.github.mergePullRequest).toHaveBeenCalled())
+    useAiStore.getState().stopGeneration()
+    finishMerge()
+    await approving
+    // The action itself finished, but nothing new goes to the model.
+    expect(useAiStore.getState().messages[0].toolCalls?.[0].status).toBe('completed')
+    expect(api.ai.sendToolAwareChatRequest).not.toHaveBeenCalled()
+    expect(useAiStore.getState().isBusy).toBe(false)
+  })
 })
+
 
 describe('merge_pull_request', () => {
   it('sends the head the card showed, so a later push makes GitHub refuse', async () => {

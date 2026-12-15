@@ -572,7 +572,8 @@ export function registerIpcHandlers(): void {
     ) =>
       // keepContent: flows whose answer is written back into the file
       // (conflict resolution, proposed fix) — a masked line would end up in it.
-      sendChatRequest(config, apiKey, options?.keepContent ? messages : await redactForAi(messages), tools, requestId)
+      // The redaction is handed over unresolved so the request is abortable while it runs.
+      sendChatRequest(config, apiKey, options?.keepContent ? messages : redactForAi(messages), tools, requestId)
   )
   handle('ai:listModels', (_e, config: ResolvedAiConfig, apiKey: string) => listModels(config, apiKey))
   handle('ai:abortChatRequest', (_e, requestId: string) => abortChatRequest(requestId))
@@ -584,6 +585,6 @@ export function registerIpcHandlers(): void {
   handle(
     'ai:sendToolAwareChatRequest',
     async (_e, config: ResolvedAiConfig, apiKey: string, messages: ChatMessage[], tools?: ToolDefinition[], requestId?: string) =>
-      sendToolAwareChatRequest(config, apiKey, await redactForAi(messages), tools, requestId)
+      sendToolAwareChatRequest(config, apiKey, redactForAi(messages), tools, requestId)
   )
 }

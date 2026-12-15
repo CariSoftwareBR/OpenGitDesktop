@@ -1,6 +1,7 @@
 import { win32 } from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import type { ResolvedAiConfig } from '../src/shared/ai'
+import type { ChatMessage } from '../src/shared/aiChat'
 
 vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
@@ -272,5 +273,24 @@ describe('aiProxy with a harness', () => {
     ])
     expect(outcome.ok).toBe(false)
     expect(outcome.statusCode).toBe(400)
+  })
+})
+
+describe('aiProxy stop', () => {
+  it('does not send a request stopped while its messages were still being prepared', async () => {
+    const { abortChatRequest } = await import('../src/main/aiProxy')
+    const { httpFetch } = await import('../src/main/httpFetch')
+    let ready: (messages: ChatMessage[]) => void = () => undefined
+    // As ipc.ts hands it over: the redaction still reading the settings.
+    const redacting = new Promise<ChatMessage[]>((resolve) => (ready = resolve))
+    const config: ResolvedAiConfig = { provider: 'claude', model: 'm', apiBaseUrl: '', reasoningEffort: 'off' }
+
+    const sending = sendToolAwareChatRequest(config, 'key', redacting, [], 'req-stop')
+    abortChatRequest('req-stop')
+    ready([{ role: 'user', content: 'hi' }])
+    const outcome = await sending
+
+    expect(outcome.ok).toBe(false)
+    expect(httpFetch).not.toHaveBeenCalled()
   })
 })
