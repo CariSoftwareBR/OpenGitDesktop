@@ -116,7 +116,8 @@ const ptBR = {
   },
   secrets: {
     encryptionUnavailable: 'A criptografia de segredos do sistema operacional não está disponível neste computador.',
-    decryptFailed: (key: string, reason: string) => `Não foi possível descriptografar o segredo "${key}": ${reason}`
+    decryptFailed: (key: string, reason: string) => `Não foi possível descriptografar o segredo "${key}": ${reason}`,
+    storeCorrupt: (path: string) => `O arquivo de segredos está corrompido e não foi alterado: ${path}`
   },
   paths: {
     outsideRepo: (path: string) => `O caminho "${path}" fica fora do repositório.`,
@@ -323,7 +324,8 @@ const en: MainMessages = {
   },
   secrets: {
     encryptionUnavailable: 'OS-level secret encryption is not available on this machine.',
-    decryptFailed: (key, reason) => `Failed to decrypt secret "${key}": ${reason}`
+    decryptFailed: (key, reason) => `Failed to decrypt secret "${key}": ${reason}`,
+    storeCorrupt: (path) => `The secrets file is corrupted and was left unchanged: ${path}`
   },
   paths: {
     outsideRepo: (path) => `Path "${path}" escapes the repository root.`,
@@ -526,7 +528,8 @@ const es: MainMessages = {
   },
   secrets: {
     encryptionUnavailable: 'El cifrado de secretos del sistema operativo no está disponible en este equipo.',
-    decryptFailed: (key, reason) => `No se pudo descifrar el secreto "${key}": ${reason}`
+    decryptFailed: (key, reason) => `No se pudo descifrar el secreto "${key}": ${reason}`,
+    storeCorrupt: (path) => `El archivo de secretos está dañado y no se modificó: ${path}`
   },
   paths: {
     outsideRepo: (path) => `La ruta "${path}" queda fuera del repositorio.`,
