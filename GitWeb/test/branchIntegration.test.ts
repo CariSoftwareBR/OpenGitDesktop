@@ -7,9 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
-const { deleteCheckedBranch, deleteIntegratedBranches, deleteRemoteBranch, getBranchDeleteCheck, getBranchIntegration } = await import(
-  '../src/main/gitProcess'
-)
+const { deleteCheckedBranch, deleteIntegratedBranches, deleteRemoteBranch, getBranchDeleteCheck, getBranchIntegration, runGit } =
+  await import('../src/main/gitProcess')
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -83,6 +82,21 @@ describe('deleteIntegratedBranches', () => {
     expect(byName).toEqual({ squashed: true, rebased: true, pending: false, main: false, Main: false, merged: false, ghost: false })
     const left = git(repo, 'branch', '--format=%(refname:short)').split('\n').sort()
     expect(left).toEqual(['main', 'merged', 'pending'])
+  })
+
+  it('refuses a branch that moved after the integration check', async () => {
+    git(repo, 'checkout', '-q', '--detach', 'merged')
+    commitFile(repo, 'new.txt', 'n\n', 'new work')
+    const moved = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'checkout', '-q', 'main')
+    // A queued command moves "merged" onto new work once the integration
+    // snapshot has been taken — the delete must not follow it blindly.
+    const mover = runGit(['-c', `alias.move=!sleep 3 && git branch -f merged ${moved}`, 'move'], repo)
+    const results = await deleteIntegratedBranches(repo, ['merged'], 'main')
+    expect((await mover).exitCode).toBe(0)
+
+    expect(results).toEqual([{ name: 'merged', deleted: false, reason: expect.stringMatching(/depois da verificação/) }])
+    expect(git(repo, 'rev-parse', 'merged')).toBe(moved)
   })
 
   it('never deletes anything it was not asked for', async () => {

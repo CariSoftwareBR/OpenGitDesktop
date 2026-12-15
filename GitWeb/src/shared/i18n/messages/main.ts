@@ -86,7 +86,11 @@ const ptBR = {
     agentReadIgnored: (path: string) =>
       `"${path}" está no .gitignore e não pode ser lido pela IA — arquivos ignorados costumam guardar segredos.`,
     agentReadBinary: (path: string) => `"${path}" parece ser um arquivo binário e não pode ser lido como texto.`,
+    agentReadTooLarge: (path: string, megabytes: number) =>
+      `"${path}" passa de ${megabytes} MB e é grande demais para a IA ler.`,
     gitignorePatternExists: 'O padrão já existe no .gitignore.',
+    gitignorePatternMultiline: 'Padrão inválido para o .gitignore: ele não pode ter quebra de linha.',
+    invalidValue: (value: string) => `Valor inválido: "${value}".`,
     gitignoreAdded: (patterns: string) => `Adicionado ao .gitignore: ${patterns}`,
     stopTrackingFailed: 'Falha ao parar o tracking dos arquivos.',
     caseCollisionConflicted: (path: string) =>
@@ -121,6 +125,7 @@ const ptBR = {
   },
   paths: {
     outsideRepo: (path: string) => `O caminho "${path}" fica fora do repositório.`,
+    insideGitDir: (path: string) => `"${path}" está dentro de .git/, cujos arquivos internos o app não lê nem altera por aqui.`,
     gitTimedOut: (command: string, seconds: number) => `O comando git ${command} não respondeu em ${seconds} s e foi interrompido.`
   },
   shell: {
@@ -294,7 +299,10 @@ const en: MainMessages = {
     agentReadIgnored: (path) =>
       `"${path}" is in .gitignore and cannot be read by the AI — ignored files often hold secrets.`,
     agentReadBinary: (path) => `"${path}" looks like a binary file and cannot be read as text.`,
+    agentReadTooLarge: (path, megabytes) => `"${path}" is over ${megabytes} MB, too large for the AI to read.`,
     gitignorePatternExists: 'The pattern already exists in .gitignore.',
+    gitignorePatternMultiline: 'Invalid .gitignore pattern: it cannot contain a line break.',
+    invalidValue: (value) => `Invalid value: "${value}".`,
     gitignoreAdded: (patterns) => `Added to .gitignore: ${patterns}`,
     stopTrackingFailed: 'Failed to stop tracking the files.',
     caseCollisionConflicted: (path: string) =>
@@ -329,6 +337,7 @@ const en: MainMessages = {
   },
   paths: {
     outsideRepo: (path) => `Path "${path}" escapes the repository root.`,
+    insideGitDir: (path) => `"${path}" is inside .git/, whose internal files the app does not read or change here.`,
     gitTimedOut: (command, seconds) => `git ${command} timed out after ${seconds}s.`
   },
   shell: {
@@ -498,7 +507,10 @@ const es: MainMessages = {
     agentReadIgnored: (path) =>
       `"${path}" está en .gitignore y la IA no puede leerlo — los archivos ignorados suelen guardar secretos.`,
     agentReadBinary: (path) => `"${path}" parece ser un archivo binario y no se puede leer como texto.`,
+    agentReadTooLarge: (path, megabytes) => `"${path}" supera los ${megabytes} MB y es demasiado grande para que la IA lo lea.`,
     gitignorePatternExists: 'El patrón ya existe en .gitignore.',
+    gitignorePatternMultiline: 'Patrón no válido para .gitignore: no puede tener saltos de línea.',
+    invalidValue: (value) => `Valor no válido: "${value}".`,
     gitignoreAdded: (patterns) => `Añadido a .gitignore: ${patterns}`,
     stopTrackingFailed: 'Error al dejar de rastrear los archivos.',
     caseCollisionConflicted: (path: string) =>
@@ -533,6 +545,7 @@ const es: MainMessages = {
   },
   paths: {
     outsideRepo: (path) => `La ruta "${path}" queda fuera del repositorio.`,
+    insideGitDir: (path) => `"${path}" está dentro de .git/, cuyos archivos internos la app no lee ni modifica por aquí.`,
     gitTimedOut: (command, seconds) => `El comando git ${command} no respondió en ${seconds} s y se interrumpió.`
   },
   shell: {
