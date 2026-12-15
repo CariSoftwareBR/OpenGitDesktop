@@ -22,6 +22,42 @@ describe('parseGitHubRemote', () => {
     expect(graphqlUrlForHost('ghe.example.com')).toBe('https://ghe.example.com/api/graphql')
     expect(credentialKey('GitHub.com')).toBe(credentialKey('github.com'))
   })
+
+  it('keeps an enterprise port', () => {
+    expect(parseGitHubRemote('https://ghe.example.com:8443/o/r.git')?.apiBase).toBe('https://ghe.example.com:8443/api/v3')
+  })
+
+  it('rejects hosts that would send the token to another origin', () => {
+    for (const url of [
+      'git@github.com@evil.com:o/r',
+      'https://evil.com\\.github.com/o/r',
+      'https://evil.com?x.github.com/o/r',
+      'https://evil.com#.github.com/o/r'
+    ]) {
+      expect(parseGitHubRemote(url), url).toBeNull()
+    }
+    for (const host of ['api.github.com@evil.com', 'evil.com/x', 'evil.com\\x', 'evil.com?x', 'evil.com#x', 'a b']) {
+      expect(() => apiBaseForHost(host), host).toThrow()
+      expect(() => graphqlUrlForHost(host), host).toThrow()
+      expect(() => credentialKey(host), host).toThrow()
+    }
+  })
+
+  it('rejects owner or repo names that leave /repos/{owner}/{repo}', () => {
+    for (const url of [
+      'https://github.com/../r',
+      'https://github.com/o/..',
+      'https://github.com/./r',
+      'https://github.com/o/r/extra',
+      'https://github.com/o/r?x',
+      'https://github.com/o/r%2F..',
+      'git@github.com:o/a#b.git'
+    ]) {
+      expect(parseGitHubRemote(url), url).toBeNull()
+    }
+    expect(parseGitHubRemote('https://github.com/o/.github')?.repo).toBe('.github')
+    expect(parseGitHubRemote('git@github.com:my-org/my_repo.v2.git')).toMatchObject({ owner: 'my-org', repo: 'my_repo.v2' })
+  })
 })
 
 describe('nextPageUrl', () => {

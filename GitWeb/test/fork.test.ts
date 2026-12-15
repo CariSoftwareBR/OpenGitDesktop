@@ -316,3 +316,17 @@ describe('syncing a fork with its original', () => {
     expect(git(local, 'rev-parse', 'main')).toBe(git(original, 'rev-parse', 'main'))
   })
 })
+
+describe('typed GitHub host', () => {
+  it('is refused with a translated message before any request or save', async () => {
+    const { saveToken, listUserReposWithToken } = await import('../src/main/githubApi')
+    const { saveSecret } = await import('../src/main/credentials')
+    vi.mocked(httpFetch).mockClear()
+    for (const host of ['api.github.com@evil.com', 'evil.com/x', 'evil.com\\.github.com']) {
+      await expect(saveToken(host, 'ghp_x')).rejects.toThrow(/github\.com ou github\.empresa\.com/)
+      await expect(listUserReposWithToken(host, 'ghp_x')).rejects.toThrow(/github\.com ou github\.empresa\.com/)
+    }
+    expect(httpFetch).not.toHaveBeenCalled()
+    expect(saveSecret).not.toHaveBeenCalled()
+  })
+})
