@@ -708,15 +708,15 @@ export async function resolveCaseCollision(cwd: string, keepPath: string, source
   if (source === CASE_COLLISION_DISK_SOURCE) {
     if (!diskPath) throw new Error(t.caseCollisionNoDiskFile(keepPath))
     if (diskPath !== keepPath) await renameCaseOnly(cwd, diskPath, keepPath)
-    throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others], cwd), ['rm', '--cached'])
-    throwOnFailure(await runGit(['add', '--', keepPath], cwd), ['add'])
+    throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others.map(literalPath)], cwd), ['rm', '--cached'])
+    throwOnFailure(await runGit(['add', '--', literalPath(keepPath)], cwd), ['add'])
     return
   }
 
   const chosen = group.find((e) => e.path === source)
   if (!chosen) throw new Error(t.caseCollisionGone(source))
   // Index first: if it fails, the file on disk is still untouched.
-  throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others], cwd), ['rm', '--cached'])
+  throwOnFailure(await runGit(['rm', '--cached', '-q', '--', ...others.map(literalPath)], cwd), ['rm', '--cached'])
   throwOnFailure(
     await runGit(['update-index', '--cacheinfo', `${chosen.mode},${chosen.blob},${keepPath}`], cwd),
     ['update-index']
@@ -731,6 +731,10 @@ export async function resolveCaseCollision(cwd: string, keepPath: string, source
       try {
         await shell.trashItem(target)
       } catch {
+        // Put every version back in the index exactly as it was (not reset to
+        // HEAD, which may lack them), so a retry still finds the collision.
+        const entries = group.map((e) => `${e.mode} ${e.blob} ${e.stage}\t${e.path}\0`).join('')
+        await runGit(['update-index', '-z', '--index-info'], cwd, { stdin: entries })
         throw new Error(t.caseCollisionTrashFailed(diskPath))
       }
     }
@@ -824,7 +828,7 @@ export async function discardFiles(paths: string[], cwd: string, statusByPath: M
 }
 
 export async function getDiff(path: string, cwd: string, staged: boolean): Promise<string> {
-  const args = staged ? ['diff', '--cached', '-U3', '--', path] : ['diff', '-U3', '--', path]
+  const args = staged ? ['diff', '--cached', '-U3', '--', literalPath(path)] : ['diff', '-U3', '--', literalPath(path)]
   const result = await readGit(args, cwd)
   throwOnFailure(result, args)
   return result.stdout
@@ -1202,7 +1206,7 @@ function parseCommitRecords(stdout: string): CommitSummary[] {
 export async function getLog(cwd: string, limit = 100, path?: string): Promise<CommitSummary[]> {
   const format = LOG_FORMAT_FIELDS.join(FS)
   const args = ['log', `--pretty=format:${format}${RS}`, `-n`, String(limit)]
-  if (path?.trim()) args.push('--', path.trim())
+  if (path?.trim()) args.push('--', literalPath(path.trim()))
   const result = await readGit(args, cwd)
   if (result.exitCode !== 0) {
     // Empty repo with no commits yet is not an error condition for the UI.
@@ -1283,7 +1287,7 @@ export async function getCommitDiff(hash: string, path: string, cwd: string): Pr
   assertNotOption(hash, tMain().git.labels.commitRef)
   // Same first-parent handling as getCommitPatch/getCommitFiles — a plain
   // `git show` on a merge commit prints no diff at all.
-  const result = await runShowWithMergeDiff(['-U3', '--pretty=format:', hash, '--', path], cwd)
+  const result = await runShowWithMergeDiff(['-U3', '--pretty=format:', hash, '--', literalPath(path)], cwd)
   throwOnFailure(result, ['show'])
   return result.stdout
 }
@@ -2373,12 +2377,13 @@ export async function readRepoFile(cwd: string, relativePath: string): Promise<s
  * can never show a file that readFileForAgent would refuse.
  */
 export async function listRepoFiles(cwd: string, pattern?: string): Promise<string[]> {
-  const args = ['ls-files', '--cached', '--others', '--exclude-standard']
+  // -z: names come raw, not quoted ("caf\303\251.txt") and not trimmed.
+  const args = ['ls-files', '-z', '--cached', '--others', '--exclude-standard']
   // After `--` so a pattern starting with "-" cannot be read as an option.
   if (pattern?.trim()) args.push('--', pattern.trim())
   const result = await readGit(args, cwd)
   throwOnFailure(result, args)
-  return result.stdout.split('\n').map((line) => line.trim()).filter(Boolean)
+  return result.stdout.split('\0').filter(Boolean)
 }
 
 /**
@@ -2442,7 +2447,7 @@ export async function locateFileInHistory(cwd: string, relativePath: string): Pr
   const touching = await readGit(
     [
       'log', '--full-history', '--diff-merges=first-parent', '--no-patch',
-      '--diff-filter=d', '--format=%H%x09%h%x09%s', ...UNPUBLISHED_RANGE, '--', path
+      '--diff-filter=d', '--format=%H%x09%h%x09%s', ...UNPUBLISHED_RANGE, '--', literalPath(path)
     ],
     cwd
   )
@@ -2477,7 +2482,7 @@ export async function locateFileInHistory(cwd: string, relativePath: string): Pr
     }
   }
 
-  const remoteResult = await readGit(['log', '-1', '--format=%h', '--remotes', '--', path], cwd)
+  const remoteResult = await readGit(['log', '-1', '--format=%h', '--remotes', '--', literalPath(path)], cwd)
   const onRemote = remoteResult.exitCode === 0 && remoteResult.stdout.trim() !== ''
 
   let existsOnDisk = true
@@ -2486,7 +2491,7 @@ export async function locateFileInHistory(cwd: string, relativePath: string): Pr
   } catch {
     existsOnDisk = false
   }
-  const inIndex = (await readGit(['ls-files', '--error-unmatch', '--', path], cwd)).exitCode === 0
+  const inIndex = (await readGit(['ls-files', '--error-unmatch', '--', literalPath(path)], cwd)).exitCode === 0
 
   return { path, upstream, localCommits, undoCount, onRemote, existsOnDisk, inIndex }
 }
@@ -2636,7 +2641,7 @@ async function getUnpublishedHashes(cwd: string): Promise<Set<string> | null> {
 export async function getGraphLog(cwd: string, limit = 400, path?: string, allBranches = false): Promise<GraphCommit[]> {
   const format = [...LOG_FORMAT_FIELDS, '%P', '%D'].join(FS)
   const args = ['log', '--date-order', '--decorate=full', `--pretty=format:${format}${RS}`, '-n', String(limit)]
-  if (path?.trim()) args.push('HEAD', '--', path.trim())
+  if (path?.trim()) args.push('HEAD', '--', literalPath(path.trim()))
   else if (allBranches) args.push('--branches', '--remotes', '--tags', 'HEAD')
   else args.push('HEAD')
   const [result, unpublished] = await Promise.all([readGit(args, cwd), getUnpublishedHashes(cwd)])
@@ -2773,7 +2778,7 @@ export async function getFileTimeline(cwd: string, relativePath: string, limit =
   const path = normalizeGitIgnorePattern(relativePath)
   resolveWithinRepo(cwd, path)
   const format = `${RS}${LOG_FORMAT_FIELDS.join(FS)}${GS}`
-  const result = await readGit(['log', '--follow', '-n', String(limit), `--pretty=format:${format}`, '--numstat', '--', path], cwd)
+  const result = await readGit(['log', '--follow', '-n', String(limit), `--pretty=format:${format}`, '--numstat', '--', literalPath(path)], cwd)
   if (result.exitCode !== 0) {
     if (/does not have any commits yet|unknown revision/i.test(result.stderr)) return []
     throwOnFailure(result, ['log', '--follow'])
