@@ -2218,10 +2218,11 @@ export async function pushStash(cwd: string, message: string): Promise<void> {
  */
 export async function getStashPatch(cwd: string, ref: string): Promise<string> {
   assertNotOption(ref, tMain().git.labels.stashRef)
-  const withUntracked = await readGit(['stash', 'show', '-p', '--include-untracked', ref], cwd)
+  // core.quotePath=false keeps non-ASCII names unquoted, so splitPatchByFile reads their headers.
+  const withUntracked = await readGit(['-c', 'core.quotePath=false', 'stash', 'show', '-p', '--include-untracked', ref], cwd)
   if (withUntracked.exitCode === 0) return withUntracked.stdout
   if (!/unknown option|include-untracked/i.test(withUntracked.stderr)) throwOnFailure(withUntracked, ['stash', 'show'])
-  const plain = await readGit(['stash', 'show', '-p', ref], cwd)
+  const plain = await readGit(['-c', 'core.quotePath=false', 'stash', 'show', '-p', ref], cwd)
   throwOnFailure(plain, ['stash', 'show'])
   return plain.stdout
 }
