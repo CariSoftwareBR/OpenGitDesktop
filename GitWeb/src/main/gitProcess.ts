@@ -2967,7 +2967,7 @@ export async function getBranchOverview(cwd: string): Promise<BranchOverview[]> 
 
 /** Line churn since `sinceDays` ago (or the whole history when null), merges left out. */
 export async function getRepoChurn(cwd: string, sinceDays: number | null, limit = 3000): Promise<RepoChurn> {
-  const args = ['log', '--no-merges', '-n', String(limit), '--numstat', `--format=${RS}%aI`]
+  const args = ['log', '--no-merges', '-n', String(limit), '-z', '--numstat', `--format=${RS}%aI`]
   if (sinceDays !== null) args.push(`--since=${Math.max(1, Math.round(sinceDays))}.days.ago`)
   const result = await readGit(args, cwd)
   if (result.exitCode !== 0) {

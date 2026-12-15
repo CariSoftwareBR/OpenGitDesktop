@@ -18,6 +18,7 @@ const {
   getLocalRebaseInfo,
   getLogWithStats,
   getRefsContaining,
+  getRepoChurn,
   listTags,
   runLocalRebase
 } = await import('../src/main/gitProcess')
@@ -203,6 +204,16 @@ describe('git history features', () => {
     } finally {
       rmSync(sha, { recursive: true, force: true })
     }
+  })
+
+  it('reports churn with accented names and renames as git wrote them', async () => {
+    commitFile(repo, 'café.txt', 'a\n', 'accent')
+    git(repo, 'mv', 'a.txt', 'b.txt')
+    commitFile(repo, 'café.txt', 'a\nb\n', 'rename and edit')
+    const churn = await getRepoChurn(repo, null)
+    expect(churn.commits).toHaveLength(4)
+    const hotspots = Object.fromEntries(churn.hotspots.map((h) => [h.path, h.commits]))
+    expect(hotspots).toEqual({ 'a.txt': 2, 'b.txt': 1, 'café.txt': 2 })
   })
 
   it('creates annotated tags and finds the latest one', async () => {

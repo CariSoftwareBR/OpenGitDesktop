@@ -210,34 +210,24 @@ export function parseBranchOverview(out: string): BranchOverview[] {
     })
 }
 
-/** "src/{old => new}/a.ts" and "old.ts => new.ts" both resolve to the new path. */
-export function renamedPath(path: string): string {
-  const braced = path.replace(/\{([^{}]*) => ([^{}]*)\}/g, (_m, _from: string, to: string) => to)
-  const plain = braced.includes(' => ') ? braced.split(' => ').pop() ?? braced : braced
-  return plain.replace(/\/{2,}/g, '/').replace(/^\//, '')
-}
-
 /**
- * `git log --numstat --format=\x1e%aI`: one record per commit, its date then
- * numstat lines. Returns per-commit totals and the most-touched files.
+ * `git log -z --numstat --format=\x1e%aI`: one record per commit, its date and
+ * a NUL, then a newline and the `--numstat -z` rows (see parseNumstatZ).
+ * Returns per-commit totals and the most-touched files.
  */
 export function parseChurnLog(out: string, limit: number, hotspotCount = 12): RepoChurn {
   const records = out.split('\x1e').filter((record) => record.trim())
   const commits: ChurnPoint[] = []
   const files = new Map<string, FileHotspot>()
   for (const record of records) {
-    const lines = record.split('\n')
-    const date = lines[0].trim()
+    const end = record.indexOf('\0')
+    const date = (end === -1 ? record : record.slice(0, end)).trim()
     let additions = 0
     let deletions = 0
-    for (const line of lines.slice(1)) {
-      const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line)
-      if (!match) continue
-      const adds = match[1] === '-' ? 0 : Number(match[1])
-      const dels = match[2] === '-' ? 0 : Number(match[2])
+    const rows = end === -1 ? [] : parseNumstatZ(record.slice(end + 1).replace(/^\n/, ''))
+    for (const { path, additions: adds, deletions: dels } of rows) {
       additions += adds
       deletions += dels
-      const path = renamedPath(match[3])
       const entry = files.get(path)
       if (entry) {
         entry.commits++
