@@ -35,10 +35,15 @@ export function parseGitHubRemote(url: string): RemoteInfo | null {
 
 // The host is pasted into https://{host}/... with the token attached, so
 // `@`, `/`, `\`, `?` or `#` in it would send that token somewhere else.
+export function isValidGitHubHost(host: string): boolean {
+  return /^[a-z0-9.-]+(:\d+)?$/.test(host.trim().toLowerCase())
+}
+
+// A host the user types is checked with a translated message where it comes
+// in (githubApi); reaching this throw means a caller skipped that check.
 function normalizeHost(host: string): string {
-  const normalized = host.trim().toLowerCase()
-  if (!/^[a-z0-9.-]+(:\d+)?$/.test(normalized)) throw new Error(`Host do GitHub inválido: "${host}"`)
-  return normalized
+  if (!isValidGitHubHost(host)) throw new Error(`Host do GitHub inválido: "${host}"`)
+  return host.trim().toLowerCase()
 }
 
 export function apiBaseForHost(host: string): string {

@@ -187,6 +187,7 @@ const ptBR = {
     collaboratorsForbidden: (reason: string) =>
       `A organização não liberou a lista de colaboradores para este login. Peça a um administrador da organização para aprovar o app ou, se você entrou com um token, confira o acesso dele. (${reason})`,
     tokenRequired: 'Informe um token.',
+    invalidHost: (host: string) => `Host do GitHub inválido: "${host}". Use só o nome, como github.com ou github.empresa.com.`,
     deviceFlowGithubOnly:
       'OAuth Device Flow só é suportado em github.com. Para GitHub Enterprise, use um Personal Access Token.',
     deviceFlowStartFailed: (status: number) => `GitHub respondeu ${status} ao iniciar o login por OAuth.`,
@@ -390,6 +391,7 @@ const en: MainMessages = {
     collaboratorsForbidden: (reason) =>
       `The organization did not allow this sign-in to read the collaborator list. Ask an organization admin to approve the app or, if you signed in with a token, check its access. (${reason})`,
     tokenRequired: 'Enter a token.',
+    invalidHost: (host: string) => `Invalid GitHub host: "${host}". Use just the name, such as github.com or github.company.com.`,
     deviceFlowGithubOnly:
       'OAuth Device Flow is only supported on github.com. For GitHub Enterprise, use a Personal Access Token.',
     deviceFlowStartFailed: (status) => `GitHub responded ${status} when starting the OAuth sign-in.`,
@@ -592,6 +594,7 @@ const es: MainMessages = {
     collaboratorsForbidden: (reason) =>
       `La organización no permitió a este inicio de sesión leer la lista de colaboradores. Pide a un administrador de la organización que apruebe la app o, si entraste con un token, revisa su acceso. (${reason})`,
     tokenRequired: 'Introduce un token.',
+    invalidHost: (host: string) => `Host de GitHub no válido: "${host}". Usa solo el nombre, como github.com o github.empresa.com.`,
     deviceFlowGithubOnly:
       'OAuth Device Flow solo es compatible con github.com. Para GitHub Enterprise, usa un Personal Access Token.',
     deviceFlowStartFailed: (status) => `GitHub respondió ${status} al iniciar el inicio de sesión por OAuth.`,

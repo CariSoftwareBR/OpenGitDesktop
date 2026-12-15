@@ -1,4 +1,4 @@
-import { apiBaseForHost, credentialKey, graphqlUrlForHost, nextPageUrl } from '../shared/githubRemote'
+import { apiBaseForHost, credentialKey, graphqlUrlForHost, isValidGitHubHost, nextPageUrl } from '../shared/githubRemote'
 import { isSameOrigin } from '../shared/sameOrigin'
 import { getSecret, saveSecret, deleteSecret } from './credentials'
 import { httpFetch } from './httpFetch'
@@ -244,8 +244,15 @@ export async function fetchUser(host: string, token: string): Promise<GitHubUser
   return toUser(await request<ApiUser>(host, '/user', token))
 }
 
+// Where the user types the host (a GitHub Enterprise name) instead of it being
+// parsed from a remote: refused with a message in the app's language.
+function assertTypedHost(host: string): void {
+  if (!isValidGitHubHost(host)) throw new Error(tMain().github.invalidHost(host))
+}
+
 /** Persists a token only after it proves valid, so a typo never gets stored. */
 export async function saveToken(host: string, token: string): Promise<GitHubUser> {
+  assertTypedHost(host)
   const trimmed = token.trim()
   if (!trimmed) throw new Error(tMain().github.tokenRequired)
   const user = await fetchUser(host, trimmed)
@@ -313,6 +320,7 @@ export async function listUserRepos(host: string): Promise<GitHubRepoSummary[]> 
  * takes the token instead of reading the store — and never persists it.
  */
 export async function listUserReposWithToken(host: string, token: string): Promise<GitHubRepoSummary[]> {
+  assertTypedHost(host)
   const repos = await requestAll<ApiRepo>(host, '/user/repos?per_page=100&sort=updated', token.trim())
   return repos.map(toRepo)
 }
