@@ -1,14 +1,33 @@
 import { execFileSync } from 'child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+const electronShell = vi.hoisted(() => ({ trashItem: vi.fn(), openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }))
+vi.mock('electron', () => ({ shell: electronShell }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
-const { discardFiles, getBranches, getCommitFiles, getRemoteBranches, getStatus, readFileForAgent, stageFiles, switchBranch, unstageFiles } =
-  await import('../src/main/gitProcess')
+const {
+  addToGitIgnore,
+  discardFiles,
+  getBranches,
+  getCommitFiles,
+  getDiff,
+  getLog,
+  getRemoteBranches,
+  getStatus,
+  listRepoFiles,
+  readFileForAgent,
+  readRepoFile,
+  resolveConflictWithSide,
+  setGitIdentity,
+  stageFiles,
+  switchBranch,
+  unstageFiles,
+  writeRepoFile
+} = await import('../src/main/gitProcess')
+const { openPath, showItemInFolder } = await import('../src/main/shell')
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -150,5 +169,122 @@ describe('readFileForAgent', () => {
     write('secret.env.local', 'TOKEN=1\n')
     if (!existsSync(join(repo, 'SECRET~1.LOC'))) return // short names off on this volume
     await expect(readFileForAgent(repo, 'SECRET~1.LOC')).rejects.toThrow()
+  })
+
+  it('refuses a file too large to hold in memory', async () => {
+    writeFileSync(join(repo, 'dump.sql'), Buffer.alloc(11 * 1024 * 1024, 'a'))
+    await expect(readFileForAgent(repo, 'dump.sql')).rejects.toThrow(/grande demais/)
+  })
+})
+
+describe('diff and log of a file name that looks like a glob', () => {
+  it('reads only the named file, not the ones the glob would match', async () => {
+    write('file[1].txt', 'a\n')
+    write('file1.txt', 'a\n')
+    commitAll('initial')
+    write('file1.txt', 'b\n')
+    commitAll('only file1')
+    write('file1.txt', 'c\n')
+
+    expect(await getDiff('file[1].txt', repo, false)).toBe('')
+    expect((await getLog(repo, 10, 'file[1].txt')).map((c) => c.summary)).toEqual(['initial'])
+  })
+})
+
+describe('listRepoFiles', () => {
+  it('gives non-ASCII names and leading spaces as they are', async () => {
+    write('café.txt', 'x\n')
+    write(' lead.txt', 'x\n')
+    commitAll('initial')
+    write('nova ação.txt', 'y\n')
+    expect((await listRepoFiles(repo)).sort()).toEqual([' lead.txt', 'café.txt', 'nova ação.txt'].sort())
+  })
+})
+
+describe('readRepoFile and writeRepoFile', () => {
+  it('refuse the git internals in .git', async () => {
+    await expect(readRepoFile(repo, '.git/config')).rejects.toThrow(/dentro de \.git/)
+    await expect(writeRepoFile(repo, 'src/../.git/hooks/pre-commit', 'x')).rejects.toThrow(/dentro de \.git/)
+    expect(existsSync(join(repo, '.git', 'hooks', 'pre-commit'))).toBe(false)
+  })
+
+  it('refuse a link to a missing folder out of the repo, without creating it', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'ogd-outside-'))
+    const missing = join(outside, 'missing')
+    try {
+      symlinkSync(missing, join(repo, 'leak'), process.platform === 'win32' ? 'junction' : 'dir')
+      await expect(writeRepoFile(repo, 'leak/x.txt', 'x')).rejects.toThrow(/fora do repositório/)
+      expect(existsSync(missing)).toBe(false)
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('addToGitIgnore', () => {
+  let outside: string
+  beforeEach(() => {
+    outside = mkdtempSync(join(tmpdir(), 'ogd-outside-'))
+  })
+  afterEach(() => {
+    rmSync(outside, { recursive: true, force: true })
+  })
+
+  it('refuses a pattern with a line break, and adds a plain one', async () => {
+    expect((await addToGitIgnore(repo, ['a.log\n!secret.env'])).success).toBe(false)
+    expect(existsSync(join(repo, '.gitignore'))).toBe(false)
+    expect((await addToGitIgnore(repo, ['a.log'])).success).toBe(true)
+    expect(read('.gitignore')).toBe('a.log\n')
+  })
+
+  it('refuses a .gitignore that links out of the repo, leaving its target alone', async ({ skip }) => {
+    const target = join(outside, 'gitconfig')
+    writeFileSync(target, 'keep\n')
+    try {
+      symlinkSync(target, join(repo, '.gitignore'), 'file')
+    } catch {
+      skip() // file symlinks need extra rights on Windows
+    }
+    expect((await addToGitIgnore(repo, ['*.log'])).success).toBe(false)
+    expect(readFileSync(target, 'utf8')).toBe('keep\n')
+  })
+
+  it('does not create the missing target of a .gitignore link', async ({ skip }) => {
+    const target = join(outside, 'missing')
+    try {
+      symlinkSync(target, join(repo, '.gitignore'), 'file')
+    } catch {
+      skip()
+    }
+    expect((await addToGitIgnore(repo, ['*.log'])).success).toBe(false)
+    expect(existsSync(target)).toBe(false)
+  })
+})
+
+describe('enum arguments from the renderer', () => {
+  it('refuses an unknown identity scope and conflict side', async () => {
+    write('a.txt', 'a\n')
+    commitAll('initial')
+    await expect(setGitIdentity(repo, 'file=evil' as 'local', { name: 'x' })).rejects.toThrow(/Valor inválido/)
+    expect(existsSync(join(repo, 'evil'))).toBe(false)
+    await expect(resolveConflictWithSide(repo, 'a.txt', 'base' as 'ours')).rejects.toThrow(/Valor inválido/)
+    expect(git(repo, 'ls-files', 'a.txt')).toBe('a.txt')
+  })
+})
+
+describe('shell', () => {
+  it('does not open or reveal a file reached through a link out of the repo', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'ogd-outside-'))
+    try {
+      writeFileSync(join(outside, 'run.cmd'), 'x')
+      symlinkSync(outside, join(repo, 'leak'), process.platform === 'win32' ? 'junction' : 'dir')
+      await expect(openPath(repo, 'leak/run.cmd')).rejects.toThrow(/fora do repositório/)
+      await expect(openPath(repo, 'leak/gone.txt')).rejects.toThrow(/fora do repositório/)
+      await expect(showItemInFolder(repo, 'leak/run.cmd')).rejects.toThrow(/fora do repositório/)
+      expect(electronShell.openPath).not.toHaveBeenCalled()
+      expect(electronShell.showItemInFolder).not.toHaveBeenCalled()
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
   })
 })

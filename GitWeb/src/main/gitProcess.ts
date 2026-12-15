@@ -1321,6 +1321,8 @@ export async function setGitIdentity(
   scope: 'local' | 'global',
   values: { name?: string; email?: string }
 ): Promise<void> {
+  // Interpolated into the option: "file=<path>" would write any config file.
+  if (scope !== 'local' && scope !== 'global') throw new Error(tMain().git.invalidValue(String(scope)))
   if (values.name) throwOnFailure(await runGit(['config', `--${scope}`, 'user.name', values.name], cwd), ['config'])
   if (values.email) throwOnFailure(await runGit(['config', `--${scope}`, 'user.email', values.email], cwd), ['config'])
 }
@@ -2192,6 +2194,8 @@ export async function getConflictSides(cwd: string, relativePath: string): Promi
  * side deleted it, keeping it means accepting the deletion.
  */
 export async function resolveConflictWithSide(cwd: string, relativePath: string, side: ConflictSide): Promise<void> {
+  // Anything else would land in the `git rm` branch below.
+  if (side !== 'ours' && side !== 'theirs') throw new Error(tMain().git.invalidValue(String(side)))
   const sides = await getConflictSides(cwd, relativePath)
   if (sides[side]) {
     throwOnFailure(await runGit(['checkout', `--${side}`, '--', literalPath(relativePath)], cwd), ['checkout', `--${side}`])
@@ -2333,7 +2337,7 @@ export async function realRepoRelativePath(cwd: string, relativePath: string): P
   return toRepoRelative(await realpath(resolve(cwd)), await resolveRealWithinRepo(cwd, relativePath))
 }
 
-async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise<string> {
+export async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise<string> {
   const lexical = resolveWithinRepo(cwd, relativePath)
   const realRoot = await realpath(resolve(cwd))
 
@@ -2349,6 +2353,11 @@ async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise
       return target
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      // There but unresolvable: a link to a missing target, which a write
+      // would create wherever the link points.
+      if (await lstat(existing).then(() => true, () => false)) {
+        throw new Error(tMain().paths.outsideRepo(relativePath), { cause: err })
+      }
       const parent = dirname(existing)
       if (parent === existing) throw err
       suffix = suffix ? join(basename(existing), suffix) : basename(existing)
@@ -2357,11 +2366,28 @@ async function resolveRealWithinRepo(cwd: string, relativePath: string): Promise
   }
 }
 
+/**
+ * resolveRealWithinRepo, refusing the repo's own internals too (see
+ * isInsideGitDir): .git/config can hold a token, and a write to .git/config or
+ * .git/hooks runs code on the next git command.
+ */
+async function resolveRealOutsideGitDir(
+  cwd: string,
+  relativePath: string,
+  refusal: (path: string) => string
+): Promise<{ target: string; realRoot: string }> {
+  const target = await resolveRealWithinRepo(cwd, relativePath)
+  const realRoot = await realpath(resolve(cwd))
+  if (isInsideGitDir(realRoot, target)) throw new Error(refusal(relativePath))
+  return { target, realRoot }
+}
+
 export async function readRepoFile(cwd: string, relativePath: string): Promise<string> {
   // Same real-path check as writeRepoFile. A lexical join follows a symlink
   // (`notes.txt` → `~/.ssh/id_rsa`) out of the repo, and this reader feeds the
   // diff, conflict resolution and the fix proposal that goes to the model.
-  return readFile(await resolveRealWithinRepo(cwd, relativePath), 'utf-8')
+  const { target } = await resolveRealOutsideGitDir(cwd, relativePath, tMain().paths.insideGitDir)
+  return readFile(target, 'utf-8')
 }
 
 // --- Files the AI agent is allowed to see -----------------------------------
@@ -2520,19 +2546,22 @@ function isInsideGitDir(root: string, absoluteTarget: string): boolean {
     .some((segment) => segment.toLowerCase() === '.git')
 }
 
+// The model reads by line range and sees a few thousand characters at a time;
+// past this, the whole file would only sit in the main process's heap.
+const AGENT_READ_MAX_MB = 10
+
 export async function readFileForAgent(cwd: string, relativePath: string): Promise<string> {
   // Throws on anything outside the repo, and hands back the real (symlinks and
   // Windows aliases resolved) absolute path — which is what makes the .git
-  // check below safe to do by segment.
-  const target = await resolveRealWithinRepo(cwd, relativePath)
-  const realRoot = await realpath(resolve(cwd))
-  if (isInsideGitDir(realRoot, target)) {
-    throw new Error(tMain().git.agentReadGitDir(relativePath))
-  }
+  // check safe to do by segment.
+  const { target, realRoot } = await resolveRealOutsideGitDir(cwd, relativePath, tMain().git.agentReadGitDir)
   // Both names: a symlink or a Windows short name ("SECRET~1.LOC") is not what
   // .gitignore lists, but the file it reads is.
   if ((await isPathIgnored(cwd, relativePath)) || (await isPathIgnored(cwd, toRepoRelative(realRoot, target)))) {
     throw new Error(tMain().git.agentReadIgnored(relativePath))
+  }
+  if ((await stat(target)).size > AGENT_READ_MAX_MB * 1024 * 1024) {
+    throw new Error(tMain().git.agentReadTooLarge(relativePath, AGENT_READ_MAX_MB))
   }
   const content = await readFile(target, 'utf-8')
   if (looksBinary(content)) {
@@ -2544,7 +2573,7 @@ export async function readFileForAgent(cwd: string, relativePath: string): Promi
 export async function writeRepoFile(cwd: string, relativePath: string, content: string): Promise<void> {
   // Real path, so a symlinked file or folder in the repo cannot redirect the
   // write (a conflict resolution or an AI-proposed fix) outside of it.
-  const target = await resolveRealWithinRepo(cwd, relativePath)
+  const { target } = await resolveRealOutsideGitDir(cwd, relativePath, tMain().paths.insideGitDir)
   await mkdir(dirname(target), { recursive: true })
   await writeFile(target, content, 'utf-8')
 }
@@ -2565,18 +2594,21 @@ export async function addToGitIgnore(
   cwd: string,
   patterns: string[]
 ): Promise<{ success: boolean; message: string }> {
+  // A line break would slip extra rules (a "!" negation, say) into the file.
+  if (patterns.some((p) => /[\r\n]/.test(p))) return { success: false, message: tMain().git.gitignorePatternMultiline }
   const normalized = [...new Set(patterns.map(normalizeGitIgnorePattern).filter(Boolean))]
   if (normalized.length === 0) return { success: true, message: '' }
 
   try {
-    const gitignorePath = join(cwd, '.gitignore')
+    // Through readRepoFile/writeRepoFile: a .gitignore committed as a link to a
+    // file outside the repo (~/.gitconfig) is refused, not appended to.
     let existingText = ''
     const existing = new Set<string>()
     try {
-      existingText = await readFile(gitignorePath, 'utf-8')
+      existingText = await readRepoFile(cwd, '.gitignore')
       for (const line of existingText.split('\n')) existing.add(line.trim())
-    } catch {
-      // .gitignore may not exist yet
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
     }
 
     const toAdd = normalized.filter((p) => !existing.has(p))
@@ -2587,7 +2619,7 @@ export async function addToGitIgnore(
     let next = existingText
     if (next.length > 0 && !next.endsWith('\n')) next += '\n'
     next += toAdd.map((p) => `${p}\n`).join('')
-    await writeFile(gitignorePath, next, 'utf-8')
+    await writeRepoFile(cwd, '.gitignore', next)
     return { success: true, message: tMain().git.gitignoreAdded(toAdd.join(', ')) }
   } catch (err) {
     return { success: false, message: err instanceof Error ? err.message : String(err) }
