@@ -1,4 +1,5 @@
 import { apiBaseForHost, credentialKey, graphqlUrlForHost, nextPageUrl } from '../shared/githubRemote'
+import { isSameOrigin } from '../shared/sameOrigin'
 import { getSecret, saveSecret, deleteSecret } from './credentials'
 import { httpFetch } from './httpFetch'
 import { tMain } from './i18n'
@@ -152,7 +153,7 @@ async function requestAll<T>(host: string, path: string, token: string, maxPages
     items.push(...data)
     // The token rides along on every page, so only follow links that stay on
     // the API host we were asked to talk to.
-    url = next && new URL(next).origin === new URL(base).origin ? next : null
+    url = next && isSameOrigin(next, base) ? next : null
   }
   return items
 }

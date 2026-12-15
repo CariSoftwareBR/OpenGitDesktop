@@ -1,5 +1,6 @@
 import { net } from 'electron'
 import { tMain } from './i18n'
+import { isSameOrigin } from '../shared/sameOrigin'
 import http from 'node:http'
 import https from 'node:https'
 import type { RequestOptions as HttpRequestOptions } from 'node:http'
@@ -148,94 +149,177 @@ function nodeRequest(url: string, init?: RequestInit): Promise<Response> {
   }
 
   return new Promise((resolve, reject) => {
-    if (init?.signal?.aborted) {
-      reject(init.signal.reason instanceof Error ? init.signal.reason : new DOMException('Aborted', 'AbortError'))
-      return
-    }
-
-    const req = lib.request(options, (res) => {
-      const chunks: Buffer[] = []
-      res.on('data', (chunk) => chunks.push(chunk as Buffer))
-      res.on('end', () => {
-        const responseHeaders = new Headers()
-        for (const [key, value] of Object.entries(res.headers)) {
-          if (typeof value === 'string') responseHeaders.set(key, value)
-          else if (Array.isArray(value)) responseHeaders.set(key, value.join(', '))
-        }
-        resolve(
-          new Response(Buffer.concat(chunks), {
-            status: res.statusCode ?? 0,
-            statusText: res.statusMessage ?? '',
-            headers: responseHeaders
-          })
-        )
-      })
-    })
-
-    const onAbort = (): void => {
-      req.destroy()
-      // The reason tells a timeout (TimeoutError) apart from a user cancel.
-      const reason = init?.signal?.reason
-      reject(reason instanceof Error ? reason : new DOMException('Aborted', 'AbortError'))
-    }
-    init?.signal?.addEventListener('abort', onAbort, { once: true })
-    req.on('error', (err) => {
-      init?.signal?.removeEventListener('abort', onAbort)
-      reject(err)
-    })
-    req.on('close', () => init?.signal?.removeEventListener('abort', onAbort))
-    if (body) req.write(body)
-    req.end()
+    const req = lib.request(options, (res) => bufferResponse(res, method, settle))
+    const settle = dispatch(req, () => req.destroy(), body, init?.signal, resolve, reject)
   })
 }
 
-async function chromiumFetch(url: string, init?: RequestInit): Promise<Response> {
-  return await net.fetch(url, init)
+// net.fetch cannot hand a redirect back: with redirect 'manual' it rejects
+// ("Redirect was cancelled", Electron 45), and with 'follow' it replays every
+// header, Authorization included, to whatever origin the Location names.
+// net.request, which it is built on, reports the hop, so the 3xx comes back as
+// the response — as nodeRequest already does — and httpFetch decides.
+function chromiumFetch(url: string, init?: RequestInit): Promise<Response> {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  // credentials and cache as net.fetch passes them on.
+  const req = net.request({ url, method, redirect: 'manual', credentials: 'include', cache: init?.cache })
+  for (const [name, value] of new Headers(init?.headers)) req.setHeader(name, value)
+  return new Promise((resolve, reject) => {
+    const body = typeof init?.body === 'string' ? init.body : undefined
+    const settle = dispatch(req, () => req.abort(), body, init?.signal, resolve, reject)
+    req.on('response', (res) => bufferResponse(res, method, settle))
+    req.on('redirect', (status, _method, _url, headers) => {
+      req.abort()
+      settle(new Response(null, { status, headers: toHeaders(headers) }))
+    })
+  })
 }
 
-// Neither Chromium's net.fetch nor the raw Node http/https path below has any
+type RawHeaders = Record<string, string | string[] | undefined>
+
+function toHeaders(raw: RawHeaders): Headers {
+  const headers = new Headers()
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === 'string') headers.set(key, value)
+    else if (Array.isArray(value)) headers.set(key, value.join(', '))
+  }
+  return headers
+}
+
+/** Reads a Node or Electron IncomingMessage to the end into a fetch Response. */
+function bufferResponse(
+  res: {
+    statusCode?: number
+    statusMessage?: string
+    headers: RawHeaders
+    on(event: 'data', listener: (chunk: Buffer) => void): unknown
+    on(event: 'end', listener: () => void): unknown
+  },
+  method: string,
+  resolve: (response: Response) => void
+): void {
+  const chunks: Buffer[] = []
+  res.on('data', (chunk) => chunks.push(chunk))
+  res.on('end', () => {
+    const status = res.statusCode ?? 0
+    // Response refuses any body, even an empty one, for these.
+    const noBody = method === 'HEAD' || status === 204 || status === 205 || status === 304
+    resolve(
+      new Response(noBody ? null : Buffer.concat(chunks), {
+        status,
+        statusText: res.statusMessage ?? '',
+        headers: toHeaders(res.headers)
+      })
+    )
+  })
+}
+
+/**
+ * Sends the body and ties the request to the caller's signal, for either stack.
+ * Returns the resolve to settle with, which also lets go of the signal: not on
+ * 'close', which Electron's request emits as soon as the body is written.
+ */
+function dispatch(
+  req: {
+    on(event: 'error', listener: (err: Error) => void): unknown
+    write(chunk: string): unknown
+    end(): unknown
+  },
+  cancel: () => void,
+  body: string | undefined,
+  signal: AbortSignal | null | undefined,
+  resolve: (response: Response) => void,
+  reject: (reason: unknown) => void
+): (response: Response) => void {
+  const onAbort = (): void => {
+    cancel()
+    // The reason tells a timeout (TimeoutError) apart from a user cancel.
+    reject(signal?.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'))
+  }
+  const detach = (): void => signal?.removeEventListener('abort', onAbort)
+  req.on('error', (err) => {
+    detach()
+    reject(err)
+  })
+  if (signal?.aborted) {
+    onAbort()
+  } else {
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (body) req.write(body)
+    req.end()
+  }
+  return (response) => {
+    detach()
+    resolve(response)
+  }
+}
+
+// Neither Chromium's net.request nor the raw Node http/https path below has any
 // built-in cap on how long a request can hang — a stalled connection (flaky
 // network, a slow endpoint) would otherwise leave the caller's promise
 // pending forever with zero feedback. A caller-supplied signal (e.g. a "stop"
 // button) is preserved and combined with this timeout, not replaced by it.
 const DEFAULT_TIMEOUT_MS = 30_000
+const MAX_REDIRECTS = 5
 
 export async function httpFetch(
   input: string | URL,
   init?: RequestInit,
   options?: { timeoutMs?: number }
 ): Promise<Response> {
-  const url = typeof input === 'string' ? input : input.toString()
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const timeoutSignal = AbortSignal.timeout(timeoutMs)
-  const timedInit: RequestInit = {
+
+  const send = async (url: string, sendInit: RequestInit): Promise<Response> => {
+    const method = (sendInit.method ?? 'GET').toUpperCase()
+    const order = isPrivateOrLocalUrl(url)
+      ? [nodeRequest, chromiumFetch]
+      : [chromiumFetch, nodeRequest]
+
+    let lastError: unknown
+    for (let i = 0; i < order.length; i++) {
+      try {
+        return await order[i](url, sendInit)
+      } catch (err) {
+        // Checked on the signal itself: net.fetch reports both a timeout and a
+        // user cancel as a plain AbortError, and only the latter is "cancelled".
+        if (timeoutSignal.aborted && !init?.signal?.aborted) {
+          throw new Error(tMain().network.requestTimedOut(originLabel(url), timeoutMs / 1000), { cause: err })
+        }
+        if (err instanceof Error && err.name === 'AbortError') throw err
+        lastError = err
+        const retry = i < order.length - 1 && isRetryableNetworkError(err)
+        if (retry) {
+          console.warn(`[httpFetch] ${method} ${originLabel(url)} failed via ${order[i].name}, retrying:`, err)
+          continue
+        }
+        break
+      }
+    }
+
+    throw new Error(describeNetworkError(lastError, url))
+  }
+
+  // Neither stack follows redirects on its own (see chromiumFetch); this does,
+  // the way fetch would, but only on the same origin: every header rides along,
+  // Authorization included. Anything else comes back as the 3xx it is.
+  let url = typeof input === 'string' ? input : input.toString()
+  let sendInit: RequestInit = {
     ...init,
     signal: init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
   }
-  const order = isPrivateOrLocalUrl(url)
-    ? [nodeRequest, chromiumFetch]
-    : [chromiumFetch, nodeRequest]
-
-  let lastError: unknown
-  for (let i = 0; i < order.length; i++) {
-    try {
-      return await order[i](url, timedInit)
-    } catch (err) {
-      // Checked on the signal itself: net.fetch reports both a timeout and a
-      // user cancel as a plain AbortError, and only the latter is "cancelled".
-      if (timeoutSignal.aborted && !init?.signal?.aborted) {
-        throw new Error(tMain().network.requestTimedOut(originLabel(url), timeoutMs / 1000), { cause: err })
-      }
-      if (err instanceof Error && err.name === 'AbortError') throw err
-      lastError = err
-      const retry = i < order.length - 1 && isRetryableNetworkError(err)
-      if (retry) {
-        console.warn(`[httpFetch] ${init?.method ?? 'GET'} ${originLabel(url)} failed via ${order[i].name}, retrying:`, err)
-        continue
-      }
-      break
+  for (let hops = 0; ; hops++) {
+    const response = await send(url, sendInit)
+    const location = response.headers.get('location')
+    const redirect = [301, 302, 303, 307, 308].includes(response.status)
+    if (!redirect || !location || hops === MAX_REDIRECTS || !isSameOrigin(location, url)) return response
+    const method = (sendInit.method ?? 'GET').toUpperCase()
+    if (
+      (response.status === 303 && method !== 'GET' && method !== 'HEAD') ||
+      ((response.status === 301 || response.status === 302) && method === 'POST')
+    ) {
+      sendInit = { ...sendInit, method: 'GET', body: undefined }
     }
+    url = new URL(location, url).toString()
   }
-
-  throw new Error(describeNetworkError(lastError, url))
 }
