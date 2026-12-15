@@ -24,7 +24,11 @@ async function serve(handler: http.RequestListener): Promise<string> {
 }
 
 function echo(at: string): http.RequestListener {
-  return (req, res) => res.end(JSON.stringify({ at, method: req.method, url: req.url, auth: req.headers.authorization ?? null }))
+  return (req, res) => {
+    // JSON, not HTML: the echoed request URL is data, never markup.
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ at, method: req.method, url: req.url, auth: req.headers.authorization ?? null }))
+  }
 }
 
 beforeEach(() => {
