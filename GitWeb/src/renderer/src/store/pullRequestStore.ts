@@ -85,6 +85,8 @@ async function ensurePullRequestStillOpen(remote: RemoteInfo, pr: PullRequest): 
 
 let detectRemoteGeneration = 0
 let syncBranchGeneration = 0
+// Overlapping list loads (filter switch, branch sync, login): only the latest one lands.
+let refreshPullRequestsSeq = 0
 
 /**
  * The open pull request whose head is `branch` in this repository. A PR from a
@@ -140,8 +142,12 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
 
   detectRemote: async () => {
     const generation = ++detectRemoteGeneration
+    // The previous repository's PR detail and branch sync must not land on this one.
+    selectPullRequestGeneration++
+    syncBranchGeneration++
     const repoPath = useRepoStore.getState().currentRepoPath
-    set({ remote: null, user: null, pullRequests: [], detail: null, error: null })
+    // Its loads were just invalidated, so none of them will clear isBusy.
+    set({ remote: null, user: null, pullRequests: [], detail: null, error: null, isBusy: false })
     if (!repoPath) return
 
     try {
@@ -234,6 +240,8 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     const { remote, user, stateFilter } = get()
     if (!remote || !user) return
     const generation = detectRemoteGeneration
+    const request = ++refreshPullRequestsSeq
+    const stale = (): boolean => request !== refreshPullRequestsSeq || generation !== detectRemoteGeneration
     set({ isBusy: true, error: null })
     try {
       const pullRequests = await window.api.github.listPullRequests(
@@ -242,23 +250,27 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         remote.repo,
         stateFilter
       )
-      if (generation !== detectRemoteGeneration) return
+      if (stale()) return
       set({ pullRequests })
     } catch (err) {
-      if (generation !== detectRemoteGeneration) return
+      if (stale()) return
       set({ error: describeError(err) })
     } finally {
-      if (generation === detectRemoteGeneration) set({ isBusy: false })
+      if (!stale()) set({ isBusy: false })
     }
   },
 
   createPullRequest: async (input) => {
     const { remote, user } = get()
     if (!remote || !user) return false
+    // Another repository opened meanwhile: the PR exists, but its list and selection are not on screen.
+    const generation = detectRemoteGeneration
     set({ isBusy: true, error: null })
     try {
       const created = await window.api.github.createPullRequest(remote.host, remote.owner, remote.repo, input)
+      if (generation !== detectRemoteGeneration) return true
       await get().refreshPullRequests()
+      if (generation !== detectRemoteGeneration) return true
       if (get().error) return false
       // Land on what was just created instead of an empty "select a PR" pane.
       // The list can lag a moment behind the create, so the new PR is added
@@ -269,7 +281,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       void get().selectPullRequest(created.number)
       return true
     } catch (err) {
-      set({ error: describeError(err) })
+      if (generation === detectRemoteGeneration) set({ error: describeError(err) })
       return false
     } finally {
       set({ isBusy: false })
@@ -411,7 +423,11 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         remote.repo,
         detail.pr.number
       )
-      set({ detail: { ...detail, pr: { ...detail.pr, ...pr }, comments: nextComments } })
+      // Over the detail on screen now, not the copy taken before the awaits.
+      const current = get().detail
+      if (current?.pr.number === detail.pr.number) {
+        set({ detail: { ...current, pr: { ...current.pr, ...pr }, comments: nextComments } })
+      }
     } catch (err) {
       await reportActionFailure(get, set, detail.pr, err)
     } finally {
