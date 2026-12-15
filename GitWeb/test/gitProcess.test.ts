@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process'
+import { execFileSync, type ChildProcess } from 'child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -174,6 +174,30 @@ describe('with real repositories', () => {
     expect(slowDone).toBe(true)
     expect(write.exitCode).toBe(0)
     await slow
+  })
+
+  it('a timed-out command fails only after git has exited, holding the repo queue until then', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let child: ChildProcess | undefined
+      let spawned!: () => void
+      const started = new Promise<void>((resolve) => (spawned = resolve))
+      const slow = runGit(['-c', 'alias.slow=!sleep 3', 'slow'], local, {
+        onSpawn: (c) => {
+          child = c
+          spawned()
+        }
+      })
+      const exitedWhenRejected = slow.then(
+        () => null,
+        () => child?.exitCode !== null || child?.signalCode !== null
+      )
+      await started
+      vi.advanceTimersByTime(10 * 60 * 1000)
+      expect(await exitedWhenRejected).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('locateFileInHistory: a file only in unpushed commits, deleted from disk', async () => {

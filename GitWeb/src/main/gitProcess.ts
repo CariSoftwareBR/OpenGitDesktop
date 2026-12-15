@@ -138,9 +138,12 @@ export function runGit(
       let stdout = ''
       let stderr = ''
       let spawnFailed = false
+      // The rejection waits for 'close': rejecting here would free the repo
+      // queue while git (or the transport helper it spawned) is still running.
+      let timedOut = false
       const timer = setTimeout(() => {
-        child.kill()
-        reject(new Error(tMain().paths.gitTimedOut(args.join(' '), Math.round(timeoutMs / 1000))))
+        timedOut = true
+        killProcessTree(child)
       }, timeoutMs)
 
       child.stdout.setEncoding('utf-8')
@@ -166,6 +169,10 @@ export function runGit(
         // A failed spawn still emits 'close' (-4058 on Windows); the rejection
         // above is the answer, even while it awaits the folder check.
         if (spawnFailed) return
+        if (timedOut) {
+          reject(new Error(tMain().paths.gitTimedOut(args.join(' '), Math.round(timeoutMs / 1000))))
+          return
+        }
         resolve({ stdout, stderr, exitCode })
       })
     })
@@ -345,6 +352,10 @@ export async function cloneRepository(
   const handleStderr = onProgress ? createCloneProgressParser(destination, onProgress) : undefined
   // Git runs from the parent, so it has to exist (e.g. a new account's folder).
   const firstCreated = await mkdir(parent, { recursive: true })
+  const undoClone = async (): Promise<void> => {
+    if (!preexisting) await removePartialClone(destination)
+    await removeCreatedFolders(parent, firstCreated)
+  }
 
   let result: GitResult
   try {
@@ -360,14 +371,17 @@ export async function cloneRepository(
         else activeClones.set(key, child)
       }
     })
+  } catch (err) {
+    // Timed out (git was killed mid-clone) or never spawned: same cleanup as a cancel.
+    await undoClone()
+    throw err
   } finally {
     activeClones.delete(key)
   }
 
   if (cancelledClones.has(key)) {
     cancelledClones.delete(key)
-    if (!preexisting) await removePartialClone(destination)
-    await removeCreatedFolders(parent, firstCreated)
+    await undoClone()
     return { status: 'cancelled' }
   }
 
