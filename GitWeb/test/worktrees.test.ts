@@ -30,6 +30,13 @@ describe('parseWorktreeConflict', () => {
     expect(parseWorktreeConflict(message)).toEqual({ branch: 'main', path: 'C:/Github/Dublagem' })
   })
 
+  it('keeps apostrophes in the branch and the folder, and drops a CRLF ending', () => {
+    expect(parseWorktreeConflict("fatal: 'o'brien' is already used by worktree at 'C:/wt/o'brien-audit'\r\n")).toEqual({
+      branch: "o'brien",
+      path: "C:/wt/o'brien-audit"
+    })
+  })
+
   it('returns null for any other failure', () => {
     expect(parseWorktreeConflict("error: pathspec 'nope' did not match any file(s) known to git")).toBeNull()
   })
