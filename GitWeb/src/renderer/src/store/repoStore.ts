@@ -305,6 +305,10 @@ let selectCommitFileSeq = 0
 // graphLog does not wait in main's git queue either: switching the scope or the
 // file filter back and forth can land the older, slower answer last.
 let refreshLogSeq = 0
+// Same for branches and stashes: an App branch-switch effect and an action's
+// own refresh can overlap on the same repo.
+let refreshBranchesSeq = 0
+let refreshStashesSeq = 0
 
 export const useRepoStore = create<RepoState>((set, get) => ({
   currentRepoPath: null,
@@ -686,15 +690,17 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     if (!currentRepoPath) return
     const path = currentRepoPath
     const generation = repoOpenGeneration
+    const request = ++refreshBranchesSeq
+    const stale = (): boolean => request !== refreshBranchesSeq || generation !== repoOpenGeneration || get().currentRepoPath !== path
     try {
       const [branches, remote] = await Promise.all([
         window.api.git.branches(path),
         window.api.git.remoteBranches(path).catch(() => [] as string[])
       ])
-      if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
+      if (stale()) return
       set({ branches, remoteBranches: remoteBranchesToOffer(remote, branches.map((b) => b.name)) })
     } catch (err) {
-      if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
+      if (stale()) return
       set({ error: describeError(err) })
     }
   },
@@ -723,12 +729,14 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     if (!currentRepoPath) return
     const path = currentRepoPath
     const generation = repoOpenGeneration
+    const request = ++refreshStashesSeq
+    const stale = (): boolean => request !== refreshStashesSeq || generation !== repoOpenGeneration || get().currentRepoPath !== path
     try {
       const stashes = await window.api.git.stashList(path)
-      if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
+      if (stale()) return
       set({ stashes })
     } catch (err) {
-      if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
+      if (stale()) return
       set({ error: describeError(err) })
     }
   },

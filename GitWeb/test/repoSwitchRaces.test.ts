@@ -165,6 +165,40 @@ describe('refreshLog', () => {
   })
 })
 
+describe('refreshBranches and refreshStashes', () => {
+  it('keep the newest branch list when an older one answers last', async () => {
+    useRepoStore.setState({ currentRepoPath: '/repo' })
+    const older = deferred<unknown[]>()
+    const newer = deferred<unknown[]>()
+    branches.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+
+    const first = useRepoStore.getState().refreshBranches()
+    const second = useRepoStore.getState().refreshBranches()
+    newer.resolve([{ name: 'new', isCurrent: true }])
+    await second
+    older.resolve([{ name: 'old', isCurrent: true }])
+    await first
+
+    expect(useRepoStore.getState().branches.map((b) => b.name)).toEqual(['new'])
+  })
+
+  it('keep the newest stash list when an older one answers last', async () => {
+    useRepoStore.setState({ currentRepoPath: '/repo', stashes: [] })
+    const older = deferred<unknown[]>()
+    const newer = deferred<unknown[]>()
+    stashList.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+
+    const first = useRepoStore.getState().refreshStashes()
+    const second = useRepoStore.getState().refreshStashes()
+    newer.resolve([])
+    await second
+    older.resolve([{ index: 0, message: 'old' }])
+    await first
+
+    expect(useRepoStore.getState().stashes).toEqual([])
+  })
+})
+
 describe('pull request store', () => {
   const remote = { host: 'github.com', owner: 'acme', repo: 'site' }
 
