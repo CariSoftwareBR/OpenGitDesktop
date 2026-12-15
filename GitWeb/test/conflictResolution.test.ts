@@ -204,6 +204,25 @@ describe('parseConflictBlocks and 7 pipes', () => {
   })
 })
 
+describe('parseConflictBlocks marker shape', () => {
+  it('reads only 7 marker characters followed by a space or the line end', () => {
+    expect(parseConflictBlocks('<<<<<<<< hi\nafter\n')).toEqual([{ type: 'text', lines: ['<<<<<<<< hi', 'after', ''] }])
+    expect(parseConflictBlocks('<<<<<<<x\n=======\n>>>>>>>\n')).toEqual([{ type: 'text', lines: ['<<<<<<<x', '=======', '>>>>>>>', ''] }])
+    const block = conflictBlock(['<<<<<<<', 'a', '=======', '>>>>>>>> not the end', 'b', '>>>>>>> other'].join('\n'))
+    expect(block).toMatchObject({ oursLabel: 'ours', theirsLabel: 'other', ours: ['a'], theirs: ['>>>>>>>> not the end', 'b'] })
+  })
+
+  it('keeps an unterminated block as text instead of inventing a conflict', () => {
+    const content = ['x', '<<<<<<< HEAD', 'a', '=======', 'b'].join('\n')
+    expect(parseConflictBlocks(content)).toEqual([{ type: 'text', lines: ['x', '<<<<<<< HEAD', 'a', '=======', 'b'] }])
+    const after = ['<<<<<<< HEAD', 'a', '=======', 'b', '>>>>>>> other', '<<<<<<< stray', 'tail'].join('\n')
+    expect(parseConflictBlocks(after)).toEqual([
+      { type: 'conflict', id: 0, oursLabel: 'HEAD', theirsLabel: 'other', ours: ['a'], theirs: ['b'] },
+      { type: 'text', lines: ['<<<<<<< stray', 'tail'] }
+    ])
+  })
+})
+
 describe('attachBaseLines with repeated blocks', () => {
   it('gives each block its own base, in order', () => {
     const diff3 = [

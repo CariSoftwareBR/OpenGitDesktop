@@ -18,6 +18,7 @@ const {
   getLocalRebaseInfo,
   getLogWithStats,
   getRefsContaining,
+  getRepoChurn,
   listTags,
   runLocalRebase
 } = await import('../src/main/gitProcess')
@@ -62,6 +63,11 @@ describe('rebase plans', () => {
       { hash: 'cccc333', action: 'reword', message: 'Novo título' }
     ])
     expect(() => parseRebasePlan('explode aaaa111')).toThrow()
+  })
+
+  it('accepts full SHA-256 hashes', () => {
+    const hash = 'ab'.repeat(32)
+    expect(parseRebasePlan(`pick ${hash}`)).toEqual([{ hash, action: 'pick' }])
   })
 
   it('expands short hashes and requires every local commit once', () => {
@@ -179,6 +185,35 @@ describe('git history features', () => {
     const timeline = await getFileTimeline(repo, 'a.txt')
     expect(timeline.map((e) => e.summary)).toEqual(['third', 'second', 'initial'])
     expect(timeline[0]).toMatchObject({ additions: 2, deletions: 1 })
+  })
+
+  it('blames a SHA-256 repository, uncommitted lines included', async () => {
+    const sha = mkdtempSync(join(tmpdir(), 'ogd-sha256-'))
+    try {
+      git(sha, 'init', '-q', '--object-format=sha256', '-b', 'main')
+      git(sha, 'config', 'user.name', 'Test')
+      git(sha, 'config', 'user.email', 'test@example.com')
+      git(sha, 'config', 'commit.gpgsign', 'false')
+      commitFile(sha, 'a.txt', 'one\n', 'initial')
+      writeFileSync(join(sha, 'a.txt'), 'one\ntwo\n')
+      const blame = await getFileBlame(sha, 'a.txt')
+      expect(blame.lines.map((l) => l.content)).toEqual(['one', 'two'])
+      expect(blame.commits[blame.lines[0].hash]).toMatchObject({ summary: 'initial', uncommitted: false })
+      expect(blame.lines[0].hash).toHaveLength(64)
+      expect(blame.commits[blame.lines[1].hash].uncommitted).toBe(true)
+    } finally {
+      rmSync(sha, { recursive: true, force: true })
+    }
+  })
+
+  it('reports churn with accented names and renames as git wrote them', async () => {
+    commitFile(repo, 'café.txt', 'a\n', 'accent')
+    git(repo, 'mv', 'a.txt', 'b.txt')
+    commitFile(repo, 'café.txt', 'a\nb\n', 'rename and edit')
+    const churn = await getRepoChurn(repo, null)
+    expect(churn.commits).toHaveLength(4)
+    const hotspots = Object.fromEntries(churn.hotspots.map((h) => [h.path, h.commits]))
+    expect(hotspots).toEqual({ 'a.txt': 2, 'b.txt': 1, 'café.txt': 2 })
   })
 
   it('creates annotated tags and finds the latest one', async () => {

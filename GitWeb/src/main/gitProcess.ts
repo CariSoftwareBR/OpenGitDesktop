@@ -2269,10 +2269,11 @@ export async function pushStash(cwd: string, message: string): Promise<void> {
  */
 export async function getStashPatch(cwd: string, ref: string): Promise<string> {
   assertNotOption(ref, tMain().git.labels.stashRef)
-  const withUntracked = await readGit(['stash', 'show', '-p', '--include-untracked', ref], cwd)
+  // core.quotePath=false keeps non-ASCII names unquoted, so splitPatchByFile reads their headers.
+  const withUntracked = await readGit(['-c', 'core.quotePath=false', 'stash', 'show', '-p', '--include-untracked', ref], cwd)
   if (withUntracked.exitCode === 0) return withUntracked.stdout
   if (!/unknown option|include-untracked/i.test(withUntracked.stderr)) throwOnFailure(withUntracked, ['stash', 'show'])
-  const plain = await readGit(['stash', 'show', '-p', ref], cwd)
+  const plain = await readGit(['-c', 'core.quotePath=false', 'stash', 'show', '-p', ref], cwd)
   throwOnFailure(plain, ['stash', 'show'])
   return plain.stdout
 }
@@ -3047,7 +3048,7 @@ export async function getBranchOverview(cwd: string): Promise<BranchOverview[]> 
 
 /** Line churn since `sinceDays` ago (or the whole history when null), merges left out. */
 export async function getRepoChurn(cwd: string, sinceDays: number | null, limit = 3000): Promise<RepoChurn> {
-  const args = ['log', '--no-merges', '-n', String(limit), '--numstat', `--format=${RS}%aI`]
+  const args = ['log', '--no-merges', '-n', String(limit), '-z', '--numstat', `--format=${RS}%aI`]
   if (sinceDays !== null) args.push(`--since=${Math.max(1, Math.round(sinceDays))}.days.ago`)
   const result = await readGit(args, cwd)
   if (result.exitCode !== 0) {
