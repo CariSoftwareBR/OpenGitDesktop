@@ -37,12 +37,14 @@ export type FileBlock = ConflictBlock | TextBlock
 // breaking conflict-block detection entirely on any CRLF repo. Line content
 // itself (ours/theirs/text) is still stored and reconstructed byte-for-byte
 // as split, so this only changes marker *recognition*, not output fidelity.
-const CONFLICT_START = /^<{7}\s?(.*?)\r?$/
+// git writes exactly 7 marker characters, then a space and the label or the
+// end of the line: "<<<<<<<<" or "<<<<<<<x" is content.
+const CONFLICT_START = /^<{7}(?: (.*?))?\r?$/
 // git always labels the base marker ("||||||| base", "||||||| 1a2b3c4"); a
 // bare run of 7 pipes is content (a Markdown table row), not a marker.
 const CONFLICT_BASE = /^\|{7} \S.*?\r?$/
 const CONFLICT_MID = /^={7}\r?$/
-const CONFLICT_END = /^>{7}\s?(.*?)\r?$/
+const CONFLICT_END = /^>{7}(?: (.*?))?\r?$/
 
 export function parseConflictBlocks(content: string): FileBlock[] {
   const lines = content.split('\n')
@@ -66,7 +68,7 @@ export function parseConflictBlocks(content: string): FileBlock[] {
       continue
     }
 
-    flushText()
+    const start = i
     const oursLabel = startMatch[1] || 'ours'
     const ours: string[] = []
     i++
@@ -93,10 +95,17 @@ export function parseConflictBlocks(content: string): FileBlock[] {
       theirs.push(lines[i])
       i++
     }
-    const endMatch = lines[i]?.match(CONFLICT_END)
-    const theirsLabel = endMatch?.[1] || 'theirs'
+    // No ======= or >>>>>>> before the end: not a conflict. The start line stays
+    // text and the scan resumes right after it.
+    if (i >= lines.length) {
+      textBuffer.push(lines[start])
+      i = start + 1
+      continue
+    }
+    const theirsLabel = lines[i].match(CONFLICT_END)?.[1] || 'theirs'
     i++ // skip >>>>>>> line
 
+    flushText()
     blocks.push({ type: 'conflict', id: conflictId++, oursLabel, theirsLabel, ours, theirs, ...(base ? { base } : {}) })
   }
 
