@@ -16,7 +16,9 @@ const ptBR = {
     aiRules: 'Ações da IA',
     aiRulesHint: 'Regras e registro',
     diagnostics: 'Diagnóstico',
-    diagnosticsHint: 'Git, GitHub e IA'
+    diagnosticsHint: 'Git, GitHub e IA',
+    gitin: 'Gitin',
+    gitinHint: 'Aparência e cor do assistente'
   },
   github: {
     signOut: 'Sair',
@@ -87,6 +89,20 @@ const ptBR = {
   ai: {
     heading: 'IA',
     hint: 'Provedor, chave e modelo do assistente supervisionado.'
+  },
+  gitin: {
+    previewDark: 'No tema escuro',
+    previewLight: 'No tema claro',
+    look: 'Aparência',
+    lookAria: 'Aparência do Gitin',
+    glass: 'Vidro escuro',
+    pearl: 'Perolado',
+    white: 'Branco',
+    color: 'Cor',
+    colorAria: 'Cor do Gitin',
+    colorHint: 'A luz dos olhos e o brilho em volta dele. Quando precisa da sua atenção ou algo dá errado, ele muda de cor sozinho.',
+    colors: { default: 'Azul do app', cyan: 'Ciano', green: 'Verde', violet: 'Violeta', pink: 'Rosa', orange: 'Laranja' },
+    custom: 'Outra cor'
   },
   appearance: {
     heading: 'Aparência',
@@ -294,7 +310,9 @@ const en: M = {
     aiRules: 'AI actions',
     aiRulesHint: 'Rules and log',
     diagnostics: 'Diagnostics',
-    diagnosticsHint: 'Git, GitHub and AI'
+    diagnosticsHint: 'Git, GitHub and AI',
+    gitin: 'Gitin',
+    gitinHint: 'How the assistant looks'
   },
   github: {
     signOut: 'Sign out',
@@ -364,6 +382,20 @@ const en: M = {
   ai: {
     heading: 'AI',
     hint: 'Provider, key and model of the supervised assistant.'
+  },
+  gitin: {
+    previewDark: 'On the dark theme',
+    previewLight: 'On the light theme',
+    look: 'Look',
+    lookAria: "Gitin's look",
+    glass: 'Dark glass',
+    pearl: 'Pearl',
+    white: 'White',
+    color: 'Color',
+    colorAria: "Gitin's color",
+    colorHint: 'The light of its eyes and the glow around it. When it needs your attention or something goes wrong, it changes color on its own.',
+    colors: { default: 'App blue', cyan: 'Cyan', green: 'Green', violet: 'Violet', pink: 'Pink', orange: 'Orange' },
+    custom: 'Another color'
   },
   appearance: {
     heading: 'Appearance',
@@ -568,7 +600,9 @@ const es: M = {
     aiRules: 'Acciones de la IA',
     aiRulesHint: 'Reglas y registro',
     diagnostics: 'Diagnóstico',
-    diagnosticsHint: 'Git, GitHub e IA'
+    diagnosticsHint: 'Git, GitHub e IA',
+    gitin: 'Gitin',
+    gitinHint: 'Aspecto y color del asistente'
   },
   github: {
     signOut: 'Cerrar sesión',
@@ -639,6 +673,20 @@ const es: M = {
   ai: {
     heading: 'IA',
     hint: 'Proveedor, clave y modelo del asistente supervisado.'
+  },
+  gitin: {
+    previewDark: 'En el tema oscuro',
+    previewLight: 'En el tema claro',
+    look: 'Aspecto',
+    lookAria: 'Aspecto de Gitin',
+    glass: 'Vidrio oscuro',
+    pearl: 'Perlado',
+    white: 'Blanco',
+    color: 'Color',
+    colorAria: 'Color de Gitin',
+    colorHint: 'La luz de sus ojos y el brillo a su alrededor. Cuando necesita tu atención o algo sale mal, cambia de color solo.',
+    colors: { default: 'Azul de la app', cyan: 'Cian', green: 'Verde', violet: 'Violeta', pink: 'Rosa', orange: 'Naranja' },
+    custom: 'Otro color'
   },
   appearance: {
     heading: 'Apariencia',

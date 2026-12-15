@@ -8,8 +8,8 @@ import { useClickOutside } from '../lib/useClickOutside'
 const DEFAULT_EFFORT = DEFAULT_CHAT_REASONING_EFFORT
 const LAST = REASONING_EFFORT_LEVELS.length - 1
 
-// Chat-header control for OpenAI-style `reasoning_effort`: a trigger showing the
-// current level and a popover with a stepped slider (one stop per level).
+// Chat-composer control for OpenAI-style `reasoning_effort`: a trigger showing the
+// current level and a popover, opening upwards, with a stepped slider (one stop per level).
 function EffortSlider({ disabled }: { disabled?: boolean }): JSX.Element | null {
   const settings = useAiStore((s) => s.settings)
   const chatEffort = useAiStore((s) => s.chatReasoningEffort)
@@ -44,7 +44,7 @@ function EffortSlider({ disabled }: { disabled?: boolean }): JSX.Element | null 
   }
 
   return (
-    // Not `relative`: the popover anchors to the chat header instead, so it
+    // Not `relative`: the popover anchors to the composer instead, so it
     // can shrink to the panel's width rather than run off its right edge.
     <div className="shrink-0" ref={ref}>
       <button
@@ -55,7 +55,7 @@ function EffortSlider({ disabled }: { disabled?: boolean }): JSX.Element | null 
         aria-expanded={open}
         aria-label={`${ui.chatEffort}: ${ui.chatEffortLevels[effort]}`}
         title={ui.chatEffort}
-        className={`btn-ghost overflow-hidden transition-colors duration-300 ${effort === 'off' ? 'text-tertiary-text' : 'text-command-blue'}`}
+        className={`chat-chip overflow-hidden transition-colors duration-300 ${effort === 'off' ? 'text-tertiary-text' : 'text-command-blue'}`}
       >
         <Brain key={`zap-${motion.key}`} size={14} className={motion.key === 0 ? '' : 'effort-zap-pop'} aria-hidden />
         <span key={`trigger-${motion.key}`} className={`text-caption ${labelClass}`}>
@@ -67,7 +67,7 @@ function EffortSlider({ disabled }: { disabled?: boolean }): JSX.Element | null 
         <div
           role="dialog"
           aria-label={ui.chatEffort}
-          className="effort-panel-in absolute left-2 top-[calc(100%+6px)] z-30 w-[min(300px,calc(100cqw-1rem))] origin-top rounded-lg border border-default-border bg-coal-raised p-4 shadow-floating"
+          className="effort-panel-in absolute bottom-[calc(100%+8px)] left-0 z-30 w-[min(300px,calc(100cqw-1rem))] origin-bottom-left rounded-lg border border-default-border bg-coal-raised p-4 shadow-floating"
         >
           <div className="flex items-start gap-2">
             <Brain

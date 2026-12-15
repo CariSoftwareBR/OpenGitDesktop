@@ -11,7 +11,14 @@ import {
   type AiProvider,
   type AiSettings
 } from '../shared/ai'
-import { DEFAULT_APP_SETTINGS, MAX_CLONE_BASE_FOLDERS, sanitizeBranchList, type AppSettings } from '../shared/settings'
+import {
+  DEFAULT_APP_SETTINGS,
+  GITIN_LOOKS,
+  MAX_CLONE_BASE_FOLDERS,
+  sanitizeBranchList,
+  sanitizeHexColor,
+  type AppSettings
+} from '../shared/settings'
 import { sanitizeProfiles } from '../shared/identity'
 import { isLanguagePreference } from '../shared/i18n/locales'
 
@@ -62,7 +69,9 @@ function normalizeSettings(stored: Partial<AppSettings>): AppSettings {
       typeof stored.cloneOrganizeByOwner === 'boolean' ? stored.cloneOrganizeByOwner : DEFAULTS.cloneOrganizeByOwner,
     identityProfiles: sanitizeProfiles(stored.identityProfiles),
     aiProtectedBranches: sanitizeBranchList(stored.aiProtectedBranches),
-    aiConfirmDanger: typeof stored.aiConfirmDanger === 'boolean' ? stored.aiConfirmDanger : DEFAULTS.aiConfirmDanger
+    aiConfirmDanger: typeof stored.aiConfirmDanger === 'boolean' ? stored.aiConfirmDanger : DEFAULTS.aiConfirmDanger,
+    gitinLook: GITIN_LOOKS.find((look) => look === stored.gitinLook) ?? DEFAULTS.gitinLook,
+    gitinColor: sanitizeHexColor(stored.gitinColor)
   }
 }
 

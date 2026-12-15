@@ -20,6 +20,7 @@ import {
   ShieldBan,
   ShieldCheck,
   SlidersHorizontal,
+  Smile,
   TriangleAlert,
   UploadCloud
 } from 'lucide-react'
@@ -33,6 +34,7 @@ import type { SensitiveCheckMode, SensitiveKind } from '../../../shared/sensitiv
 import SettingRow from '../components/settings/SettingRow'
 import IdentityPanel from '../components/settings/IdentityPanel'
 import AiRulesPanel from '../components/settings/AiRulesPanel'
+import GitinPanel from '../components/settings/GitinPanel'
 import DiagnosticsPanel from '../components/settings/DiagnosticsPanel'
 import GithubLoginModal from '../components/GithubLoginModal'
 import ReorganizeReposDialog from '../components/ReorganizeReposDialog'
@@ -468,6 +470,7 @@ const TABS: { id: SettingsTab; icon: typeof UploadCloud }[] = [
   { id: 'identity', icon: IdCard },
   { id: 'ai', icon: Bot },
   { id: 'aiRules', icon: ListChecks },
+  { id: 'gitin', icon: Smile },
   { id: 'appearance', icon: Palette },
   { id: 'security', icon: ShieldCheck },
   { id: 'diagnostics', icon: Stethoscope }
@@ -493,6 +496,7 @@ function SettingsView(): JSX.Element {
     security: { label: t.tabs.security, hint: t.tabs.securityHint, description: t.tabs.securityHint },
     identity: { label: t.tabs.identity, hint: t.tabs.identityHint, description: t.tabs.identityHint },
     aiRules: { label: t.tabs.aiRules, hint: t.tabs.aiRulesHint, description: t.tabs.aiRulesHint },
+    gitin: { label: t.tabs.gitin, hint: t.tabs.gitinHint, description: t.tabs.gitinHint },
     diagnostics: { label: t.tabs.diagnostics, hint: t.tabs.diagnosticsHint, description: t.tabs.diagnosticsHint }
   }
 
@@ -611,6 +615,7 @@ function SettingsView(): JSX.Element {
                 <AiSettingsForm />
               </section>
             )}
+            {tab === 'gitin' && <GitinPanel />}
             {tab === 'appearance' && <AppearancePanel />}
             {tab === 'security' && <SecurityPanel />}
             {tab === 'identity' && <IdentityPanel />}

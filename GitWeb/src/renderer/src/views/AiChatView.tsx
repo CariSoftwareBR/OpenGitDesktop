@@ -3,6 +3,7 @@ import SensitiveBlockedCard from '../components/SensitiveBlockedCard'
 import { GitinFace, useGitinMood } from '../components/Gitin'
 import {
   AlertTriangle,
+  ArrowUp,
   ArrowUpRight,
   Check,
   GitBranch,
@@ -11,16 +12,13 @@ import {
   Pin,
   PinOff,
   RotateCcw,
-  SendHorizontal,
   Settings2,
   Square,
   Trash2,
-  User,
   X
 } from 'lucide-react'
 import { useAiStore, isAiConfigured, countPendingGates } from '../store/aiStore'
 import { useAppSettingsStore } from '../store/appSettingsStore'
-import { useGithubAuthStore } from '../store/githubAuthStore'
 import { useRepoStore } from '../store/repoStore'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EffortSlider from '../components/EffortSlider'
@@ -315,36 +313,6 @@ function GitinWelcome({ faceRef, leaving }: { faceRef: RefObject<HTMLSpanElement
   )
 }
 
-/** The user's face beside their messages. Gitin has none in the conversation: it lives in the header. */
-function UserAvatar(): JSX.Element {
-  const avatarUrl = useGithubAuthStore((s) => s.user?.avatarUrl)
-  // A signed-in user sees their own GitHub photo here, the same identity the
-  // top bar shows; the generic icon stays the fallback for signed-out sessions
-  // and for a photo that fails to load.
-  const [avatarFailed, setAvatarFailed] = useState(false)
-
-  if (avatarUrl && !avatarFailed) {
-    return (
-      <img
-        src={avatarUrl}
-        alt=""
-        aria-hidden
-        onError={() => setAvatarFailed(true)}
-        className="size-7 shrink-0 rounded-full border border-command-blue/35 object-cover"
-      />
-    )
-  }
-
-  return (
-    <div
-      className="flex size-7 shrink-0 items-center justify-center rounded-full border border-command-blue/35 bg-command-blue-soft text-command-blue"
-      aria-hidden
-    >
-      <User size={14} />
-    </div>
-  )
-}
-
 function ThinkingBubble(): JSX.Element {
   const ui = useAiUi()
   return (
@@ -522,58 +490,52 @@ function AiChatView(): JSX.Element {
 
   return (
     <div className="@container relative flex h-full min-h-0 flex-col">
-      <div className="relative flex min-w-0 items-center gap-1 border-b border-default-border p-2">
-            {/* On the welcome screen Gitin is already in the middle; it moves up here once you talk. */}
-            <div className="mr-auto flex min-w-0 flex-1 items-center">
-              {!welcomeVisible && <GitinHeader from={welcomeFaceRef} />}
-            </div>
-            <button
-              type="button"
-              onClick={() => openAiSettings()}
-              className="btn-ghost"
-              title={ui.chatSettings}
-              aria-label={ui.chatSettings}
-            >
-              <Settings2 size={14} aria-hidden />
-              <span className="hidden @[620px]:inline">{ui.chatSettingsLabel}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleClearClick}
-              className="btn-ghost text-tertiary-text"
-              disabled={messages.length === 0 && !hasPendingGates}
-              title={hasPendingGates ? ui.chatClearPending : ui.chatClear}
-              aria-label={hasPendingGates ? ui.chatClearPending : ui.chatClear}
-            >
-              <Trash2 size={14} aria-hidden />
-              <span className="hidden @[620px]:inline">{ui.chatClear}</span>
-            </button>
-            {hasPendingGates && (
-              <span className="rounded-pill border border-attention-orange/40 bg-attention-orange-soft px-2 py-0.5 text-caption text-attention-orange">
-                {pendingCount}
-              </span>
-            )}
-            <EffortSlider disabled={isBusy} />
-            <button
-              className="btn-ghost text-tertiary-text"
-              onClick={() => setFloating(!floating)}
-              aria-label={floating ? ui.chatDock : ui.chatFloat}
-              title={floating ? ui.chatDockBack : ui.chatFloat}
-              aria-pressed={!floating}
-            >
-              {/* Pinned is docked beside the work; unpinned opens as a card from the island. */}
-              {floating ? <Pin size={15} /> : <PinOff size={15} />}
-            </button>
-            <button
-              className="btn-ghost text-tertiary-text"
-              onClick={() => setPanelOpen(false)}
-              aria-label={floating ? ui.chatCloseFloat : ui.chatCollapse}
-              title={floating ? ui.chatCloseFloat : ui.chatCollapse}
-            >
-              {/* Either way it folds back into the island on the right edge. */}
-              <ArrowRightToLine size={15} />
-            </button>
-          </div>
+      <div className="chat-top">
+        {/* On the welcome screen Gitin is already in the middle; it moves up here once you talk. */}
+        <div className="mr-auto flex min-w-0 flex-1 items-center">{!welcomeVisible && <GitinHeader from={welcomeFaceRef} />}</div>
+        {hasPendingGates && (
+          <span className="chat-pending" title={ui.chatClearPending}>
+            {pendingCount}
+          </span>
+        )}
+        <div className="chat-tools">
+          <button type="button" onClick={() => openAiSettings()} className="chat-tool" title={ui.chatSettings} aria-label={ui.chatSettings}>
+            <Settings2 size={15} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={handleClearClick}
+            className="chat-tool"
+            disabled={messages.length === 0 && !hasPendingGates}
+            title={hasPendingGates ? ui.chatClearPending : ui.chatClear}
+            aria-label={hasPendingGates ? ui.chatClearPending : ui.chatClear}
+          >
+            <Trash2 size={15} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="chat-tool"
+            onClick={() => setFloating(!floating)}
+            aria-label={floating ? ui.chatDock : ui.chatFloat}
+            title={floating ? ui.chatDockBack : ui.chatFloat}
+            aria-pressed={!floating}
+          >
+            {/* Pinned is docked beside the work; unpinned opens as a card from the island. */}
+            {floating ? <Pin size={15} aria-hidden /> : <PinOff size={15} aria-hidden />}
+          </button>
+          <span className="chat-tools-sep" aria-hidden />
+          <button
+            type="button"
+            className="chat-tool"
+            onClick={() => setPanelOpen(false)}
+            aria-label={floating ? ui.chatCloseFloat : ui.chatCollapse}
+            title={floating ? ui.chatCloseFloat : ui.chatCollapse}
+          >
+            {/* Either way it folds back into the island on the right edge. */}
+            <ArrowRightToLine size={15} aria-hidden />
+          </button>
+        </div>
+      </div>
 
           {error && (
             <div role="alert" className="flex items-start gap-2 border-b border-danger-red/30 bg-danger-red-soft px-3 py-2 text-body text-danger-red">
@@ -597,7 +559,7 @@ function AiChatView(): JSX.Element {
             </div>
           )}
 
-          <div ref={scrollRef} onScroll={handleChatScroll} className="relative min-h-0 flex-1 overflow-y-auto p-3">
+          <div ref={scrollRef} onScroll={handleChatScroll} className="chat-scroll relative min-h-0 flex-1 overflow-y-auto px-3.5 py-4">
             {showWelcome && (
               <div
                 aria-hidden={welcomeDusting || undefined}
@@ -619,7 +581,7 @@ function AiChatView(): JSX.Element {
                       type="button"
                       onClick={() => applyExample(prompt)}
                       disabled={!isConfigured || isBusy}
-                      className="group/prompt flex items-center gap-2 rounded-md border border-default-border bg-coal-raised px-3 py-2 text-left text-caption text-secondary-text shadow-[var(--shadow-raised)] transition-[border-color,color,background-color,transform] duration-150 hover:border-command-blue/40 hover:bg-active-overlay hover:text-primary-text active:scale-[0.99] disabled:opacity-40"
+                      className="chat-suggestion group/prompt"
                     >
                       <span className="flex-1">{prompt}</span>
                       <ArrowUpRight
@@ -652,7 +614,6 @@ function AiChatView(): JSX.Element {
                     data-message-id={item.message.id}
                     className={`flex gap-2 ${item.message.role === 'user' ? 'flex-row-reverse items-end' : 'items-start'}`}
                   >
-                    {item.message.role === 'user' && <UserAvatar />}
                     <div
                       className={`flex min-w-0 flex-col gap-2 ${
                         item.message.role === 'user' ? 'max-w-[85%] items-end' : 'flex-1 items-start'
@@ -669,15 +630,12 @@ function AiChatView(): JSX.Element {
                       {item.message.content &&
                         !(item.message.investigation && isEmptyInvestigationMarkdown(item.message.content)) &&
                         (item.message.role === 'user' ? (
-                          // 16px on a one-line bubble read as a pill: a tighter radius, with
-                          // the corner beside the avatar nearly square, like a speech tail.
-                          <div className="min-w-0 max-w-full whitespace-pre-wrap rounded-md rounded-br-[3px] border border-command-blue/30 bg-command-blue-soft px-3 py-2 text-body text-primary-text [overflow-wrap:anywhere]">
+                          <div className="chat-bubble min-w-0 max-w-full whitespace-pre-wrap text-body text-primary-text [overflow-wrap:anywhere]">
                             {item.message.content}
                           </div>
                         ) : (
                           // Replies are plain prose on the panel, no box: the user's
-                          // bubble and the tool cards are what stand out. pt-[3px]
-                          // centers the first line on the avatar; max-w-full keeps
+                          // bubble and the tool cards are what stand out. max-w-full keeps
                           // a wide code block or table scrolling inside the column.
                           <div className="min-w-0 max-w-full pt-[3px] text-body leading-relaxed text-primary-text">
                             <Markdown text={item.message.content} />
@@ -712,42 +670,38 @@ function AiChatView(): JSX.Element {
             <div ref={bottomRef} />
           </div>
 
-          <div className="border-t border-default-border p-2">
-            <div className="relative">
-              <textarea
-                placeholder={ui.chatPlaceholder}
-                aria-label={ui.chatPlaceholder}
-                title={composerDisabledReason}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    void handleSend()
-                  }
-                }}
-                disabled={!isConfigured || isBusy}
-                rows={3}
-                className="field min-h-[88px] w-full resize-y pb-11 pr-12 leading-normal"
-              />
+          <div className="chat-composer">
+            <textarea
+              placeholder={ui.chatPlaceholder}
+              aria-label={ui.chatPlaceholder}
+              title={composerDisabledReason}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  void handleSend()
+                }
+              }}
+              disabled={!isConfigured || isBusy}
+              rows={1}
+              className="chat-input"
+            />
+            <div className="flex items-center gap-2">
+              <EffortSlider disabled={isBusy} />
               {phase === 'thinking' || phase === 'executing' ? (
-                <button
-                  onClick={stopGeneration}
-                  className="absolute bottom-2.5 right-2.5 inline-flex h-8 w-8 items-center justify-center rounded-md border border-default-border bg-coal-raised text-secondary-text transition-colors hover:bg-hover-overlay hover:text-primary-text"
-                  aria-label={ui.chatStopAria}
-                  title={ui.chatStop}
-                >
-                  <Square size={12} className="fill-current" />
+                <button onClick={stopGeneration} className="chat-send ml-auto" aria-label={ui.chatStopAria} title={ui.chatStop}>
+                  <Square size={11} className="fill-current" aria-hidden />
                 </button>
               ) : (
                 <button
                   onClick={handleSend}
                   disabled={!isConfigured || isBusy || !input.trim()}
-                  className="absolute bottom-2.5 right-2.5 inline-flex h-8 w-8 items-center justify-center rounded-md bg-action-surface text-action-ink transition-[filter,transform] duration-100 hover:brightness-110 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+                  className="chat-send ml-auto"
                   aria-label={ui.chatSend}
                   title={ui.chatSend}
                 >
-                  <SendHorizontal size={14} />
+                  <ArrowUp size={16} strokeWidth={2.4} aria-hidden />
                 </button>
               )}
             </div>

@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import { create } from 'zustand'
 import { countPendingGates, useAiStore } from '../store/aiStore'
 import { useRepoStore } from '../store/repoStore'
+import { useAppSettingsStore } from '../store/appSettingsStore'
+import { DEFAULT_APP_SETTINGS, type GitinLook } from '../../../shared/settings'
 import { useT } from '../lib/i18n'
 import { prefersReducedMotion } from '../lib/disintegrate'
 import { gitinReaction, type GitinReaction } from '../lib/gitinReactions'
@@ -28,6 +30,18 @@ export type GitinMood = 'sleeping' | 'idle' | 'thinking' | 'working' | 'idea' | 
 const SLEEP_AFTER = 60_000
 /** How long Gitin cheers after a commit or a push. */
 const CHEER_MS = 1800
+/** The confetti it throws when it cheers: where each piece lands (px), its colour, its delay (ms). */
+const CONFETTI = Array.from({ length: 12 }, (_, i) => {
+  const angle = (i / 12) * Math.PI * 2 + (i % 2 ? 0.18 : -0.12)
+  const reach = 34 + (i % 3) * 7
+  return {
+    dx: Math.round(Math.cos(angle) * reach),
+    dy: Math.round(Math.sin(angle) * reach - 10),
+    color: ['#ffd166', '#06d6a0', '#4cc9f0', '#f78fb3', '#c3a6ff', '#ff9f43'][i % 6],
+    // Thrown as it takes off, a few at a time.
+    delay: 320 + (i % 4) * 30
+  }
+})
 /** How far the eyes travel when looking around, in px at the base size. */
 const LOOK_X = 4
 const LOOK_Y = 3
@@ -43,16 +57,16 @@ const QUIRKS = {
   hop: 1000,
   roll: 1100,
   stretch: 1500,
-  surprise: 1100,
+  surprise: 1500,
   hum: 2600,
   nod: 900,
   pleased: 1100,
-  giggle: 900,
-  proud: 1500,
+  giggle: 1300,
+  proud: 1900,
   pout: 1900,
   sad: 1700,
   love: 1900,
-  sorry: 1700
+  sorry: 2200
 } as const satisfies Record<string, number> & Record<GitinReaction, number>
 type Quirk = keyof typeof QUIRKS
 /** What it does on its own, by mood; any other mood keeps to its own animation. */
@@ -186,11 +200,17 @@ interface FaceProps {
   live?: boolean
   /** Happy eyes, e.g. while the orb is pulled far enough to open the chat. */
   happy?: boolean
+  /** Look and colour to show instead of the ones in the settings (their previews). */
+  look?: GitinLook
+  color?: string | null
 }
 
 /** Gitin's face. Styles in global.css (.gitin). */
-export function GitinFace({ size = BASE_SIZE, mood = 'idle', gaze = false, live = false, happy = false }: FaceProps): JSX.Element {
+export function GitinFace({ size = BASE_SIZE, mood = 'idle', gaze = false, live = false, happy = false, look, color }: FaceProps): JSX.Element {
   const ref = useRef<HTMLSpanElement>(null)
+  const savedLook = useAppSettingsStore((s) => s.settings?.gitinLook ?? DEFAULT_APP_SETTINGS.gitinLook)
+  const savedColor = useAppSettingsStore((s) => s.settings?.gitinColor ?? null)
+  const tone = color === undefined ? savedColor : color
   const waking = useGitin((s) => live && s.waking)
   const cheering = useGitin((s) => live && s.cheering)
   // Read by the gesture timers, which outlive renders.
@@ -360,10 +380,12 @@ export function GitinFace({ size = BASE_SIZE, mood = 'idle', gaze = false, live 
     <span
       ref={ref}
       className="gitin"
+      data-look={look ?? savedLook}
       data-mood={mood}
       data-waking={waking || undefined}
-      data-happy={cheering || happy || undefined}
-      style={{ zoom: size / BASE_SIZE }}
+      data-happy={happy || undefined}
+      data-cheering={cheering || undefined}
+      style={{ zoom: size / BASE_SIZE, ...(tone && { '--gitin-color': tone }) } as CSSProperties}
       aria-hidden
     >
       <span className="gitin-aura" />
@@ -372,8 +394,32 @@ export function GitinFace({ size = BASE_SIZE, mood = 'idle', gaze = false, live 
         <span className="gitin-eye" />
         <span className="gitin-eye" />
       </span>
-      {/* Floating around it in some gestures: a hummed tune, praise. Gitin itself has only its eyes. */}
+      {/* Floating around it in some gestures: a hummed tune, a surprise, a sweat drop, pride, praise. Gitin itself has only its eyes. */}
       <span className="gitin-note">♪</span>
+      <span className="gitin-alert">!</span>
+      {cheering && (
+        <span className="gitin-confetti">
+          {CONFETTI.map((piece, i) => (
+            <span
+              key={i}
+              style={
+                {
+                  '--dx': `${piece.dx}px`,
+                  '--dy': `${piece.dy}px`,
+                  '--c': piece.color,
+                  animationDelay: `${piece.delay}ms`
+                } as CSSProperties
+              }
+            />
+          ))}
+        </span>
+      )}
+      <span className="gitin-sweat" />
+      <span className="gitin-sparkles">
+        <span>✦</span>
+        <span>✦</span>
+        <span>✦</span>
+      </span>
       <span className="gitin-hearts">
         <span>♥</span>
         <span>♥</span>
