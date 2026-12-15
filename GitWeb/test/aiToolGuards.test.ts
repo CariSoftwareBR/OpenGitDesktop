@@ -14,7 +14,8 @@ const api = {
     graphLog: vi.fn(async () => [])
   },
   aiLog: { record: vi.fn(async () => null) },
-  ai: { sendToolAwareChatRequest: vi.fn(), abortChatRequest: vi.fn(async () => undefined) }
+  ai: { sendToolAwareChatRequest: vi.fn(), sendChatRequest: vi.fn(), abortChatRequest: vi.fn(async () => undefined) },
+  fs: { readRepoFile: vi.fn(), writeRepoFile: vi.fn(async () => undefined) }
 }
 vi.stubGlobal('window', { api })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
@@ -94,6 +95,42 @@ describe('approval cards', () => {
   })
 })
 
+describe('proposed fixes', () => {
+  const settings = { activeProvider: 'claude', samplingMode: 'none', reasoningEffort: 'off', providers: { claude: { model: 'm', apiBaseUrl: '' } } }
+  const finding = { id: 'f1', path: 'src/a.ts', claim: 'bug' }
+
+  it('are dropped when another repository opens while they are computed', async () => {
+    useRepoStore.setState({ currentRepoPath: 'C:/a' })
+    useAiStore.setState({ settings, apiKey: 'k', pendingFix: null, error: null } as never)
+    let finishRead: (content: string) => void = () => undefined
+    api.fs.readRepoFile.mockReturnValueOnce(new Promise<string>((resolve) => (finishRead = resolve)))
+    api.ai.sendChatRequest.mockResolvedValueOnce({ content: JSON.stringify({ content: 'fixed\n' }), toolCalls: [] })
+
+    const proposing = useAiStore.getState().proposeFix(finding as never)
+    await vi.waitFor(() => expect(api.fs.readRepoFile).toHaveBeenCalled())
+    useRepoStore.setState({ currentRepoPath: 'C:/b' })
+    finishRead('old')
+    await proposing
+
+    expect(useAiStore.getState().pendingFix).toBeNull()
+    expect(useAiStore.getState().isBusy).toBe(false)
+  })
+
+  it('are never written into a repository other than the one they were computed in', async () => {
+    useRepoStore.setState({ currentRepoPath: 'C:/b' })
+    useAiStore.setState({
+      pendingFix: { finding, repoPath: 'C:/a', path: 'src/a.ts', diff: '', newContent: 'fixed', baseContent: 'old', status: 'ready' },
+      error: null
+    } as never)
+
+    await useAiStore.getState().applyPendingFix()
+
+    expect(api.fs.readRepoFile).not.toHaveBeenCalled()
+    expect(api.fs.writeRepoFile).not.toHaveBeenCalled()
+    expect(useAiStore.getState().pendingFix).toBeNull()
+    expect(useAiStore.getState().error).toContain('C:/a')
+  })
+})
 
 describe('merge_pull_request', () => {
   it('sends the head the card showed, so a later push makes GitHub refuse', async () => {

@@ -176,6 +176,8 @@ export interface ChatUiMessage {
 
 export interface PendingFix {
   finding: InvestigationFinding
+  /** Repository the fix was computed in; it is never written into another one. */
+  repoPath: string
   path: string
   diff: string
   newContent: string
@@ -717,10 +719,18 @@ export const useAiStore = create<AiState>((set, get) => ({
     const requestId = nextRequestId()
     activeInvestigationRequestIds.add(requestId)
     set({
-      pendingFix: { finding, path: finding.path, diff: '', newContent: '', baseContent: '', status: 'proposing' },
+      pendingFix: { finding, repoPath, path: finding.path, diff: '', newContent: '', baseContent: '', status: 'proposing' },
       isBusy: true,
       error: null
     })
+    // Dismissed or replaced meanwhile: the proposal is no longer wanted. Another
+    // repository opened: it was computed from files that are not on screen.
+    const superseded = (): boolean => {
+      if (get().pendingFix?.finding !== finding) return true
+      if (useRepoStore.getState().currentRepoPath === repoPath) return false
+      set({ pendingFix: null, isBusy: false })
+      return true
+    }
     try {
       const fileContent = await window.api.fs.readRepoFile(repoPath, finding.path)
       const proposed = await proposeFileFix({
@@ -731,9 +741,11 @@ export const useAiStore = create<AiState>((set, get) => ({
         apiKey,
         requestId
       })
+      if (superseded()) return
       set({
         pendingFix: {
           finding,
+          repoPath,
           path: finding.path,
           diff: proposed.diff,
           newContent: proposed.content,
@@ -743,6 +755,7 @@ export const useAiStore = create<AiState>((set, get) => ({
         isBusy: false
       })
     } catch (error) {
+      if (superseded()) return
       const formatted = formatAiError(error)
       const missing = /ENOENT|no such file or directory/i.test(formatted)
       set({
@@ -761,6 +774,10 @@ export const useAiStore = create<AiState>((set, get) => ({
     const pending = get().pendingFix
     const repoPath = useRepoStore.getState().currentRepoPath
     if (!pending || pending.status !== 'ready' || !repoPath) return
+    if (pending.repoPath !== repoPath) {
+      set({ pendingFix: null, error: getT().stores.actionRepoChanged(pending.repoPath) })
+      return
+    }
     const language = getLocale()
     set({ pendingFix: { ...pending, status: 'applying' }, isBusy: true, error: null })
     try {
