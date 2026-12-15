@@ -1844,13 +1844,28 @@ export async function getBranchDeleteCheck(cwd: string, name: string): Promise<B
  */
 export async function deleteCheckedBranch(cwd: string, name: string, expectedTip: string): Promise<void> {
   assertNotOption(name, tMain().git.optionLabel.branchName)
-  const tip = await readGit(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], cwd)
-  if (tip.exitCode !== 0) throw new Error(tMain().git.notALocalBranch(name))
-  if (!expectedTip || !tip.stdout.trim().startsWith(expectedTip)) {
-    throw new Error(tMain().git.branchMovedSinceCheck(name))
-  }
-  const args = ['branch', '-D', name]
-  throwOnFailure(await runGit(args, cwd), args)
+  throwOnFailure(await deleteBranchAtTip(cwd, name, expectedTip), ['branch', '-D', name])
+}
+
+/**
+ * `branch -D` only while the branch still points at `expectedTip` (a full or
+ * abbreviated hash). The check and the delete hold the repo queue together,
+ * so no queued operation can move the branch in between. Both sides are
+ * resolved to full hashes: a short prefix alone could match a new commit.
+ */
+async function deleteBranchAtTip(cwd: string, name: string, expectedTip: string): Promise<GitResult> {
+  return enqueue(queueKey(cwd), async () => {
+    const t = tMain().git
+    const tip = await readGit(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], cwd)
+    if (tip.exitCode !== 0) throw new Error(t.notALocalBranch(name))
+    const expected = /^[0-9a-f]{4,64}$/i.test(expectedTip)
+      ? await readGit(['rev-parse', '--verify', '--quiet', `${expectedTip}^{commit}`], cwd)
+      : null
+    if (!expected || expected.exitCode !== 0 || expected.stdout.trim() !== tip.stdout.trim()) {
+      throw new Error(t.branchMovedSinceCheck(name))
+    }
+    return runGit(['branch', '-D', name], cwd, { serialize: false })
+  })
 }
 
 /**
@@ -1884,8 +1899,15 @@ export async function deleteIntegratedBranches(
     }
 
     // -D, not -d: -d checks against HEAD/upstream rather than the base, and
-    // rejects squash-merged branches outright. Integration was verified above.
-    const result = await runGit(['branch', '-D', name], cwd)
+    // rejects squash-merged branches outright. Integration was verified above,
+    // for the tip it had then: a branch that moved since is refused.
+    let result: GitResult
+    try {
+      result = await deleteBranchAtTip(cwd, name, info.tip)
+    } catch (err) {
+      results.push({ name, deleted: false, reason: err instanceof Error ? err.message : String(err) })
+      continue
+    }
     results.push(
       result.exitCode === 0
         ? { name, deleted: true, tip: info.tip }
