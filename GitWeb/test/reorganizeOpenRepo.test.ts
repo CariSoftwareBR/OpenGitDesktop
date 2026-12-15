@@ -13,7 +13,7 @@ const recent = { repos: [], groups: [] }
 const approved = [{ from: 'C:\\Git\\site', to: 'C:\\Git\\acme\\site' }]
 
 function moved(from: string, to: string): ReorganizeResult {
-  return { moved: [{ from, to }], failed: [], recent }
+  return { moved: [{ from, to }], failed: [], suspect: [], recent }
 }
 
 describe('the open repository during a reorganization', () => {
@@ -115,7 +115,7 @@ describe('the open repository during a reorganization', () => {
   it('maps each original path once when one source becomes another account folder', async () => {
     const moves = [{ from: '/r/a', to: '/r/b/a' }, { from: '/r/b', to: '/r/c/b' }]
     useRepoStore.setState({ currentRepoPath: '/r/a/child', selectedRepoPaths: ['/r/a/child', '/r/b/child'] })
-    apply.mockResolvedValue({ moved: moves, failed: [], recent })
+    apply.mockResolvedValue({ moved: moves, failed: [], suspect: [], recent })
 
     await useRepoStore.getState().reorganizeRepositories('/r', moves)
 

@@ -2041,6 +2041,202 @@
   }
 }
 
+/* ── Reorganize repositories: each move is a short lane ────────────────────
+   Old folder, lane, new folder. In the preview the lane rests as dashes; while
+   the renames run the dashes flow on the folder in transit, and a moved folder
+   draws its lane in Success Green and lights the arrival node. One meter above
+   the list counts along: green for moved, orange for what could not move. */
+@layer components {
+  .move-row {
+    @apply px-3 py-2;
+    --lane-ink: color-mix(in oklab, var(--color-tertiary-text) 55%, transparent);
+    transition:
+      background-color 240ms var(--ease-out-expo),
+      opacity 240ms var(--ease-out-expo);
+  }
+  .move-from {
+    color: var(--color-secondary-text);
+    transition: color 240ms var(--ease-out-expo);
+  }
+  .move-to {
+    color: var(--color-primary-text);
+    transition: color 240ms var(--ease-out-expo);
+  }
+  .move-row[data-state='queued'] {
+    opacity: 0.55;
+  }
+  .move-row[data-state='moving'],
+  .move-row[data-state='checking'] {
+    --lane-ink: var(--color-command-blue);
+    background: var(--color-active-overlay);
+  }
+  .move-row[data-state='moved'] {
+    animation: move-row-land 900ms var(--ease-out-expo);
+  }
+  .move-row[data-state='moved'] .move-from,
+  .move-row[data-state='suspect'] .move-from,
+  .move-row[data-state='failed'] .move-to {
+    color: var(--color-tertiary-text);
+  }
+  .move-row[data-state='failed'] {
+    --lane-ink: var(--color-attention-orange);
+  }
+  .move-note {
+    color: var(--color-attention-orange);
+  }
+  .move-row[data-state='suspect'] .move-note {
+    color: var(--color-warning-amber);
+  }
+
+  .move-lane {
+    position: relative;
+    height: 12px;
+  }
+  .move-lane-track,
+  .move-lane-fill {
+    position: absolute;
+    left: 5px;
+    right: 5px;
+    top: 50%;
+    height: 2px;
+    margin-top: -1px;
+  }
+  .move-lane-track {
+    background-image: repeating-linear-gradient(90deg, var(--lane-ink) 0 4px, transparent 4px 8px);
+    transition: opacity 240ms var(--ease-out-expo);
+  }
+  .move-row[data-state='moving'] .move-lane-track {
+    animation: clone-track-flow 520ms linear infinite;
+    background-image: repeating-linear-gradient(90deg, var(--lane-ink) 0 5px, transparent 5px 10px);
+  }
+  /* Drawn in blue once the folder is there and being checked, then green when it
+     checks out, or amber when the check found a problem. */
+  .move-lane-fill {
+    border-radius: 2px;
+    background: var(--color-command-blue);
+    clip-path: inset(0 100% 0 0);
+    transition: background-color 280ms var(--ease-out-expo);
+  }
+  .move-row[data-state='checking'] .move-lane-fill {
+    clip-path: inset(0 0 0 0);
+    animation: clone-lane-draw 380ms var(--ease-out-expo) both;
+  }
+  .move-row[data-state='moved'] .move-lane-fill,
+  .move-row[data-state='suspect'] .move-lane-fill {
+    clip-path: inset(0 0 0 0);
+    background: var(--color-success-green);
+  }
+  .move-row[data-state='suspect'] .move-lane-fill {
+    background: var(--color-warning-amber);
+  }
+  .move-row[data-state='checking'] .move-lane-track,
+  .move-row[data-state='moved'] .move-lane-track,
+  .move-row[data-state='suspect'] .move-lane-track {
+    opacity: 0;
+  }
+  .move-lane-node {
+    position: absolute;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 999px;
+    border: 2px solid var(--lane-ink);
+    background: var(--color-obsidian-panel);
+    transition:
+      border-color 240ms var(--ease-out-expo),
+      background-color 240ms var(--ease-out-expo);
+  }
+  .move-lane-node.is-start {
+    left: 0;
+  }
+  .move-lane-node.is-end {
+    right: 0;
+  }
+  .move-row[data-state='moving'] .move-lane-node.is-start {
+    background: var(--color-command-blue);
+  }
+  .move-row[data-state='moving'] .move-lane-node.is-end,
+  .move-row[data-state='checking'] .move-lane-node.is-end {
+    animation: clone-head-pulse 900ms ease-in-out infinite;
+  }
+  .move-row[data-state='checking'] .move-lane-node.is-start,
+  .move-row[data-state='moved'] .move-lane-node.is-start,
+  .move-row[data-state='suspect'] .move-lane-node.is-start {
+    border-color: color-mix(in oklab, var(--color-tertiary-text) 55%, transparent);
+  }
+  .move-row[data-state='moved'] .move-lane-node.is-end {
+    border-color: var(--color-success-green);
+    background: var(--color-success-green);
+    animation: pop 420ms var(--ease-out-expo) 260ms backwards;
+  }
+  .move-row[data-state='suspect'] .move-lane-node.is-end {
+    border-color: var(--color-warning-amber);
+    background: var(--color-warning-amber);
+    animation: pop 420ms var(--ease-out-expo) backwards;
+  }
+
+  .move-meter {
+    @apply flex flex-col gap-2.5 rounded-md border border-default-border bg-midnight-base px-3 py-2.5;
+    transition: border-color 320ms var(--ease-out-expo);
+  }
+  .move-meter[data-phase='done'] {
+    border-color: color-mix(in oklab, var(--color-success-green) 35%, transparent);
+  }
+  .move-meter[data-tone='attention'] {
+    border-color: color-mix(in oklab, var(--color-attention-orange) 35%, transparent);
+  }
+  .move-meter-mark {
+    @apply flex size-[18px] shrink-0 items-center justify-center rounded-full;
+    color: var(--color-obsidian-panel);
+    background: var(--color-success-green);
+    animation: pop 420ms var(--ease-out-expo) backwards;
+  }
+  .move-meter-mark[data-tone='attention'] {
+    background: var(--color-attention-orange);
+  }
+  .move-meter-track {
+    position: relative;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--color-coal-raised);
+  }
+  /* A soft sheen runs along the track while the renames are under way. */
+  .move-meter[data-phase='moving'] .move-meter-track::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, var(--color-command-blue-soft), transparent) no-repeat;
+    background-size: 40% 100%;
+    animation: update-sweep 1.4s linear infinite;
+  }
+  .move-meter-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--from, 0) * 100%);
+    width: calc(var(--p, 0) * 100%);
+    border-radius: 99px;
+    background: var(--color-success-green);
+    transition:
+      width 320ms var(--ease-out-expo),
+      left 320ms var(--ease-out-expo);
+  }
+  .move-meter-fill.is-suspect {
+    background: var(--color-warning-amber);
+  }
+  .move-meter-fill.is-failed {
+    background: var(--color-attention-orange);
+  }
+}
+
+@keyframes move-row-land {
+  from {
+    background-color: var(--color-success-green-soft);
+  }
+}
+
 /* ── Changes: file badges, change meter, sections, diff chrome ─────────────
    The file list speaks git's own letters (A M D R U) in the lane palette:
    added green, modified orange, deleted red, renamed/copied blue, untracked

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ReorganizePlan, ReorganizeResult, RepoMove } from '../shared/repoOrganize'
+import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveProgress } from '../shared/repoOrganize'
 import type {
   BranchDeletionResult,
   BranchInfo,
@@ -411,7 +411,16 @@ const api = {
   repoOrganize: {
     plan: (rootPath: string): Promise<ReorganizePlan> => invoke('repoOrganize:plan', rootPath),
     apply: (rootPath: string, confirmedMoves: RepoMove[]): Promise<ReorganizeResult> =>
-      invoke('repoOrganize:apply', rootPath, confirmedMoves)
+      invoke('repoOrganize:apply', rootPath, confirmedMoves),
+    onProgress: (callback: (progress: RepoMoveProgress) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, progress: RepoMoveProgress): void => {
+        callback(progress)
+      }
+      ipcRenderer.on('repoOrganize:progress', listener)
+      return () => {
+        ipcRenderer.removeListener('repoOrganize:progress', listener)
+      }
+    }
   },
   recentRepos: {
     list: (): Promise<RecentReposData> => invoke('recentRepos:list'),

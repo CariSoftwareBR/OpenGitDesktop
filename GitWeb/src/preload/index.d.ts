@@ -1,4 +1,4 @@
-import type { ReorganizePlan, ReorganizeResult, RepoMove } from '../shared/repoOrganize'
+import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveProgress } from '../shared/repoOrganize'
 import type {
   BranchDeletionResult,
   BranchInfo,
@@ -324,6 +324,8 @@ export interface Api {
     plan: (rootPath: string) => Promise<ReorganizePlan>
     /** Only moves repositories whose source and destination still match the confirmed preview. */
     apply: (rootPath: string, confirmedMoves: RepoMove[]) => Promise<ReorganizeResult>
+    /** Each folder as it starts moving and when it is done. Returns the unsubscribe. */
+    onProgress: (callback: (progress: RepoMoveProgress) => void) => () => void
   }
   recentRepos: {
     list: () => Promise<RecentReposData>
