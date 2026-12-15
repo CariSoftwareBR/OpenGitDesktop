@@ -12,8 +12,24 @@ const ptBR = {
   dismissSuccess: 'Fechar aviso de sucesso',
   resizeAiChat: 'Redimensionar chat de IA',
   aiChat: 'Chat de IA',
-  aiChatFloating: 'Chat de IA (flutuante)',
-  openAiChat: 'Abrir chat de IA'
+  openAiChat: 'Conversar com o Gitin',
+  // Gitin (said "guitin"), the assistant: friendly, warm and welcoming, like a friend at your side.
+  gitin: {
+    name: 'Gitin',
+    hello: (hour: number) =>
+      `${hour >= 5 && hour < 12 ? 'Bom dia' : hour >= 12 && hour < 18 ? 'Boa tarde' : 'Boa noite'}!`,
+    welcome:
+      'Bora cuidar do seu repositório? Me pede o que precisar: um commit, uma branch, um PR ou só uma explicação.',
+    status: {
+      idle: 'Tô por aqui',
+      sleeping: 'Cochilando…',
+      thinking: 'Pensando…',
+      working: 'Mexendo no repo…',
+      idea: 'Tenho uma resposta!',
+      pending: (n: number) => (n === 1 ? 'Esperando seu OK' : `${n} OKs pendentes`),
+      error: 'Algo deu errado'
+    },
+  }
 }
 
 type M = typeof ptBR
@@ -30,8 +46,23 @@ const en: M = {
   dismissSuccess: 'Dismiss success message',
   resizeAiChat: 'Resize AI chat',
   aiChat: 'AI chat',
-  aiChatFloating: 'AI chat (floating)',
-  openAiChat: 'Open AI chat'
+  openAiChat: 'Talk to Gitin',
+  gitin: {
+    name: 'Gitin',
+    hello: (hour) =>
+      `${hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 18 ? 'Good afternoon' : 'Good evening'}!`,
+    welcome:
+      'Shall we look after your repository? Ask me for whatever you need: a commit, a branch, a PR or just an explanation.',
+    status: {
+      idle: "I'm around",
+      sleeping: 'Napping…',
+      thinking: 'Thinking…',
+      working: 'Working on the repo…',
+      idea: 'Got an answer!',
+      pending: (n) => (n === 1 ? 'Waiting for your OK' : `${n} OKs pending`),
+      error: 'Something went wrong'
+    },
+  }
 }
 
 const es: M = {
@@ -46,8 +77,23 @@ const es: M = {
   dismissSuccess: 'Cerrar aviso de éxito',
   resizeAiChat: 'Redimensionar chat de IA',
   aiChat: 'Chat de IA',
-  aiChatFloating: 'Chat de IA (flotante)',
-  openAiChat: 'Abrir chat de IA'
+  openAiChat: 'Hablar con Gitin',
+  gitin: {
+    name: 'Gitin',
+    hello: (hour) =>
+      `${hour >= 5 && hour < 12 ? '¡Buenos días' : hour >= 12 && hour < 20 ? '¡Buenas tardes' : '¡Buenas noches'}!`,
+    welcome:
+      '¿Cuidamos tu repositorio? Pídeme lo que necesites: un commit, una rama, un PR o solo una explicación.',
+    status: {
+      idle: 'Por aquí ando',
+      sleeping: 'Echando una siesta…',
+      thinking: 'Pensando…',
+      working: 'Trabajando en el repo…',
+      idea: '¡Tengo una respuesta!',
+      pending: (n) => (n === 1 ? 'Esperando tu OK' : `${n} OK pendientes`),
+      error: 'Algo salió mal'
+    },
+  }
 }
 
 export default { 'pt-BR': ptBR, en, es }

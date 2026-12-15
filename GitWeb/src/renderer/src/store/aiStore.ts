@@ -187,6 +187,18 @@ export interface PendingFix {
   status: 'proposing' | 'ready' | 'applying'
 }
 
+/**
+ * Approval gates waiting on the user. Read-only tools run without asking (see the
+ * auto-approve loop below), so they pass through pending/running in a blink —
+ * counting them would flash an approval that was never being waited on.
+ */
+export function countPendingGates(messages: ChatUiMessage[]): number {
+  return messages.reduce(
+    (n, m) => n + (m.toolCalls?.filter((c) => c.status === 'pending' && toolSeverity(c.call.name) !== 'read').length ?? 0),
+    0
+  )
+}
+
 export function credentialKey(provider: string): string {
   return `GitWeb/AI/${provider}`
 }
@@ -362,7 +374,6 @@ interface AiState {
   panelOpen: boolean
   /** Chat detached into a freely movable/resizable floating window. */
   floating: boolean
-  floatingRect: { x: number; y: number; width: number; height: number }
   pendingFix: PendingFix | null
 
   loadSettings: () => Promise<void>
@@ -395,7 +406,6 @@ interface AiState {
   clearError: () => void
   setPanelOpen: (open: boolean) => void
   setFloating: (floating: boolean) => void
-  setFloatingRect: (rect: Partial<AiState['floatingRect']>) => void
 }
 
 function newId(): string {
@@ -427,8 +437,8 @@ export const useAiStore = create<AiState>((set, get) => ({
   testResult: null,
   models: [],
   panelOpen: false,
-  floating: false,
-  floatingRect: { x: 200, y: 100, width: 480, height: 620 },
+  // Opens as a card beside the island; the pin docks it as a side panel.
+  floating: true,
   pendingFix: null,
 
   loadSettings: async () => {
@@ -917,8 +927,7 @@ export const useAiStore = create<AiState>((set, get) => ({
   },
   clearError: () => set({ error: null }),
   setPanelOpen: (open) => set({ panelOpen: open }),
-  setFloating: (floating) => set({ floating }),
-  setFloatingRect: (rect) => set((s) => ({ floatingRect: { ...s.floatingRect, ...rect } }))
+  setFloating: (floating) => set({ floating })
 }))
 
 /** `blocked`: a Settings rule refused it at run time (the branch changed while the card waited). */

@@ -479,22 +479,6 @@
   }
 }
 
-/* The assistant's standby emblem: a slow ring of Command Blue that breathes
-   around the icon, telling the operator the agent is present but idle. */
-@keyframes emblem-breathe {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 0 var(--color-command-blue-soft),
-      var(--shadow-raised);
-  }
-  50% {
-    box-shadow:
-      0 0 0 6px transparent,
-      var(--shadow-raised);
-  }
-}
-
 @keyframes pop {
   0% {
     transform: scale(0.5);
@@ -1339,11 +1323,6 @@
     text-wrap: pretty;
   }
 
-  .ai-emblem {
-    @apply flex size-12 items-center justify-center rounded-lg border border-command-blue/30 bg-command-blue-soft text-command-blue;
-    animation: emblem-breathe 3.2s ease-in-out infinite;
-  }
-
   .kbd {
     @apply inline-flex min-w-5 items-center justify-center rounded-[4px] border border-default-border bg-midnight-base px-1.5 py-0.5 font-mono text-label text-primary-text;
     box-shadow: inset 0 -1px 0 var(--color-default-border);
@@ -2038,6 +2017,1023 @@
   .clone-lane-track,
   .clone-lane-head {
     animation: none !important;
+  }
+}
+
+/* ── Gitin, the assistant ───────────────────────────────────────────────────
+   Gitin (said "guitin") is a dark glass orb with two lit eyes (Gitin.tsx). The
+   same face waits on the right edge of the work area while the chat is closed,
+   sits big in the middle of an empty chat and flies to its top-left corner when
+   the conversation starts. It shows everything with its eyes and body alone: the
+   eyes follow the pointer and the caret, blink, glance around; it falls asleep
+   when nothing happens and wakes up glad; it thinks with a turning ring of
+   light, types while running tools, lights up warm with an idea when a reply
+   waits unread, hops in amber for an approval, goes red and grumpy on an error,
+   cheers a commit or a push, and has gestures and reactions of its own. It
+   never talks over the work: its words stay in the chat. */
+@layer components {
+  .gitin {
+    --tone: var(--color-command-blue);
+    --tone-hi: color-mix(in oklab, var(--tone) 28%, white);
+    --glow: 0.55;
+    --lx: 0;
+    --ly: 0;
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: radial-gradient(120% 120% at 32% 22%, #3b4559 0%, #171c27 46%, #07090e 100%);
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.22),
+      inset 0 -8px 14px rgb(0 0 0 / 0.55),
+      0 0 0 1px rgb(255 255 255 / 0.06),
+      0 12px 26px -12px rgb(0 0 0 / 0.75),
+      0 0 28px -6px color-mix(in oklab, var(--tone) calc(var(--glow) * 100%), transparent);
+    transition: box-shadow 500ms ease-out;
+  }
+  /* Gitin's flight to the chat header (lib/gitinFlight): the light it trails and the ring where it lands. */
+  .gitin-trail {
+    background: radial-gradient(closest-side, color-mix(in oklab, var(--color-command-blue) 55%, white) 0%, color-mix(in oklab, var(--color-command-blue) 40%, transparent) 45%, transparent 100%);
+    filter: blur(3px);
+  }
+  .gitin-landing {
+    border: 1.5px solid color-mix(in oklab, var(--color-command-blue) 60%, white);
+    box-shadow: 0 0 18px color-mix(in oklab, var(--color-command-blue) 70%, transparent);
+  }
+  /* The light on the glass moves against the gaze, so the orb reads as round. */
+  .gitin-shine {
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    background: radial-gradient(
+      42% 32% at calc(34% - var(--lx) * 2%) calc(24% - var(--ly) * 2%),
+      rgb(255 255 255 / 0.16),
+      transparent 70%
+    );
+    pointer-events: none;
+  }
+  /* A ring of light around the orb: it turns while thinking, slower while working. */
+  .gitin-aura {
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, transparent 0%, var(--tone) 18%, transparent 40%, var(--tone-hi) 62%, transparent 82%);
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 400ms ease-out;
+  }
+  .gitin-eyes {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 16px;
+    transform: translate(calc(var(--lx) * 1px), calc(var(--ly) * 1px));
+    /* The eyes' glow, drawn around their final shape (pill, lids, arcs, hearts). */
+    filter: drop-shadow(0 0 3px color-mix(in oklab, var(--tone) 80%, transparent)) drop-shadow(0 0 1px var(--tone));
+    transition:
+      transform 380ms cubic-bezier(0.3, 1.4, 0.5, 1),
+      translate 320ms ease-out;
+  }
+  .gitin-eye {
+    position: relative;
+    width: 7px;
+    height: 13px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--tone-hi), var(--tone));
+    transform-origin: center;
+    /* Four corners, like the lids of the moods, so a lid closing or lifting glides.
+       The glow comes from .gitin-eyes, after the clip, so it follows the eye's real shape. */
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+    animation: gitin-blink 6.5s ease-in-out infinite;
+    transition:
+      width 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      height 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      border-radius 320ms ease-out,
+      opacity 320ms ease-out,
+      clip-path 320ms ease-out;
+  }
+  .gitin-eye + .gitin-eye {
+    animation-delay: 30ms;
+  }
+  /* Sleeping: eyes shut, slow breath, a few z's drifting up. */
+  .gitin[data-mood='sleeping'] {
+    --glow: 0.22;
+    --tone-hi: color-mix(in oklab, var(--tone) 55%, white);
+    animation: gitin-breathe 4.8s ease-in-out infinite;
+  }
+  .gitin[data-mood='sleeping'] .gitin-eyes {
+    transform: translateY(2px);
+  }
+  .gitin[data-mood='sleeping'] .gitin-eye {
+    width: 8px;
+    height: 2.5px;
+    opacity: 0.7;
+    animation: none;
+  }
+  .gitin-zzz {
+    position: absolute;
+    top: -2px;
+    right: 2px;
+    pointer-events: none;
+  }
+  .gitin-zzz span {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--tone-hi);
+    opacity: 0;
+    animation: gitin-z 3.6s ease-out infinite;
+  }
+  .gitin-zzz span:nth-child(2) {
+    font-size: 9px;
+    animation-delay: 1.2s;
+  }
+  .gitin-zzz span:nth-child(3) {
+    font-size: 7px;
+    animation-delay: 2.4s;
+  }
+  /* Woken up: the eyes spring open. */
+  .gitin[data-waking] .gitin-eye {
+    animation: gitin-wake 720ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Thinking: eyes up and drifting while a ring of light turns. */
+  .gitin[data-mood='thinking'] {
+    --glow: 0.75;
+  }
+  .gitin[data-mood='thinking'] .gitin-aura {
+    opacity: 1;
+    animation: gitin-spin 1.6s linear infinite;
+  }
+  .gitin[data-mood='thinking'] .gitin-eyes {
+    animation: gitin-ponder 3.4s ease-in-out infinite;
+  }
+  .gitin[data-mood='thinking'] .gitin-eye {
+    height: 11px;
+  }
+
+  /* Working (running a tool): eyes down on the keyboard, typing. */
+  .gitin[data-mood='working'] {
+    --glow: 0.7;
+  }
+  .gitin[data-mood='working'] .gitin-aura {
+    opacity: 0.55;
+    animation: gitin-spin 3.2s linear infinite;
+  }
+  .gitin[data-mood='working'] .gitin-eyes {
+    animation: gitin-type 0.42s ease-in-out infinite alternate;
+  }
+  .gitin[data-mood='working'] .gitin-eye {
+    height: 8px;
+    animation: none;
+  }
+
+  /* An idea: a reply is waiting — warm light, wide eyes, a spark. */
+  .gitin[data-mood='idea'] {
+    --tone: #ffc94d;
+    --glow: 0.85;
+  }
+  .gitin[data-mood='idea'] .gitin-eye {
+    width: 8px;
+    height: 15px;
+  }
+  .gitin-spark {
+    position: absolute;
+    top: -9px;
+    left: -7px;
+    width: 18px;
+    height: 18px;
+    fill: var(--tone-hi);
+    filter: drop-shadow(0 0 5px var(--tone));
+    pointer-events: none;
+    animation:
+      gitin-spark-in 620ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards,
+      gitin-twinkle 2.4s ease-in-out 620ms infinite;
+  }
+
+  /* Waiting on an approval: amber, looking at you, a hop now and then. */
+  .gitin[data-mood='pending'] {
+    --tone: var(--color-warning-amber);
+    --glow: 0.8;
+    animation: gitin-hop 2.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  }
+  .gitin[data-mood='pending'] .gitin-eyes {
+    transform: none;
+  }
+  .gitin[data-mood='pending'] .gitin-aura {
+    opacity: 0.6;
+  }
+
+  /* An error: red and grumpy (same face as a failed change, see .gitin[data-quirk='pout']). */
+  .gitin[data-mood='error'] {
+    --tone: var(--color-danger-red);
+    --glow: 0.7;
+    animation: gitin-huff 1.9s ease-in-out;
+  }
+
+  /* Glad: a commit or a push just landed, or the pull will open the chat — happy arcs. */
+  .gitin[data-happy],
+  .gitin[data-glad] {
+    --glow: 0.85;
+    animation: gitin-cheer 900ms cubic-bezier(0.34, 1.56, 0.64, 1) 2;
+  }
+  .gitin[data-happy] .gitin-eye,
+  .gitin[data-glad] .gitin-eye,
+  .gitin:is([data-quirk='pleased'], [data-quirk='giggle'], [data-quirk='proud'], [data-quirk='hum'], [data-quirk='roll'])
+    .gitin-eye {
+    width: 10px;
+    height: 7px;
+    border: 2.6px solid var(--tone-hi);
+    border-bottom: 0;
+    border-radius: 10px 10px 0 0;
+    background: none;
+    animation: none;
+  }
+
+  /* Gestures and reactions (Gitin.tsx QUIRKS): data-quirk names one, --quirk-ms says how long it lasts. */
+  .gitin {
+    --quirk-ms: 1s;
+    transition:
+      box-shadow 500ms ease-out,
+      scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  /* Leaning in while you type to it. */
+  .gitin[data-listening] {
+    scale: 1.07;
+  }
+  .gitin[data-listening] .gitin-eye {
+    height: 14px;
+  }
+
+  /* A note and hearts floating up: hidden until a gesture calls for them. */
+  .gitin-note,
+  .gitin-hearts span {
+    position: absolute;
+    top: -4px;
+    right: -2px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--tone-hi);
+    text-shadow: 0 0 6px var(--tone);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .gitin-hearts span {
+    color: #ff8fb4;
+    text-shadow: 0 0 6px #ff4f8b;
+  }
+  .gitin-hearts span + span {
+    right: auto;
+    left: -2px;
+    font-size: 10px;
+  }
+
+  /* A wink, with a little tilt. */
+  .gitin[data-quirk='wink'] {
+    animation: gitin-tilt var(--quirk-ms) ease-in-out;
+    --tilt: 8deg;
+  }
+  .gitin[data-quirk='wink'] .gitin-eye + .gitin-eye {
+    animation: gitin-wink var(--quirk-ms) ease-in-out;
+  }
+
+  /* A yawn: stretches up, eyes squeezed shut. */
+  .gitin[data-quirk='yawn'] {
+    animation: gitin-yawn var(--quirk-ms) ease-in-out;
+  }
+  .gitin[data-quirk='yawn'] .gitin-eye {
+    animation: gitin-squeeze var(--quirk-ms) ease-in-out;
+  }
+
+  /* Curious: head tilted, one eye bigger than the other. */
+  .gitin[data-quirk='curious'] {
+    animation: gitin-tilt var(--quirk-ms) cubic-bezier(0.34, 1.56, 0.64, 1);
+    --tilt: -13deg;
+  }
+  .gitin[data-quirk='curious'] .gitin-eye {
+    animation: gitin-eye-big var(--quirk-ms) cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .gitin[data-quirk='curious'] .gitin-eye + .gitin-eye {
+    animation: gitin-eye-small var(--quirk-ms) cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Looking around: left, right, back. */
+  .gitin[data-quirk='scan'] {
+    animation: gitin-scan-head var(--quirk-ms) ease-in-out;
+  }
+  .gitin[data-quirk='scan'] .gitin-eyes {
+    animation: gitin-scan var(--quirk-ms) ease-in-out;
+  }
+
+  /* A happy double hop. */
+  .gitin[data-quirk='hop'] {
+    animation: gitin-double-hop var(--quirk-ms) ease-out;
+  }
+
+  /* A barrel roll. */
+  .gitin[data-quirk='roll'] {
+    animation: gitin-roll var(--quirk-ms) cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  /* A good stretch. */
+  .gitin[data-quirk='stretch'] {
+    animation: gitin-stretch var(--quirk-ms) ease-in-out;
+  }
+  .gitin[data-quirk='stretch'] .gitin-eye {
+    animation: gitin-squeeze var(--quirk-ms) ease-in-out;
+  }
+
+  /* Surprised: a jolt, wide eyes. */
+  .gitin[data-quirk='surprise'] {
+    animation: gitin-jolt var(--quirk-ms) cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .gitin[data-quirk='surprise'] .gitin-eye {
+    animation: gitin-eye-wide var(--quirk-ms) cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  /* Humming a tune: swaying, a note floating up. */
+  .gitin[data-quirk='hum'] {
+    animation: gitin-sway var(--quirk-ms) ease-in-out;
+  }
+  .gitin[data-quirk='hum'] .gitin-note {
+    animation: gitin-float-up var(--quirk-ms) ease-out;
+  }
+
+  /* A nod; glad when a reply just landed. */
+  .gitin:is([data-quirk='nod'], [data-quirk='pleased']) {
+    animation: gitin-nod var(--quirk-ms) ease-in-out;
+  }
+
+  /* Poked: a giggle, blushing. */
+  .gitin[data-quirk='giggle'] {
+    animation: gitin-giggle var(--quirk-ms) ease-in-out;
+  }
+
+  /* Proud: a change it made worked — chest out, ring of light. */
+  .gitin[data-quirk='proud'] {
+    --glow: 0.95;
+    animation: gitin-proud var(--quirk-ms) cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .gitin[data-quirk='proud'] .gitin-aura {
+    opacity: 1;
+    animation: gitin-spin calc(var(--quirk-ms) / 2) linear 2;
+  }
+
+  /* Grumpy: a change failed (or the last turn did, see data-mood='error') — lids down, frown, turning away. */
+  .gitin[data-quirk='pout'] {
+    animation: gitin-huff var(--quirk-ms) ease-in-out;
+  }
+  .gitin:is([data-mood='error'], [data-quirk='pout']) .gitin-eye {
+    height: 11px;
+    clip-path: polygon(0 30%, 100% 62%, 100% 100%, 0 100%);
+    animation: none;
+  }
+  .gitin:is([data-mood='error'], [data-quirk='pout']) .gitin-eye + .gitin-eye {
+    clip-path: polygon(0 62%, 100% 30%, 100% 100%, 0 100%);
+  }
+  .gitin[data-quirk='pout'] .gitin-eyes {
+    animation: gitin-look-away var(--quirk-ms) ease-in-out;
+  }
+
+  /* Down: you turned its change down — droopy eyes, sinking a little, dimmer. */
+  .gitin[data-quirk='sad'] {
+    --glow: 0.25;
+    animation: gitin-sink var(--quirk-ms) ease-in-out;
+  }
+  .gitin:is([data-quirk='sad'], [data-quirk='sorry']) .gitin-eye {
+    height: 10px;
+    clip-path: polygon(0 55%, 100% 22%, 100% 100%, 0 100%);
+    animation: none;
+  }
+  .gitin:is([data-quirk='sad'], [data-quirk='sorry']) .gitin-eye + .gitin-eye {
+    clip-path: polygon(0 22%, 100% 55%, 100% 100%, 0 100%);
+  }
+  .gitin[data-quirk='sad'] .gitin-eyes {
+    translate: 0 1px;
+  }
+  /* Embarrassed eyes look down and away. */
+  .gitin[data-quirk='sorry'] .gitin-eyes {
+    translate: -3px 2px;
+  }
+
+  /* Embarrassed at a complaint: shrinks, blushes, eyes down. */
+  .gitin[data-quirk='sorry'] {
+    animation: gitin-shrink var(--quirk-ms) ease-in-out;
+  }
+
+  /* Praise: pink glow, heart eyes beating, hearts floating up. */
+  .gitin[data-quirk='love'] {
+    --tone: #ff6f9f;
+    --glow: 0.9;
+    animation: gitin-double-hop var(--quirk-ms) ease-out;
+  }
+  .gitin[data-quirk='love'] .gitin-eye {
+    width: 13px;
+    height: 12px;
+    border-radius: 0;
+    clip-path: path('M6.5 11.5C2.4 8.6 0 6.3 0 3.6 0 1.6 1.6 0 3.5 0 4.8 0 5.9 0.7 6.5 1.8 7.1 0.7 8.2 0 9.5 0 11.4 0 13 1.6 13 3.6 13 6.3 10.6 8.6 6.5 11.5Z');
+    animation: gitin-heartbeat calc(var(--quirk-ms) / 3) ease-in-out 3;
+  }
+  .gitin[data-quirk='love'] .gitin-hearts span {
+    animation: gitin-float-up var(--quirk-ms) ease-out;
+  }
+  .gitin[data-quirk='love'] .gitin-hearts span + span {
+    animation-delay: 220ms;
+  }
+
+  /* Gitin on the right edge while the chat is closed. */
+  .edge-orb {
+    position: absolute;
+    right: 18px;
+    bottom: 22px;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    transform: translateX(calc(var(--pull, 0px) * -1));
+    scale: var(--orb-scale, 1);
+    transition:
+      transform 560ms cubic-bezier(0.32, 0.72, 0, 1),
+      scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation:
+      gitin-in 760ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards,
+      gitin-float 5.2s ease-in-out 760ms infinite;
+  }
+  .edge-orb:focus-visible {
+    outline: 2px solid var(--color-focus-border);
+    outline-offset: 4px;
+  }
+  .edge-orb[data-pulling] {
+    cursor: grabbing;
+    transition: scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .edge-orb[data-ready] {
+    --orb-scale: 1.08;
+  }
+  .edge-orb:active:not([data-pulling]) {
+    --orb-scale: 0.9;
+  }
+  /* Hidden while the chat is open; it reappears at once when the sheet has folded back into it. */
+  .edge-orb[data-hidden] {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease-out;
+  }
+  /* Typing dots beside it while a tool runs. */
+  .gitin-typing {
+    position: absolute;
+    right: calc(100% + 8px);
+    bottom: 4px;
+    display: flex;
+    gap: 3px;
+    padding: 7px 9px;
+    border-radius: 11px 11px 3px 11px;
+    background: var(--color-coal-raised);
+    box-shadow:
+      0 0 0 1px var(--color-default-border),
+      0 8px 20px -8px rgb(0 0 0 / 0.7);
+    animation: pop 420ms var(--ease-out-expo) backwards;
+    pointer-events: none;
+  }
+  .gitin-typing span {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--color-secondary-text);
+    animation: gitin-dot 1.1s ease-in-out infinite;
+  }
+  .gitin-typing span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .gitin-typing span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  /* Count of approvals waiting. */
+  .edge-count {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 650;
+    line-height: 18px;
+    text-align: center;
+    color: #1d1300;
+    background: linear-gradient(180deg, #ffd27a, var(--color-warning-amber));
+    box-shadow: 0 2px 8px -2px rgb(242 184 75 / 0.6);
+    animation: pop 420ms var(--ease-out-expo) backwards;
+  }
+
+  /* The sheet the chat opens in, grown out of Gitin. */
+  .assistant-sheet {
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    right: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 22px 0 0 22px;
+    background: var(--color-obsidian-panel);
+    box-shadow:
+      -34px 0 80px -28px rgb(0 0 0 / 0.8),
+      inset 1px 1px 0 color-mix(in oklab, var(--color-primary-text) 6%, transparent);
+  }
+  [data-theme='light'] .assistant-sheet {
+    box-shadow: -24px 0 60px -24px rgb(20 23 26 / 0.2);
+  }
+  .assistant-sheet-content {
+    position: relative;
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  /* Pinned, the chat slides in beside the work. */
+  .assistant-dock {
+    animation: assistant-dock-in 380ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  }
+}
+
+@keyframes gitin-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+@keyframes gitin-float {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -3px;
+  }
+}
+@keyframes gitin-breathe {
+  0%,
+  100% {
+    translate: 0 1px;
+    scale: 1;
+  }
+  50% {
+    translate: 0 0;
+    scale: 1.035;
+  }
+}
+@keyframes gitin-hop {
+  0%,
+  68%,
+  100% {
+    translate: 0 0;
+  }
+  76% {
+    translate: 0 -8px;
+  }
+  84% {
+    translate: 0 0;
+  }
+  90% {
+    translate: 0 -3px;
+  }
+}
+@keyframes gitin-cheer {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  40% {
+    translate: 0 -10px;
+    rotate: -8deg;
+  }
+  70% {
+    translate: 0 0;
+    rotate: 6deg;
+  }
+}
+@keyframes gitin-tilt {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  25%,
+  72% {
+    rotate: var(--tilt);
+  }
+}
+@keyframes gitin-wink {
+  0%,
+  100% {
+    scale: 1;
+  }
+  20%,
+  62% {
+    scale: 1 0.12;
+  }
+}
+@keyframes gitin-yawn {
+  0%,
+  100% {
+    scale: 1;
+  }
+  35%,
+  65% {
+    scale: 0.96 1.07;
+  }
+}
+@keyframes gitin-squeeze {
+  0%,
+  100% {
+    scale: 1;
+  }
+  30%,
+  68% {
+    scale: 1.15 0.2;
+  }
+}
+
+@keyframes gitin-eye-big {
+  0%,
+  100% {
+    scale: 1;
+  }
+  25%,
+  75% {
+    scale: 1.22;
+  }
+}
+@keyframes gitin-eye-small {
+  0%,
+  100% {
+    scale: 1;
+  }
+  25%,
+  75% {
+    scale: 0.85 0.7;
+  }
+}
+@keyframes gitin-scan-head {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  18%,
+  38% {
+    rotate: -4deg;
+  }
+  58%,
+  78% {
+    rotate: 4deg;
+  }
+}
+@keyframes gitin-scan {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  18%,
+  38% {
+    translate: -5px 0;
+  }
+  58%,
+  78% {
+    translate: 5px 0;
+  }
+}
+@keyframes gitin-double-hop {
+  0%,
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+  12% {
+    translate: 0 1px;
+    scale: 1.08 0.92;
+  }
+  30% {
+    translate: 0 -10px;
+    scale: 0.95 1.06;
+  }
+  48% {
+    translate: 0 0;
+    scale: 1.08 0.92;
+  }
+  63% {
+    translate: 0 -5px;
+    scale: 1;
+  }
+  80% {
+    translate: 0 0;
+    scale: 1.03 0.97;
+  }
+}
+@keyframes gitin-roll {
+  0% {
+    rotate: 0deg;
+  }
+  15% {
+    rotate: -18deg;
+  }
+  85%,
+  100% {
+    rotate: 360deg;
+  }
+}
+@keyframes gitin-stretch {
+  0%,
+  100% {
+    scale: 1;
+  }
+  35% {
+    scale: 0.88 1.14;
+  }
+  62% {
+    scale: 1.1 0.9;
+  }
+  82% {
+    scale: 0.98 1.02;
+  }
+}
+@keyframes gitin-jolt {
+  0%,
+  35%,
+  100% {
+    translate: 0 0;
+  }
+  12% {
+    translate: 0 -7px;
+  }
+}
+@keyframes gitin-eye-wide {
+  0%,
+  100% {
+    scale: 1;
+  }
+  10%,
+  75% {
+    scale: 1.3 1.15;
+  }
+}
+
+@keyframes gitin-sway {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  15% {
+    rotate: -8deg;
+  }
+  40% {
+    rotate: 8deg;
+  }
+  65% {
+    rotate: -8deg;
+  }
+  85% {
+    rotate: 5deg;
+  }
+}
+@keyframes gitin-float-up {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+    rotate: -10deg;
+    scale: 0.6;
+  }
+  20% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 10px -24px;
+    rotate: 15deg;
+  }
+}
+@keyframes gitin-heartbeat {
+  0%,
+  45%,
+  100% {
+    scale: 1;
+  }
+  15% {
+    scale: 1.25;
+  }
+  30% {
+    scale: 1.1;
+  }
+}
+@keyframes gitin-nod {
+  0%,
+  40%,
+  80%,
+  100% {
+    translate: 0 0;
+  }
+  20%,
+  60% {
+    translate: 0 3px;
+  }
+}
+@keyframes gitin-giggle {
+  0%,
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+  15% {
+    scale: 1.14 0.86;
+  }
+  35% {
+    scale: 0.92 1.08;
+    rotate: -6deg;
+  }
+  55% {
+    scale: 1.06 0.94;
+    rotate: 5deg;
+  }
+  75% {
+    scale: 0.98 1.02;
+    rotate: -2deg;
+  }
+}
+@keyframes gitin-proud {
+  0%,
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+  25% {
+    translate: 0 -8px;
+    scale: 1.1;
+  }
+  60% {
+    translate: 0 -4px;
+    scale: 1.06;
+  }
+}
+@keyframes gitin-huff {
+  0%,
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+  15% {
+    scale: 1.08 0.95;
+  }
+  30% {
+    scale: 1;
+  }
+  40%,
+  80% {
+    rotate: -7deg;
+    scale: 1.03 0.98;
+  }
+}
+@keyframes gitin-look-away {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  30%,
+  80% {
+    translate: -4px 2px;
+  }
+}
+@keyframes gitin-sink {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  30%,
+  80% {
+    translate: 0 4px;
+  }
+}
+@keyframes gitin-shrink {
+  0%,
+  100% {
+    scale: 1;
+  }
+  25%,
+  80% {
+    scale: 0.92;
+  }
+}
+
+@keyframes gitin-blink {
+  0%,
+  46%,
+  50%,
+  92%,
+  95%,
+  98%,
+  100% {
+    transform: scaleY(1);
+  }
+  48%,
+  93.5%,
+  96.5% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes gitin-wake {
+  0% {
+    transform: scaleY(0.15);
+  }
+  55% {
+    transform: scaleY(1.3);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+@keyframes gitin-ponder {
+  0%,
+  100% {
+    transform: translate(3px, -3px);
+  }
+  50% {
+    transform: translate(-3px, -2px);
+  }
+}
+@keyframes gitin-type {
+  from {
+    transform: translate(-2px, 2px);
+  }
+  to {
+    transform: translate(-1px, 3px);
+  }
+}
+@keyframes gitin-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+@keyframes gitin-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(12px, -20px);
+  }
+}
+@keyframes gitin-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes gitin-spark-in {
+  from {
+    opacity: 0;
+    transform: scale(0) rotate(-90deg);
+  }
+}
+@keyframes gitin-twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.7) rotate(45deg);
+    opacity: 0.75;
+  }
+}
+
+@keyframes assistant-dock-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
   }
 }
 

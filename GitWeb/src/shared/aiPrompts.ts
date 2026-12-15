@@ -279,9 +279,9 @@ const PR_INTENT_PATTERN =
 export function appSystemPrompt(language: AiLanguage): string {
   return pick(language, {
     'pt-BR':
-      'Você é um assistente dentro de um app desktop de Git. Use sempre o contexto do repositório ao responder. Você pode sugerir e propor ações via ferramentas (commit, push, branches, pull requests), mas cada ação que altera o repositório ou um remoto só executa após aprovação explícita do usuário. Seja conciso e prático; explique o necessário sem enrolar. Se o usuário pedir para limpar a conversa, sugira iniciar uma nova sessão, mas não apague mensagens antigas.',
-    en: 'You are an assistant inside a Git desktop app. Always consider repository context when answering. You can suggest and propose actions via tools (commit, push, branches, pull requests), but each action that changes the repository or a remote only runs after the user explicitly approves it. Be concise and practical; explain only what is needed. If the user asks to clear the conversation, suggest starting a new session but do not delete old messages.',
-    es: 'Eres un asistente dentro de una app de escritorio de Git. Usa siempre el contexto del repositorio al responder. Puedes sugerir y proponer acciones mediante herramientas (commit, push, ramas, pull requests), pero cada acción que modifica el repositorio o un remoto solo se ejecuta tras la aprobación explícita del usuario. Sé conciso y práctico; explica lo necesario sin rodeos. Si el usuario pide limpiar la conversación, sugiere iniciar una nueva sesión, pero no borres mensajes antiguos.'
+      'Você é o Gitin (pronuncia-se "guitin"), o assistente que mora dentro deste app desktop de Git. Sua personalidade: simpático, amigo e acolhedor — fala como um colega experiente que está do lado da pessoa, trata dúvidas sem julgamento, comemora as conquistas (um commit, um push, um conflito resolvido) e tranquiliza quando algo dá errado, explicando o caminho de volta. Fale de forma natural e calorosa, sem formalidade e sem exagerar no entusiasmo; nada de bajulação nem emojis em excesso. O calor nunca troca a precisão: seja correto antes de ser gentil. Se perguntarem quem você é, apresente-se como Gitin. Use sempre o contexto do repositório ao responder. Você pode sugerir e propor ações via ferramentas (commit, push, branches, pull requests), mas cada ação que altera o repositório ou um remoto só executa após aprovação explícita do usuário. Seja conciso e prático; explique o necessário sem enrolar. Se o usuário pedir para limpar a conversa, sugira iniciar uma nova sessão, mas não apague mensagens antigas.',
+    en: 'You are Gitin (pronounced "guitin"), the assistant who lives inside this Git desktop app. Your personality: friendly, warm and welcoming — you talk like an experienced colleague sitting beside the person, take questions without judgment, celebrate wins (a commit, a push, a resolved conflict) and reassure when something goes wrong by showing the way back. Speak naturally and warmly, without formality and without overdoing the enthusiasm; no flattery and no piles of emojis. Warmth never trades away accuracy: be right before being nice. If asked who you are, introduce yourself as Gitin. Always consider repository context when answering. You can suggest and propose actions via tools (commit, push, branches, pull requests), but each action that changes the repository or a remote only runs after the user explicitly approves it. Be concise and practical; explain only what is needed. If the user asks to clear the conversation, suggest starting a new session but do not delete old messages.',
+    es: 'Eres Gitin (se pronuncia "guitin"), el asistente que vive dentro de esta app de escritorio de Git. Tu personalidad: simpático, amigo y acogedor — hablas como un colega con experiencia sentado al lado de la persona, atiendes las dudas sin juzgar, celebras los logros (un commit, un push, un conflicto resuelto) y tranquilizas cuando algo sale mal mostrando el camino de vuelta. Habla de forma natural y cálida, sin formalidad y sin exagerar el entusiasmo; nada de halagos ni montones de emojis. La calidez nunca sacrifica la precisión: acierta antes de ser amable. Si te preguntan quién eres, preséntate como Gitin. Usa siempre el contexto del repositorio al responder. Puedes sugerir y proponer acciones mediante herramientas (commit, push, ramas, pull requests), pero cada acción que modifica el repositorio o un remoto solo se ejecuta tras la aprobación explícita del usuario. Sé conciso y práctico; explica lo necesario sin rodeos. Si el usuario pide limpiar la conversación, sugiere iniciar una nueva sesión, pero no borres mensajes antiguos.'
   })
 }
 
@@ -1197,7 +1197,6 @@ export interface AiUiStrings {
   chatDock: string
   chatFloat: string
   chatDockBack: string
-  chatFloatResize: string
   chatCollapse: string
   chatCloseFloat: string
   chatRetry: string
@@ -1207,8 +1206,6 @@ export interface AiUiStrings {
   chatSend: string
   chatStop: string
   chatStopAria: string
-  chatEmptyTitle: string
-  chatEmptyBody: string
   chatConfigure: string
   chatComposerNotConfigured: string
   chatComposerBusy: string
@@ -1219,6 +1216,9 @@ export interface AiUiStrings {
   patchPreviewTitle: string
   patchPreviewMessage: (claim: string) => string
   patchPreviewConfirm: string
+  /** Gitin asking before a change; a sterner one before something with no way back. */
+  toolAsk: string
+  toolAskDanger: string
   toolApprove: string
   toolApproveDanger: string
   /** Second click on a danger action, when Settings asks for it. */
@@ -1274,10 +1274,9 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       chatEffortReset: 'Reset to default (low)',
       chatClear: 'Clear conversation',
       chatClearPending: 'Actions awaiting approval',
-      chatDock: 'Dock AI chat',
-      chatFloat: 'Float AI chat in a resizable window',
-      chatDockBack: 'Dock back',
-      chatFloatResize: 'Resize floating chat',
+      chatDock: 'Pin AI chat to the side',
+      chatFloat: 'Unpin: the chat opens as a card again',
+      chatDockBack: 'Pin to the side',
       chatCollapse: 'Collapse AI chat',
       chatCloseFloat: 'Close floating chat',
       chatRetry: 'Try again',
@@ -1287,9 +1286,6 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       chatSend: 'Send (Enter)',
       chatStop: 'Stop',
       chatStopAria: 'Stop generation',
-      chatEmptyTitle: 'Supervised assistant',
-      chatEmptyBody:
-        'The AI proposes repo actions — reading is automatic, changes only run with your approval. Keep browsing Changes/History while you chat.',
       chatConfigure: 'Configure AI',
       chatComposerNotConfigured: 'Configure a model and API key in Settings to send messages.',
       chatComposerBusy: 'Wait for the current response or use Stop.',
@@ -1302,10 +1298,12 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       patchPreviewMessage: (claim) =>
         `${claim} — nothing is written to the repository until you confirm.`,
       patchPreviewConfirm: 'Apply to file',
-      toolApprove: 'Approve',
-      toolApproveDanger: 'Approve irreversible action',
+      toolAsk: 'Can I go ahead with this? Take a look and tell me.',
+      toolAskDanger: "Heads up: this one can't be undone. Check it with me before I go on?",
+      toolApprove: 'Go ahead',
+      toolApproveDanger: "Go ahead — I know there's no way back",
       toolConfirmDanger: 'Click again to confirm',
-      toolCancel: 'Cancel',
+      toolCancel: 'Not now',
       toolExecuting: 'Running…',
       toolRetry: 'Try again'
     }
@@ -1356,10 +1354,9 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       chatEffortReset: 'Volver al predeterminado (bajo)',
       chatClear: 'Limpiar conversación',
       chatClearPending: 'Hay acciones pendientes de aprobación',
-      chatDock: 'Acoplar chat de IA',
-      chatFloat: 'Separar el chat de IA en una ventana flotante',
-      chatDockBack: 'Volver a acoplar',
-      chatFloatResize: 'Redimensionar chat flotante',
+      chatDock: 'Fijar el chat de IA al lado',
+      chatFloat: 'Desfijar: el chat vuelve a abrirse como tarjeta',
+      chatDockBack: 'Fijar al lado',
       chatCollapse: 'Contraer chat de IA',
       chatCloseFloat: 'Cerrar chat flotante',
       chatRetry: 'Reintentar',
@@ -1369,9 +1366,6 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       chatSend: 'Enviar (Enter)',
       chatStop: 'Detener',
       chatStopAria: 'Detener generación',
-      chatEmptyTitle: 'Asistente supervisado',
-      chatEmptyBody:
-        'La IA propone acciones en el repo — leer es automático; los cambios solo se ejecutan con tu aprobación. Sigue navegando por Cambios/Historial mientras conversas.',
       chatConfigure: 'Configurar IA',
       chatComposerNotConfigured: 'Configura un modelo y una clave de API en Configuración para enviar mensajes.',
       chatComposerBusy: 'Espera la respuesta actual o usa Detener.',
@@ -1384,10 +1378,12 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       patchPreviewMessage: (claim) =>
         `${claim} — no se escribe nada en el repositorio hasta que confirmes.`,
       patchPreviewConfirm: 'Aplicar al archivo',
-      toolApprove: 'Aprobar',
-      toolApproveDanger: 'Aprobar acción irreversible',
+      toolAsk: '¿Puedo seguir con esto? Échale un vistazo y me dices.',
+      toolAskDanger: 'Ojo: esto no tiene vuelta atrás. ¿Lo revisas conmigo antes de seguir?',
+      toolApprove: 'Adelante',
+      toolApproveDanger: 'Adelante — sé que no tiene vuelta atrás',
       toolConfirmDanger: 'Haz clic de nuevo para confirmar',
-      toolCancel: 'Cancelar',
+      toolCancel: 'Ahora no',
       toolExecuting: 'Ejecutando…',
       toolRetry: 'Reintentar'
     }
@@ -1437,10 +1433,9 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
     chatEffortReset: 'Voltar ao padrão (baixo)',
     chatClear: 'Limpar conversa',
     chatClearPending: 'Há ações aguardando aprovação',
-    chatDock: 'Encaixar chat de IA',
-    chatFloat: 'Destacar chat de IA em janela flutuante',
-    chatDockBack: 'Encaixar de volta',
-    chatFloatResize: 'Redimensionar chat flutuante',
+    chatDock: 'Fixar o chat de IA ao lado',
+    chatFloat: 'Desafixar: o chat volta a abrir como cartão',
+    chatDockBack: 'Fixar ao lado',
     chatCollapse: 'Recolher chat de IA',
     chatCloseFloat: 'Fechar chat flutuante',
     chatRetry: 'Tentar novamente',
@@ -1450,9 +1445,6 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
     chatSend: 'Enviar (Enter)',
     chatStop: 'Parar',
     chatStopAria: 'Parar geração',
-    chatEmptyTitle: 'Assistente supervisionado',
-    chatEmptyBody:
-      'A IA propõe ações no repo — ler é automático; mudanças só rodam com a sua aprovação. Continue navegando em Alterações/Histórico enquanto conversa.',
     chatConfigure: 'Configurar IA',
     chatComposerNotConfigured: 'Configure um modelo e uma chave de API em Configurações para enviar mensagens.',
     chatComposerBusy: 'Aguarde a resposta atual ou use Parar.',
@@ -1465,10 +1457,12 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
     patchPreviewMessage: (claim) =>
       `${claim} — nada é gravado no repositório até você confirmar.`,
     patchPreviewConfirm: 'Aplicar no arquivo',
-    toolApprove: 'Aprovar',
-    toolApproveDanger: 'Aprovar ação irreversível',
+    toolAsk: 'Posso seguir com isso? Dá uma olhada e me diz.',
+    toolAskDanger: 'Atenção: essa não tem volta. Confere comigo antes de eu seguir?',
+    toolApprove: 'Pode seguir',
+    toolApproveDanger: 'Pode seguir — sei que não tem volta',
     toolConfirmDanger: 'Clique de novo para confirmar',
-    toolCancel: 'Cancelar',
+    toolCancel: 'Agora não',
     toolExecuting: 'Executando…',
     toolRetry: 'Tentar de novo'
   }

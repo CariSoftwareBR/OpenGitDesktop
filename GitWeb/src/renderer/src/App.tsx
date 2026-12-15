@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle, Archive, Bot, CheckCircle2, X } from 'lucide-react'
+import { AlertCircle, Archive, CheckCircle2, X } from 'lucide-react'
 import { useRepoStore } from './store/repoStore'
 import { usePullRequestStore } from './store/pullRequestStore'
 import { useAppSettingsStore } from './store/appSettingsStore'
@@ -19,6 +19,7 @@ import CollaboratorsView from './views/CollaboratorsView'
 import DashboardView from './views/DashboardView'
 import MessagesView from './views/MessagesView'
 import AiChatView from './views/AiChatView'
+import AssistantEdge from './components/AssistantEdge'
 import SettingsView from './views/SettingsView'
 import AboutView from './views/AboutView'
 import TopBar from './components/TopBar'
@@ -83,9 +84,8 @@ function App(): JSX.Element {
   const t = useT().common
   const compactShell = useMediaQuery(COMPACT_SHELL_QUERY)
   const panelOpen = useAiStore((s) => s.panelOpen)
-  const setPanelOpen = useAiStore((s) => s.setPanelOpen)
   const floating = useAiStore((s) => s.floating)
-  const floatingRect = useAiStore((s) => s.floatingRect)
+  const setPanelOpen = useAiStore((s) => s.setPanelOpen)
 
   const [chatWidth, setChatWidth] = useState(DEFAULT_CHAT_WIDTH)
   const draggingRef = useRef(false)
@@ -289,6 +289,31 @@ function App(): JSX.Element {
   const dockedChat = panelOpen && !floating && !compactShell
   const overlayChat = panelOpen && (floating || compactShell)
 
+  // The chat's left edge resizes it, docked or out over the work.
+  const resizeHandle = (className: string): JSX.Element => (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t.resizeAiChat}
+      aria-valuemin={MIN_CHAT_WIDTH}
+      aria-valuemax={MAX_CHAT_WIDTH}
+      aria-valuenow={chatWidth}
+      tabIndex={0}
+      onPointerDown={handleChatResizeStart}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          setChatWidth((w) => Math.min(MAX_CHAT_WIDTH, w + 16))
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          setChatWidth((w) => Math.max(MIN_CHAT_WIDTH, w - 16))
+        }
+      }}
+      // No divider: the panel's own surface sets it apart, and the grip only lights up under the pointer.
+      className={`touch-none w-1 cursor-col-resize bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue ${className}`}
+    />
+  )
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-midnight-base">
       <TopBar />
@@ -334,7 +359,8 @@ function App(): JSX.Element {
         </div>
       )}
       <BranchStashBanner />
-      <div className="flex min-h-0 flex-1">
+      {/* The chat and its island live on this area's right edge, below the top bar. */}
+      <div className="relative flex min-h-0 flex-1">
         <main className="view-enter relative min-w-0 flex-1 overflow-hidden">
           <FileInsightPanel />
           {view === 'changes' && <ChangesView />}
@@ -349,28 +375,9 @@ function App(): JSX.Element {
 
         {dockedChat && (
           <>
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={t.resizeAiChat}
-              aria-valuemin={MIN_CHAT_WIDTH}
-              aria-valuemax={MAX_CHAT_WIDTH}
-              aria-valuenow={chatWidth}
-              tabIndex={0}
-              onPointerDown={handleChatResizeStart}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowLeft') {
-                  e.preventDefault()
-                  setChatWidth((w) => Math.min(MAX_CHAT_WIDTH, w + 16))
-                } else if (e.key === 'ArrowRight') {
-                  e.preventDefault()
-                  setChatWidth((w) => Math.max(MIN_CHAT_WIDTH, w - 16))
-                }
-              }}
-              className="touch-none w-1 shrink-0 cursor-col-resize border-l border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
-            />
+            {resizeHandle('shrink-0')}
             <aside
-              className="flex h-full shrink-0 flex-col overflow-hidden border-l border-default-border bg-obsidian-panel"
+              className="assistant-dock flex h-full shrink-0 flex-col overflow-hidden bg-obsidian-panel"
               style={{ width: Math.max(MIN_CHAT_WIDTH, chatWidth), minWidth: MIN_CHAT_WIDTH }}
               aria-label={t.aiChat}
             >
@@ -378,44 +385,19 @@ function App(): JSX.Element {
             </aside>
           </>
         )}
-        {!panelOpen && (
-          <button
-            type="button"
-            onClick={() => setPanelOpen(true)}
-            className="flex w-9 shrink-0 flex-col items-center justify-center gap-2 border-l border-default-border bg-obsidian-panel text-secondary-text transition-colors hover:bg-hover-overlay hover:text-primary-text"
-            aria-label={t.openAiChat}
-            title={t.openAiChat}
-          >
-            <Bot size={16} />
-          </button>
-        )}
+
+        {/* Closed, the assistant waits on this edge; unpinned, the chat grows out of it over the work. */}
+        <AssistantEdge
+          open={overlayChat}
+          width={Math.min(Math.max(MIN_CHAT_WIDTH, chatWidth), window.innerWidth - 16)}
+          label={t.aiChat}
+        >
+          {resizeHandle('absolute inset-y-0 left-0 z-10')}
+          <AiChatView />
+        </AssistantEdge>
       </div>
 
       <RebasePlannerDialog />
-
-      {overlayChat && (
-        <div
-          className="fixed z-30 flex flex-col overflow-hidden rounded-lg border border-default-border bg-obsidian-panel shadow-floating"
-          style={
-            floating
-              ? {
-                  left: floatingRect.x,
-                  top: floatingRect.y,
-                  width: Math.max(MIN_CHAT_WIDTH, floatingRect.width),
-                  height: floatingRect.height
-                }
-              : {
-                  right: 16,
-                  bottom: 16,
-                  width: Math.min(Math.max(MIN_CHAT_WIDTH, chatWidth), window.innerWidth - 16),
-                  height: Math.min(520, window.innerHeight - 96)
-                }
-          }
-          aria-label={floating ? t.aiChatFloating : t.aiChat}
-        >
-          <AiChatView />
-        </div>
-      )}
     </div>
   )
 }
