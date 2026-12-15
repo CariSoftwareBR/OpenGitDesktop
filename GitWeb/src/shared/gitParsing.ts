@@ -33,8 +33,6 @@ export function parseDecorations(raw: string): CommitRef[] {
   return refs.sort((a, b) => Number(Boolean(b.current)) - Number(Boolean(a.current)) || rank[a.kind] - rank[b.kind])
 }
 
-export const UNCOMMITTED_HASH = '0000000000000000000000000000000000000000'
-
 /** Parses `git blame --porcelain`. Commit headers appear only on a hash's first line. */
 export function parseBlamePorcelain(stdout: string): { lines: BlameLine[]; commits: Record<string, BlameCommit> } {
   const lines: BlameLine[] = []
@@ -48,7 +46,8 @@ export function parseBlamePorcelain(stdout: string): { lines: BlameLine[]; commi
       current = null
       continue
     }
-    const header = /^([0-9a-f]{40}) \d+ (\d+)(?: \d+)?$/.exec(row)
+    // 40 hex digits, or 64 in a SHA-256 repository.
+    const header = /^([0-9a-f]{40}(?:[0-9a-f]{24})?) \d+ (\d+)(?: \d+)?$/.exec(row)
     if (header) {
       const hash = header[1]
       current = { hash, line: Number(header[2]) }
@@ -59,7 +58,8 @@ export function parseBlamePorcelain(stdout: string): { lines: BlameLine[]; commi
           authorName: '',
           date: '',
           summary: '',
-          uncommitted: hash === UNCOMMITTED_HASH
+          // Not yet committed lines carry the all-zero hash, of either length.
+          uncommitted: /^0+$/.test(hash)
         }
       }
       continue
@@ -117,7 +117,7 @@ export function parseRebasePlan(text: string): RebaseStep[] {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
-    const match = /^(\w+)\s+([0-9a-fA-F]{4,40})\b\s*(.*)$/.exec(line)
+    const match = /^(\w+)\s+([0-9a-fA-F]{4,64})\b\s*(.*)$/.exec(line)
     if (!match) throw new Error(line)
     const action = REBASE_ACTIONS[match[1].toLowerCase()]
     if (!action) throw new Error(line)
