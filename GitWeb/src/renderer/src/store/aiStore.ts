@@ -45,6 +45,7 @@ import {
   TOOL_CATALOG,
   TOOL_RULES_SECTION,
   buildTextualToolsPrompt,
+  looksLikeToolCall,
   parseTextualToolCall,
   type ToolCallRequest
 } from '../../../shared/aiChat'
@@ -1114,7 +1115,9 @@ async function requestAssistantTurn(
       .join('\n\n')
   }
 
-  async function attempt(useNative: boolean): Promise<{ content: string; toolCalls: ToolCallRequest[] } | null> {
+  async function attempt(
+    useNative: boolean
+  ): Promise<{ content: string; toolCalls: ToolCallRequest[]; malformed?: boolean } | null> {
     const history = buildApiHistory(messages, useNative, getLocale())
     const fullHistory: ChatMessage[] = [{ role: 'system', content: buildSystemContent(useNative) }, ...history]
     const requestId = nextRequestId()
@@ -1128,7 +1131,10 @@ async function requestAssistantTurn(
       // Textual fallback: no native tool_calls come back, so parse the
       // <tool_call> block out of the assistant's own text instead.
       const { call, textWithoutCall } = parseTextualToolCall(outcome.response.content)
-      return { content: textWithoutCall, toolCalls: call ? [call] : [] }
+      // A <tool_call> block that does not parse even repaired: said, rather
+      // than left in the reply as if the model had meant to run nothing.
+      const malformed = !call && looksLikeToolCall(outcome.response.content)
+      return { content: textWithoutCall, toolCalls: call ? [call] : [], malformed }
     }
 
     // Checked before the tools fallback: a 400 here may be the effort field, and
@@ -1180,6 +1186,7 @@ async function requestAssistantTurn(
       toolCalls
     }
     set((state) => ({ messages: [...state.messages, assistantMessage] }))
+    if (result.malformed) set({ error: getT().stores.malformedToolCall })
 
     // Read-only tools (list branches, check incoming commits, read a PR, …)
     // don't touch the repo or a remote, so they run immediately instead of

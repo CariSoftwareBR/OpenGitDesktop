@@ -668,8 +668,10 @@ CRITICAL RULES:
 export function toToolArguments(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const args: Record<string, string> = {}
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [rawKey, value] of Object.entries(raw as Record<string, unknown>)) {
     if (value === null || value === undefined) continue
+    // A line break a model put inside the key (see sanitizeToolJson).
+    const key = rawKey.trim()
     if (Array.isArray(value)) args[key] = value.map((v) => (typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v))).join('\n')
     else if (typeof value === 'object') args[key] = JSON.stringify(value)
     else args[key] = String(value)
@@ -725,10 +727,11 @@ const TOOL_NAME_KEYS = ['tool', 'name', 'tool_name', 'toolname']
 const TOOL_ARGS_KEYS = ['args', 'arguments', 'parameters', 'params', 'input']
 const TOOL_WRAPPER_KEYS = ['function', 'tool_call', 'toolcall', 'tool_use']
 
-// Raw control characters inside a JSON string are illegal, and models do
-// emit them mid-token (e.g. {"\ntool": "list_all_repos"}) — drop them
-// instead of losing the whole call to a parse error.
-function sanitizeToolJson(raw: string): string {
+// Repairs the JSON quirks models emit instead of losing the whole call to a
+// parse error: raw line breaks and tabs inside a string (illegal in JSON, and
+// sometimes mid-key, e.g. {"\ntool": "list_all_repos"}) become their escapes,
+// so a multi-line body keeps its lines; a trailing comma before } or ] goes.
+export function sanitizeToolJson(raw: string): string {
   let result = ''
   let inString = false
   let escaped = false
@@ -749,7 +752,11 @@ function sanitizeToolJson(raw: string): string {
       result += c
       continue
     }
-    if (inString && (c === '\n' || c === '\r' || c === '\t')) continue
+    if (inString && (c === '\n' || c === '\r' || c === '\t')) {
+      result += c === '\n' ? '\\n' : c === '\r' ? '\\r' : '\\t'
+      continue
+    }
+    if (!inString && (c === '}' || c === ']')) result = result.replace(/,\s*$/, '')
     result += c
   }
 
@@ -759,7 +766,7 @@ function sanitizeToolJson(raw: string): string {
 function findKey(obj: Record<string, unknown>, keys: string[]): unknown {
   for (const key of keys) {
     for (const k of Object.keys(obj)) {
-      if (k.toLowerCase() === key.toLowerCase()) return obj[k]
+      if (k.trim().toLowerCase() === key.toLowerCase()) return obj[k]
     }
   }
   return undefined
@@ -777,12 +784,13 @@ function readToolCallObject(obj: Record<string, unknown>): ToolCallRequest | nul
 
       if (argsRaw && typeof argsRaw === 'object') {
         args = toToolArguments(argsRaw)
-      } else if (typeof argsRaw === 'string') {
+      } else if (typeof argsRaw === 'string' && argsRaw.trim()) {
         // OpenAI-compatible servers deliver arguments as a JSON string.
+        // Unparseable even repaired: a malformed call, not one with no args.
         try {
           args = toToolArguments(JSON.parse(sanitizeToolJson(argsRaw)))
         } catch {
-          // malformed nested args — proceed with an empty args object
+          return null
         }
       }
 

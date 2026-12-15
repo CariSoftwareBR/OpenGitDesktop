@@ -42,6 +42,7 @@ const ptBR = {
   tooManyToolRounds: (n: number) =>
     `A IA encadeou ${n} rodadas de ferramentas sem concluir. Envie uma nova mensagem para continuar.`,
   noResult: '(sem resultado)',
+  malformedToolCall: 'A IA tentou usar uma ferramenta, mas a chamada veio malformada e não foi executada. Peça de novo.',
 
   branchStartsWithDash: 'O nome não pode começar com "-".',
   branchIsAt: 'O nome não pode ser só "@".',
@@ -118,6 +119,7 @@ const en: M = {
     `Not run: this action was prepared for the repository ${repoPath}, and another one is open now. Open it again and ask for the action again.`,
   tooManyToolRounds: (n) => `The AI chained ${n} tool rounds without finishing. Send a new message to continue.`,
   noResult: '(no result)',
+  malformedToolCall: 'The AI tried to use a tool, but the call was malformed and did not run. Ask again.',
 
   branchStartsWithDash: 'The name cannot start with "-".',
   branchIsAt: 'The name cannot be just "@".',
@@ -193,6 +195,7 @@ const es: M = {
   tooManyToolRounds: (n) =>
     `La IA encadenó ${n} rondas de herramientas sin terminar. Envía un mensaje nuevo para continuar.`,
   noResult: '(sin resultado)',
+  malformedToolCall: 'La IA intentó usar una herramienta, pero la llamada llegó mal formada y no se ejecutó. Pídelo de nuevo.',
 
   branchStartsWithDash: 'El nombre no puede empezar con "-".',
   branchIsAt: 'El nombre no puede ser solo "@".',

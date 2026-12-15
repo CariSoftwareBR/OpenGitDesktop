@@ -274,3 +274,17 @@ describe('aiProxy with a harness', () => {
     expect(outcome.statusCode).toBe(400)
   })
 })
+
+describe('aiProxy base URL', () => {
+  it('refuses a scheme other than http or https before any request goes out', async () => {
+    const { httpFetch } = await import('../src/main/httpFetch')
+    for (const apiBaseUrl of ['file:///etc/passwd', 'localhost:11434/v1', 'not a url']) {
+      const outcome = await sendToolAwareChatRequest({ provider: 'local', model: 'm', apiBaseUrl, reasoningEffort: 'off' }, '', [
+        { role: 'user', content: 'hi' }
+      ])
+      expect(outcome.ok).toBe(false)
+      expect(outcome.errorMessage).toContain('http://')
+    }
+    expect(httpFetch).not.toHaveBeenCalled()
+  })
+})
