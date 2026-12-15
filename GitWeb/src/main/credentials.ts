@@ -72,15 +72,16 @@ async function requireEncryption(): Promise<void> {
   if (!(await safeStorage.isAsyncEncryptionAvailable())) {
     throw new Error(tMain().secrets.encryptionUnavailable)
   }
-  // Linux without a keyring: Electron falls back to a fixed, public key, so
-  // the "encrypted" blob is plain text to anyone who can read the file.
-  if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') {
-    throw new Error(tMain().secrets.encryptionUnavailable)
-  }
 }
 
 export async function saveSecret(key: string, value: string): Promise<void> {
   await requireEncryption()
+  // Linux without a keyring: Electron falls back to a fixed, public key, so
+  // the "encrypted" blob is plain text to anyone who can read the file. Only
+  // new writes are refused: secrets saved earlier must stay readable.
+  if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') {
+    throw new Error(tMain().secrets.encryptionUnavailable)
+  }
   const blob = (await safeStorage.encryptStringAsync(value)).toString('base64')
   return withLock(STORE_LOCK_KEY, async () => {
     const store = await readStore()
