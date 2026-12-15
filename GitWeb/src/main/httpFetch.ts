@@ -24,9 +24,16 @@ function networkErrorCode(err: unknown): string {
   return networkErrorCode(withCause.cause)
 }
 
-function isRetryableNetworkError(err: unknown): boolean {
+// Failures that prove the request never reached the server.
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ERR_CONNECTION_REFUSED', 'ENOTFOUND', 'ERR_NAME_NOT_RESOLVED'])
+
+function isRetryableNetworkError(err: unknown, method: string): boolean {
   if (err instanceof Error && err.name === 'AbortError') return false
   const code = networkErrorCode(err)
+  if (NEVER_SENT.has(code)) return true
+  // The rest can strike after the server already acted on the request:
+  // sending a merge, a comment or a paid chat call again could do it twice.
+  if (method !== 'GET' && method !== 'HEAD') return false
   const message = err instanceof Error ? err.message : String(err)
   return (
     code === 'ECONNRESET' ||
@@ -34,9 +41,6 @@ function isRetryableNetworkError(err: unknown): boolean {
     code === 'ETIMEDOUT' ||
     code === 'UND_ERR_CONNECT_TIMEOUT' ||
     code === 'ERR_CONNECTION_TIMED_OUT' ||
-    code === 'ECONNREFUSED' ||
-    code === 'ERR_CONNECTION_REFUSED' ||
-    code === 'ENOTFOUND' ||
     message.includes('fetch failed') ||
     message.includes('ERR_CONNECTION_RESET') ||
     message.includes('ERR_FAILED')
@@ -288,7 +292,7 @@ export async function httpFetch(
         }
         if (err instanceof Error && err.name === 'AbortError') throw err
         lastError = err
-        const retry = i < order.length - 1 && isRetryableNetworkError(err)
+        const retry = i < order.length - 1 && isRetryableNetworkError(err, method)
         if (retry) {
           console.warn(`[httpFetch] ${method} ${originLabel(url)} failed via ${order[i].name}, retrying:`, err)
           continue

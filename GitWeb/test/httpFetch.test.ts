@@ -102,3 +102,24 @@ describe('httpFetch redirects', () => {
     expect((await httpFetch(`${base}/x`, { method: 'DELETE' })).status).toBe(204)
   })
 })
+
+describe('httpFetch retries on the other stack', () => {
+  const resetting = (): Promise<string> => serve((req) => req.socket.destroy())
+
+  it('retries a GET after a reset', async () => {
+    await expect(httpFetch(`${await resetting()}/x`)).rejects.toThrow()
+    expect(chromium).toHaveBeenCalledTimes(1)
+  })
+
+  it('never resends a POST the server may already have acted on', async () => {
+    await expect(httpFetch(`${await resetting()}/x`, { method: 'POST', body: '{}' })).rejects.toThrow()
+    expect(chromium).not.toHaveBeenCalled()
+  })
+
+  it('resends a POST that provably never left', async () => {
+    const closed = await serve(() => {})
+    await new Promise((resolve) => servers.splice(0)[0].close(resolve))
+    await expect(httpFetch(`${closed}/x`, { method: 'POST', body: '{}' })).rejects.toThrow()
+    expect(chromium).toHaveBeenCalledTimes(1)
+  })
+})
