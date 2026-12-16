@@ -122,9 +122,9 @@ Signing out deletes the token from this machine, but the OAuth App authorization
 
 Native tool-calling is handled in a unified way: OpenAI-compatible schema for OpenAI/OpenRouter/Ollama/LM Studio/local and the Anthropic Messages API for Claude. For providers that reject `tools`, the app falls back to text: the tools are described in the prompt and the call is read from the answer.
 
-### Local harness (Claude Code, Codex, opencode)
+### Local harness (Claude Code, Codex, opencode, Cursor, GitHub Copilot, Antigravity)
 
-When one of these CLIs is installed and signed in, the app finds it (PATH and the usual install folders, npm shims on Windows included) and lists it as an "(installed)" provider, with no API key or URL. Each request runs the CLI once in its non-interactive mode (`claude -p`, `codex exec`, `opencode run`), with the prompt on stdin and the answer read from the JSON it prints (`GitWeb/src/main/harness.ts`).
+When one of these CLIs is installed and signed in, the app finds it (PATH and the usual install folders, npm shims on Windows included) and lists it as an "(installed)" provider, with no API key or URL. Each request runs the CLI once in its non-interactive mode (`claude -p`, `codex exec`, `opencode run`, `cursor-agent -p`, `copilot`, `agy -p`), with the prompt on stdin and the answer read from the JSON it prints (`GitWeb/src/main/harness.ts`).
 
 The harness's own tools are switched off: anything that touches the repository still goes through the app's tools and approval cards, always through the textual fallback. With Codex, some models stick to their built-in tools and ignore that protocol; if the chat says the tool is unavailable, pick another model.
 
