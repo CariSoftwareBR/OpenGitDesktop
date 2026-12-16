@@ -180,6 +180,23 @@ async function requestAll<T>(host: string, path: string, token: string, maxPages
   return items
 }
 
+/**
+ * A list GitHub wraps in an object with its total (check runs, jobs, runs), a
+ * page of 100 at a time up to `maxPages`. `path` already has its query.
+ */
+async function requestCounted<T>(host: string, path: string, key: string, token: string, maxPages: number): Promise<{ items: T[]; total: number }> {
+  const items: T[] = []
+  let total = 0
+  for (let page = 1; page <= maxPages; page++) {
+    const found = await request<Record<string, unknown> & { total_count: number }>(host, `${path}&per_page=100&page=${page}`, token)
+    const list = (found[key] as T[] | undefined) ?? []
+    total = found.total_count
+    items.push(...list)
+    if (list.length < 100 || items.length >= total) break
+  }
+  return { items, total }
+}
+
 // --- shapes as GitHub returns them, mapped to shared/github.ts below ---
 
 interface ApiUser {
@@ -1257,28 +1274,17 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
   const token = await requireToken(host)
   const base = repositoryPath(owner, repo)
   const path = encodeURIComponent(ref)
-  const readRuns = async (): Promise<{ runs: ApiCheckRun[]; total: number }> => {
-    const runs: ApiCheckRun[] = []
-    let total = 0
-    for (let page = 1; page <= MAX_CHECK_RUN_PAGES; page++) {
-      const found = await request<{ total_count: number; check_runs: ApiCheckRun[] }>(host, `${base}/commits/${path}/check-runs?per_page=100&page=${page}`, token)
-      total = found.total_count
-      runs.push(...found.check_runs)
-      if (found.check_runs.length < 100 || runs.length >= total) break
-    }
-    return { runs, total }
-  }
   // Each list is allowed to fail on its own (a token without Checks access still reads statuses): the report says which.
   const [checksRead, statusesRead] = await Promise.allSettled([
-    readRuns(),
+    requestCounted<ApiCheckRun>(host, `${base}/commits/${path}/check-runs?filter=latest`, 'check_runs', token, MAX_CHECK_RUN_PAGES),
     request<{ sha: string; total_count: number; statuses: ApiCommitStatus[] }>(host, `${base}/commits/${path}/status?per_page=100`, token)
   ])
   if (checksRead.status === 'rejected' && statusesRead.status === 'rejected') throw checksRead.reason
   const reason = (read: PromiseSettledResult<unknown>): string | null =>
     read.status === 'rejected' ? (read.reason instanceof Error ? read.reason.message : String(read.reason)) : null
-  const checks = checksRead.status === 'fulfilled' ? checksRead.value : { runs: [], total: 0 }
+  const checks = checksRead.status === 'fulfilled' ? checksRead.value : { items: [], total: 0 }
   const statuses = statusesRead.status === 'fulfilled' ? statusesRead.value : { sha: '', total_count: 0, statuses: [] }
-  const latest = latestCheckRuns(checks.runs)
+  const latest = latestCheckRuns(checks.items)
   const failedRuns = latest.filter((r) => r.status === 'completed' && r.conclusion !== null && FAILED_CONCLUSIONS.has(r.conclusion))
   const failures = await Promise.all(failedRuns.map((r, i) => describeFailedRun(host, owner, repo, r, token, i < MAX_FAILURE_DETAILS)))
   for (const s of statuses.statuses) {
@@ -1302,7 +1308,7 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
       ...statuses.statuses.filter((s) => s.state === 'pending').map((s) => s.context)
     ],
     failures,
-    unread: Math.max(0, checks.total - checks.runs.length) + Math.max(0, (statuses.total_count ?? 0) - statuses.statuses.length),
+    unread: Math.max(0, checks.total - checks.items.length) + Math.max(0, (statuses.total_count ?? 0) - statuses.statuses.length),
     checksError: reason(checksRead),
     statusesError: reason(statusesRead)
   }
@@ -1369,29 +1375,41 @@ export async function listWorkflowRuns(
   page: number
 ): Promise<WorkflowRunPage> {
   const token = await requireToken(host)
-  // GitHub filters one status at a time, and "running" is two of them.
-  const statuses = filter === 'failure' ? ['failure'] : filter === 'active' ? ['in_progress', 'queued'] : [null]
-  const pages = await Promise.all(
-    statuses.map((status) => {
-      const query = new URLSearchParams({ per_page: String(WORKFLOW_RUNS_PER_PAGE), page: String(page) })
-      if (status) query.set('status', status)
-      if (branch) query.set('branch', branch)
-      return request<{ total_count: number; workflow_runs: ApiWorkflowRun[] }>(host, `${repositoryPath(owner, repo)}/actions/runs?${query}`, token)
-    })
+  const query = (status: string | null, perPage: number, pageNumber: number): string => {
+    const params = new URLSearchParams({ per_page: String(perPage), page: String(pageNumber) })
+    if (status) params.set('status', status)
+    if (branch) params.set('branch', branch)
+    return `${repositoryPath(owner, repo)}/actions/runs?${params}`
+  }
+  if (filter !== 'active') {
+    const found = await request<{ total_count: number; workflow_runs: ApiWorkflowRun[] }>(
+      host,
+      query(filter === 'failure' ? 'failure' : null, WORKFLOW_RUNS_PER_PAGE, page),
+      token
+    )
+    return { total: found.total_count, runs: found.workflow_runs.map(toWorkflowRun) }
+  }
+  // GitHub filters one status at a time, and "still going" is all of these. Each is read whole
+  // (they are short lists) and the page is cut here, so pages neither repeat nor skip a run.
+  const lists = await Promise.all(
+    ACTIVE_STATUSES.map((status) => request<{ workflow_runs: ApiWorkflowRun[] }>(host, query(status, 100, 1), token))
   )
-  const runs = pages
-    .flatMap((p) => p.workflow_runs)
+  const runs = lists
+    .flatMap((l) => l.workflow_runs)
     .map(toWorkflowRun)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  // For runs still going, GitHub's total lags behind the list (it counted one
-  // that had just finished and listed none), and those lists fit one page.
-  return { total: filter === 'active' ? runs.length : pages.reduce((sum, p) => sum + p.total_count, 0), runs }
+  const start = (page - 1) * WORKFLOW_RUNS_PER_PAGE
+  return { total: runs.length, runs: runs.slice(start, start + WORKFLOW_RUNS_PER_PAGE) }
 }
+
+/** Every status of a run that has not finished; "requested" only lasts an instant before "queued". */
+const ACTIVE_STATUSES = ['in_progress', 'queued', 'waiting', 'pending']
 
 /** The jobs of a run's latest attempt, with their steps. */
 export async function listWorkflowJobs(host: string, owner: string, repo: string, runId: number): Promise<WorkflowJob[]> {
   const token = await requireToken(host)
-  const { jobs } = await request<{ jobs: ApiWorkflowJob[] }>(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/jobs?per_page=100`, token)
+  // A matrix can have hundreds of jobs; GitHub allows up to 256 in one run.
+  const { items: jobs } = await requestCounted<ApiWorkflowJob>(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/jobs?filter=latest`, 'jobs', token, 3)
   return jobs.map((job) => ({
     id: job.id,
     name: job.name,
@@ -1451,9 +1469,14 @@ export async function getActionVersions(host: string, action: string): Promise<A
   const [owner, repo] = action.split('/')
   const base = repositoryPath(owner, repo)
   const [release, tags] = await Promise.all([
-    // 404 when the action publishes no releases: its tags still say what exists.
-    request<{ tag_name: string }>(host, `${base}/releases/latest`, token).catch(() => null),
-    request<{ ref: string }[]>(host, `${base}/git/matching-refs/tags/v`, token)
+    // 404 when the action publishes no releases: its tags still say what exists. Any other failure is
+    // not "no releases", and is said as what it is.
+    request<{ tag_name: string }>(host, `${base}/releases/latest`, token).catch((err: unknown) => {
+      if (err instanceof GitHubApiError && err.status === 404) return null
+      throw err
+    }),
+    // Every v… tag, past the first page too: an action with many releases has its newest majors further on.
+    requestAll<{ ref: string }>(host, `${base}/git/matching-refs/tags/v?per_page=100`, token, 10)
   ])
   const majors = tags
     .map((t) => t.ref.replace('refs/tags/', ''))

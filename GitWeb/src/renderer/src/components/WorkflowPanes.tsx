@@ -252,7 +252,8 @@ function RunWorkflowForm({ workflow, path, local, onEdit }: { workflow: Workflow
             <button
               type="button"
               disabled={isSaving || missing || !ref}
-              onClick={() => void dispatchWorkflow(workflow, ref, values)}
+              // An input left empty is left out, so GitHub uses its default instead of refusing "" for a choice or a number.
+              onClick={() => void dispatchWorkflow(workflow, ref, Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')))}
               className="btn-primary"
             >
               {isSaving ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Play size={14} aria-hidden />} {t.runSubmit}
@@ -465,7 +466,8 @@ export function WorkflowEditor({
   // does not see every line change.
   const [crlf, setCrlf] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [check, setCheck] = useState<WorkflowCheck | null>(null)
+  // With the text it was run on: a result for older text says nothing about what Save would write.
+  const [checked, setChecked] = useState<{ text: string; result: WorkflowCheck } | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedPath, setSavedPath] = useState<string | null>(null)
@@ -510,10 +512,20 @@ export function WorkflowEditor({
     }
   }, [isNew, repoPath, path, updateDraft])
 
+  const check = checked?.text === text ? checked.result : null
+  // The editor may close while Gitin writes or a save lands: nothing is put in a draft or a selection that is no longer this one's.
+  const mounted = useRef(true)
+  useEffect(
+    () => () => {
+      mounted.current = false
+    },
+    []
+  )
+
   useEffect(() => {
     let live = true
     const timer = setTimeout(() => {
-      void window.api.github.checkWorkflowFile(text).then((result) => live && setCheck(result))
+      void window.api.github.checkWorkflowFile(text).then((result) => live && setChecked({ text, result }))
     }, CHECK_DELAY_MS)
     return () => {
       live = false
@@ -530,13 +542,21 @@ export function WorkflowEditor({
     if (!repoPath || !description.trim()) return
     setDrafting(true)
     setDraftError(null)
+    const before = text
     try {
-      const files = await window.api.git.listFiles(repoPath).catch(() => [] as string[])
-      edit(await draftWorkflow(description.trim(), files))
+      // The root's files and folders, from the first two levels only (the glob's * does not cross "/"),
+      // so a large repository is not listed whole for the names Gitin looks at.
+      const levels = await Promise.all([':(glob)*', ':(glob)*/*'].map((pattern) => window.api.git.listFiles(repoPath, pattern).catch(() => [] as string[])))
+      const files = levels.flat()
+      const drafted = await draftWorkflow(description.trim(), files)
+      if (!mounted.current) return
+      // What the user typed meanwhile is theirs: it is not replaced.
+      if (useWorkflowDraftStore.getState().draft?.text !== before) setDraftError(t.draftEditedMeanwhile)
+      else edit(drafted)
     } catch (err) {
-      setDraftError(errorText(err))
+      if (mounted.current) setDraftError(errorText(err))
     } finally {
-      setDrafting(false)
+      if (mounted.current) setDrafting(false)
     }
   }
 
@@ -545,15 +565,24 @@ export function WorkflowEditor({
     setSaving(true)
     setSaveError(null)
     try {
+      // The file as it is now, not as it was when the editor opened: another branch, another editor
+      // or a workflow created since would otherwise be overwritten without a word.
+      const onDisk = await window.api.fs.readRepoFile(repoPath, targetPath).then(
+        (content) => content.replace(/\r\n/g, '\n'),
+        () => null
+      )
+      const expected = savedPath === targetPath || !isNew ? original : null
+      if (onDisk !== expected) throw new Error(onDisk === null ? t.fileGoneOnDisk : isNew && savedPath !== targetPath ? t.fileNameTaken : t.fileChangedOnDisk)
       await window.api.fs.writeRepoFile(repoPath, targetPath, crlf ? text.replace(/\n/g, '\r\n') : text)
+      if (!mounted.current) return
       setOriginal(text)
       setSavedPath(targetPath)
       await loadWorkflows()
-      selectWorkflow(targetPath)
+      if (mounted.current) selectWorkflow(targetPath)
     } catch (err) {
-      setSaveError(errorText(err))
+      if (mounted.current) setSaveError(errorText(err))
     } finally {
-      setSaving(false)
+      if (mounted.current) setSaving(false)
     }
   }
 

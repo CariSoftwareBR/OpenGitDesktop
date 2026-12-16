@@ -70,6 +70,8 @@ interface ActionsStoreState {
   isLoading: boolean
   loadError: string | null
   selectedRunId: number | null
+  /** The selected run as last listed: polling can move it off the page on screen, and it stays open. */
+  selectedRun: WorkflowRun | null
   jobs: WorkflowJob[] | null
   jobsError: string | null
   selectedJobId: number | null
@@ -93,6 +95,8 @@ interface ActionsStoreState {
   selectRun: (id: number | null) => void
   refreshJobs: () => Promise<void>
   selectJob: (id: number) => void
+  /** Reads the selected job's log again, after it failed. */
+  retryLog: () => void
   rerun: (onlyFailed: boolean) => Promise<void>
   cancel: () => Promise<void>
   setMode: (mode: 'runs' | 'workflows') => void
@@ -112,7 +116,7 @@ function currentRemote(): { host: string; owner: string; repo: string; key: stri
   return remote && user ? { host: remote.host, owner: remote.owner, repo: remote.repo, key: sessionKeyOf(remote, user.login) } : null
 }
 
-const NO_SELECTION = { selectedRunId: null, jobs: null, jobsError: null, selectedJobId: null, log: null, logJobId: null, logLoading: false, logError: null }
+const NO_SELECTION = { selectedRunId: null, selectedRun: null, jobs: null, jobsError: null, selectedJobId: null, log: null, logJobId: null, logLoading: false, logError: null }
 
 // A slower answer must not overwrite a newer one (another filter, page, run or job).
 let runsGeneration = 0
@@ -160,11 +164,15 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
       usePullRequestStore.setState({ successMessage: success })
     } catch (err) {
       usePullRequestStore.setState({ error: describeError(err) })
+      set({ isSaving: false })
       return false
+    }
+    // Still saving until the refresh lands: a second click meanwhile would send the write again.
+    try {
+      await after()
     } finally {
       set({ isSaving: false })
     }
-    await after()
     return true
   }
 
@@ -204,7 +212,14 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
       if (!quiet) set({ isLoading: true })
       try {
         const result = await window.api.github.listWorkflowRuns(where.host, where.owner, where.repo, filter, branch, page)
-        if (generation === runsGeneration) set({ runs: result.runs, total: result.total, loadError: null })
+        if (generation === runsGeneration) {
+          set((state) => ({
+            runs: result.runs,
+            total: result.total,
+            loadError: null,
+            selectedRun: result.runs.find((r) => r.id === state.selectedRunId) ?? state.selectedRun
+          }))
+        }
       } catch (err) {
         if (generation === runsGeneration) set({ loadError: describeError(err) })
       } finally {
@@ -228,7 +243,7 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
     selectRun: (id) => {
       jobsGeneration++
       logGeneration++
-      set({ ...NO_SELECTION, selectedRunId: id })
+      set({ ...NO_SELECTION, selectedRunId: id, selectedRun: get().runs.find((r) => r.id === id) ?? null })
       if (id !== null) void get().refreshJobs()
     },
 
@@ -254,6 +269,11 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
       logGeneration++
       set({ selectedJobId: id, log: null, logJobId: null, logLoading: false, logError: null })
       ensureLog()
+    },
+
+    retryLog: () => {
+      const id = get().selectedJobId
+      if (id !== null) void loadLog(id)
     },
 
     rerun: (onlyFailed) =>

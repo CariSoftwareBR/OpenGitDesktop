@@ -51,6 +51,7 @@ beforeEach(() => {
     }
     if (url.pathname === '/repos/actions/checkout/releases/latest') return Response.json({ tag_name: 'v7.0.1' })
     if (url.pathname === '/repos/acme/no-releases/releases/latest') return Response.json({ message: 'Not Found' }, { status: 404 })
+    if (url.pathname === '/repos/acme/busy/releases/latest') return Response.json({ message: 'Server Error' }, { status: 502 })
     if (url.pathname.endsWith('/git/matching-refs/tags/v')) {
       return Response.json(['v4', 'v4.2.0', 'v10', 'v7', 'v7.0.1', 'v5', 'very-old'].map((tag) => ({ ref: `refs/tags/${tag}` })))
     }
@@ -63,7 +64,9 @@ beforeEach(() => {
         ? { total_count: 1, workflow_runs: [apiRun(2, '2026-12-16T10:00:00Z', { status: 'in_progress', conclusion: null })] }
         : status === 'queued'
           ? { total_count: 1, workflow_runs: [apiRun(3, '2026-12-16T11:00:00Z', { status: 'queued', conclusion: null, run_started_at: undefined })] }
-          : { total_count: 40, workflow_runs: [apiRun(1, '2026-12-16T09:00:00Z')] }
+          : status === 'waiting' || status === 'pending'
+            ? { total_count: 0, workflow_runs: [] }
+            : { total_count: 40, workflow_runs: [apiRun(1, '2026-12-16T09:00:00Z')] }
       : {}
     return new Response(JSON.stringify(body), { status: url.pathname.endsWith('/actions/runs') ? 200 : 201, headers: { 'content-type': 'application/json' } })
   })
@@ -84,11 +87,28 @@ describe('listWorkflowRuns', () => {
 
   it('lists queued and running runs together, newest first', async () => {
     const page = await listWorkflowRuns('github.com', 'o', 'r', 'active', null, 1)
-    expect(calls.map((c) => c.url.searchParams.get('status')).sort()).toEqual(['in_progress', 'queued'])
+    expect(calls.map((c) => c.url.searchParams.get('status')).sort()).toEqual(['in_progress', 'pending', 'queued', 'waiting'])
     expect(page.total).toBe(2)
     expect(page.runs.map((r) => r.id)).toEqual([3, 2])
     // A run that has not started yet counts from when it was created.
     expect(page.runs[0].startedAt).toBe('2026-12-16T11:00:00Z')
+  })
+
+  it('cuts the page of runs still going itself, so pages neither repeat nor skip', async () => {
+    const many = (status: string, from: number) =>
+      Array.from({ length: 25 }, (_, i) => apiRun(from + i, `2026-12-16T${String(10 + Math.floor((from + i) / 60)).padStart(2, '0')}:${String((from + i) % 60).padStart(2, '0')}:00Z`, { status, conclusion: null }))
+    vi.mocked(httpFetch).mockImplementation(async (input: string | URL) => {
+      const status = new URL(String(input)).searchParams.get('status')
+      const runs = status === 'in_progress' ? many('in_progress', 0) : status === 'queued' ? many('queued', 25) : []
+      return Response.json({ total_count: runs.length, workflow_runs: runs })
+    })
+    const first = await listWorkflowRuns('github.com', 'o', 'r', 'active', null, 1)
+    const second = await listWorkflowRuns('github.com', 'o', 'r', 'active', null, 2)
+    const third = await listWorkflowRuns('github.com', 'o', 'r', 'active', null, 3)
+    expect([first.total, second.total, third.total]).toEqual([50, 50, 50])
+    const ids = [...first.runs, ...second.runs, ...third.runs].map((r) => r.id)
+    expect(ids).toHaveLength(50)
+    expect(new Set(ids).size).toBe(50)
   })
 })
 
@@ -152,6 +172,10 @@ describe('action versions', () => {
 
   it('still lists the tags of an action without releases', async () => {
     expect(await getActionVersions('github.com', 'acme/no-releases')).toEqual({ action: 'acme/no-releases', latest: null, majors: ['v10', 'v7', 'v5', 'v4'] })
+  })
+
+  it('does not take a failed lookup for "no releases"', async () => {
+    await expect(getActionVersions('github.com', 'acme/busy')).rejects.toThrow()
   })
 
   it('takes the repository out of what a step uses', async () => {

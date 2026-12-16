@@ -2552,11 +2552,13 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'read_workflow_draft': {
       const draft = requireWorkflowDraft()
+      // The same ceiling as read_file: the result stays in the conversation and goes back on every turn.
+      const { settings } = await getActiveAiConfig()
       return [
         t.workflowDraftHeader(draft.path || t.workflowDraftNew, draft.dirty),
         await describeWorkflowCheck(draft.text),
         '```yaml',
-        numberLines(draft.text.split('\n')),
+        truncate(numberLines(draft.text.split('\n')), settings.maxDiffChars),
         '```'
       ].join('\n')
     }

@@ -245,6 +245,7 @@ function JobPane({ job }: { job: WorkflowJob }): JSX.Element {
   const log = useActionsStore((s) => (s.logJobId === job.id ? s.log : null))
   const logLoading = useActionsStore((s) => s.logJobId === job.id && s.logLoading)
   const logError = useActionsStore((s) => (s.logJobId === job.id ? s.logError : null))
+  const retryLog = useActionsStore((s) => s.retryLog)
   const running = isActive(job.status)
   const now = useNow(running)
 
@@ -289,9 +290,14 @@ function JobPane({ job }: { job: WorkflowJob }): JSX.Element {
           <Loader2 size={13} className="animate-spin" aria-hidden /> {t.logLoading}
         </p>
       ) : logError ? (
-        <p className="rounded-md bg-danger-red-soft px-3 py-2 text-caption text-danger-red">
-          {t.logFailed}: {logError}
-        </p>
+        <div className="flex items-start gap-3 rounded-md bg-danger-red-soft px-3 py-2 text-caption text-danger-red">
+          <p className="min-w-0 flex-1">
+            {t.logFailed}: {logError}
+          </p>
+          <button type="button" onClick={retryLog} className="btn-ghost h-7 shrink-0 px-2 text-caption">
+            {t.retry}
+          </button>
+        </div>
       ) : log === '' ? (
         <p className="text-caption text-tertiary-text">{t.logEmpty}</p>
       ) : log !== null ? (
@@ -469,6 +475,7 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
   const isLoading = useActionsStore((s) => s.isLoading)
   const loadError = useActionsStore((s) => s.loadError)
   const selectedRunId = useActionsStore((s) => s.selectedRunId)
+  const storedSelectedRun = useActionsStore((s) => s.selectedRun)
   const jobs = useActionsStore((s) => s.jobs)
   const load = useActionsStore((s) => s.load)
   const refreshJobs = useActionsStore((s) => s.refreshJobs)
@@ -514,17 +521,22 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
   // Between mounting and the first load the store still holds the previous repository or account.
   const current = sessionKey === sessionKeyOf(remote, user.login)
   const runs = current ? storedRuns : []
-  const selectedRun = current ? (runs.find((r) => r.id === selectedRunId) ?? null) : null
+  const selectedRun = current ? (runs.find((r) => r.id === selectedRunId) ?? storedSelectedRun) : null
   const selectedWorkflow = current ? (workflows?.find((w) => w.path === selectedWorkflowPath) ?? null) : null
   const pageCount = Math.max(1, Math.ceil(total / WORKFLOW_RUNS_PER_PAGE))
 
   // Runs and jobs still going are read again until they finish.
-  const somethingRuns = runs.some((r) => isActive(r.status)) || (jobs ?? []).some((j) => isActive(j.status))
+  // Only on the runs list, and one round at a time: a slow answer does not stack requests behind it.
+  const somethingRuns = mode === 'runs' && (runs.some((r) => isActive(r.status)) || (jobs ?? []).some((j) => isActive(j.status)))
+  const polling = useRef(false)
   useEffect(() => {
     if (!somethingRuns) return
     const id = setInterval(() => {
-      void load(true)
-      void refreshJobs()
+      if (polling.current) return
+      polling.current = true
+      void Promise.all([load(true), refreshJobs()]).finally(() => {
+        polling.current = false
+      })
     }, POLL_MS)
     return () => clearInterval(id)
   }, [somethingRuns, load, refreshJobs])
