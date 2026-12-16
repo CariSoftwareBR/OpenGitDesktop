@@ -59,6 +59,7 @@ import type {
   WorkflowDispatchForm,
   WorkflowJob,
   WorkflowRunFilter,
+  WorkflowRun,
   WorkflowRunPage,
   CreateIssueInput,
   CreatePullRequestInput,
@@ -394,6 +395,8 @@ const api = {
       invoke('github:getCiFailures', host, owner, repo, ref),
     listWorkflowRuns: (host: string, owner: string, repo: string, filter: WorkflowRunFilter, branch: string | null, page: number): Promise<WorkflowRunPage> =>
       invoke('github:listWorkflowRuns', host, owner, repo, filter, branch, page),
+    getWorkflowRun: (host: string, owner: string, repo: string, runId: number): Promise<WorkflowRun> =>
+      invoke('github:getWorkflowRun', host, owner, repo, runId),
     listWorkflowJobs: (host: string, owner: string, repo: string, runId: number): Promise<WorkflowJob[]> =>
       invoke('github:listWorkflowJobs', host, owner, repo, runId),
     getJobLog: (host: string, owner: string, repo: string, jobId: number): Promise<string> => invoke('github:getJobLog', host, owner, repo, jobId),

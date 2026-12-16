@@ -515,12 +515,13 @@ export function WorkflowEditor({
   const check = checked?.text === text ? checked.result : null
   // The editor may close while Gitin writes or a save lands: nothing is put in a draft or a selection that is no longer this one's.
   const mounted = useRef(true)
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set again on mount: React's development check unmounts and mounts once more.
+    mounted.current = true
+    return () => {
       mounted.current = false
-    },
-    []
-  )
+    }
+  }, [])
 
   useEffect(() => {
     let live = true
@@ -567,9 +568,13 @@ export function WorkflowEditor({
     try {
       // The file as it is now, not as it was when the editor opened: another branch, another editor
       // or a workflow created since would otherwise be overwritten without a word.
+      // Only "no such file" means it is not there; any other read failure is said as itself.
       const onDisk = await window.api.fs.readRepoFile(repoPath, targetPath).then(
         (content) => content.replace(/\r\n/g, '\n'),
-        () => null
+        (err: unknown) => {
+          if (/ENOENT/.test(errorText(err))) return null
+          throw err
+        }
       )
       const expected = savedPath === targetPath || !isNew ? original : null
       if (onDisk !== expected) throw new Error(onDisk === null ? t.fileGoneOnDisk : isNew && savedPath !== targetPath ? t.fileNameTaken : t.fileChangedOnDisk)

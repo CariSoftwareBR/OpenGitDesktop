@@ -833,6 +833,9 @@ function installBrowserApiStub(): void {
       },
       getCiFailures: async (_host, _owner, _repo, ref) => ({ sha: ref, pending: [], failures: [], unread: 0, checksError: null, statusesError: null }),
       listWorkflowRuns: async () => ({ total: 0, runs: [] }),
+      getWorkflowRun: async () => {
+        throw new Error(GITHUB_UNAVAILABLE)
+      },
       listWorkflowJobs: async () => [],
       getJobLog: async () => {
         throw new Error(GITHUB_UNAVAILABLE)

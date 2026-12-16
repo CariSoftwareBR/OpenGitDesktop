@@ -58,6 +58,7 @@ import type {
   WorkflowDispatchForm,
   WorkflowJob,
   WorkflowRunFilter,
+  WorkflowRun,
   WorkflowRunPage,
   CreateIssueInput,
   CreatePullRequestInput,
@@ -311,6 +312,7 @@ export interface Api {
     /** What failed on a commit or branch and why, with the log around the error for GitHub Actions. */
     getCiFailures: (host: string, owner: string, repo: string, ref: string) => Promise<CiFailureReport>
     listWorkflowRuns: (host: string, owner: string, repo: string, filter: WorkflowRunFilter, branch: string | null, page: number) => Promise<WorkflowRunPage>
+    getWorkflowRun: (host: string, owner: string, repo: string, runId: number) => Promise<WorkflowRun>
     listWorkflowJobs: (host: string, owner: string, repo: string, runId: number) => Promise<WorkflowJob[]>
     getJobLog: (host: string, owner: string, repo: string, jobId: number) => Promise<string>
     rerunWorkflowRun: (host: string, owner: string, repo: string, runId: number, onlyFailed: boolean) => Promise<void>

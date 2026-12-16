@@ -219,6 +219,12 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
             loadError: null,
             selectedRun: result.runs.find((r) => r.id === state.selectedRunId) ?? state.selectedRun
           }))
+          // Off the page now, the selected run is read on its own, so its state and buttons stay current.
+          const { selectedRunId } = get()
+          if (selectedRunId !== null && !result.runs.some((r) => r.id === selectedRunId)) {
+            const run = await window.api.github.getWorkflowRun(where.host, where.owner, where.repo, selectedRunId).catch(() => null)
+            if (run && get().selectedRunId === run.id) set({ selectedRun: run })
+          }
         }
       } catch (err) {
         if (generation === runsGeneration) set({ loadError: describeError(err) })

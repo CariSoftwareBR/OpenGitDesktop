@@ -182,13 +182,13 @@ async function requestAll<T>(host: string, path: string, token: string, maxPages
 
 /**
  * A list GitHub wraps in an object with its total (check runs, jobs, runs), a
- * page of 100 at a time up to `maxPages`. `path` already has its query.
+ * page of 100 at a time up to `maxPages`.
  */
 async function requestCounted<T>(host: string, path: string, key: string, token: string, maxPages: number): Promise<{ items: T[]; total: number }> {
   const items: T[] = []
   let total = 0
   for (let page = 1; page <= maxPages; page++) {
-    const found = await request<Record<string, unknown> & { total_count: number }>(host, `${path}&per_page=100&page=${page}`, token)
+    const found = await request<Record<string, unknown> & { total_count: number }>(host, `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, token)
     const list = (found[key] as T[] | undefined) ?? []
     total = found.total_count
     items.push(...list)
@@ -1405,6 +1405,12 @@ export async function listWorkflowRuns(
 /** Every status of a run that has not finished; "requested" only lasts an instant before "queued". */
 const ACTIVE_STATUSES = ['in_progress', 'queued', 'waiting', 'pending']
 
+/** One run as it is now: the selected one, once it is no longer on the page listed. */
+export async function getWorkflowRun(host: string, owner: string, repo: string, runId: number): Promise<WorkflowRun> {
+  const token = await requireToken(host)
+  return toWorkflowRun(await request<ApiWorkflowRun>(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}`, token))
+}
+
 /** The jobs of a run's latest attempt, with their steps. */
 export async function listWorkflowJobs(host: string, owner: string, repo: string, runId: number): Promise<WorkflowJob[]> {
   const token = await requireToken(host)
@@ -1457,7 +1463,7 @@ interface ApiWorkflow {
 /** The repository's workflows on GitHub, by name. */
 export async function listWorkflows(host: string, owner: string, repo: string): Promise<Workflow[]> {
   const token = await requireToken(host)
-  const { workflows } = await request<{ workflows: ApiWorkflow[] }>(host, `${repositoryPath(owner, repo)}/actions/workflows?per_page=100`, token)
+  const { items: workflows } = await requestCounted<ApiWorkflow>(host, `${repositoryPath(owner, repo)}/actions/workflows`, 'workflows', token, 5)
   return workflows
     .map((w) => ({ id: w.id, name: w.name, path: w.path, state: w.state, url: w.html_url }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))

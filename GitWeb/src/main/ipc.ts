@@ -514,6 +514,7 @@ export function registerIpcHandlers(): void {
   handle('github:listWorkflowRuns', (_e, host: string, owner: string, repo: string, filter: WorkflowRunFilter, branch: string | null, page: number) =>
     githubApi.listWorkflowRuns(host, owner, repo, filter, branch, page)
   )
+  handle('github:getWorkflowRun', (_e, host: string, owner: string, repo: string, runId: number) => githubApi.getWorkflowRun(host, owner, repo, runId))
   handle('github:listWorkflowJobs', (_e, host: string, owner: string, repo: string, runId: number) => githubApi.listWorkflowJobs(host, owner, repo, runId))
   handle('github:getJobLog', (_e, host: string, owner: string, repo: string, jobId: number) => githubApi.getJobLog(host, owner, repo, jobId))
   handle('github:rerunWorkflowRun', (_e, host: string, owner: string, repo: string, runId: number, onlyFailed: boolean) =>
