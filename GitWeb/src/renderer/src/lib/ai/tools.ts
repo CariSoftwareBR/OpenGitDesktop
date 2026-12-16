@@ -10,16 +10,23 @@ import { describeFindings, SensitiveBlockedError, withheldForAi } from '../sensi
 import { useAppSettingsStore } from '../../store/appSettingsStore'
 import { DEFAULT_APP_SETTINGS, isProtectedBranch, type ColorSchemePreference } from '../../../../shared/settings'
 import {
+  collaboratorLock,
+  isGitHubLogin,
+  normalizeGitHubUsername,
   parseForkTarget,
   REPOSITORY_ROLES,
   sanitizeRepositoryName,
   userSearchQuery,
+  type Issue,
+  type IssueCloseReason,
   type PullRequest,
   type ReceivedInvitation,
+  type RepositoryCollaborator,
+  type RepositoryCollaborators,
   type RepositoryRole,
   type RepositorySearchSort
 } from '../../../../shared/github'
-import { checkNewCollaborator, sessionKeyOf, useCollaboratorStore } from '../../store/collaboratorStore'
+import { checkNewCollaborator, sessionKeyOf, useCollaboratorStore, type WriteOutcome } from '../../store/collaboratorStore'
 import type { InboxStoreState as InboxState } from '../../store/inboxStore'
 import { searchTerms } from '../../../../shared/historySearch'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
@@ -75,7 +82,12 @@ const DANGER_TOOLS = new Set([
   // Grants access to someone's repository, which they see; a declined one is gone.
   'answer_invitation',
   // Grants access to this repository, and GitHub emails the person the invitation.
-  'add_collaborator'
+  'add_collaborator',
+  // Changes or takes away someone's access to this repository.
+  'change_collaborator_role',
+  'remove_collaborator',
+  // Creates a public repository under the account.
+  'fork_repository'
 ])
 const WRITE_TOOLS = new Set([
   'commit',
@@ -102,7 +114,10 @@ const WRITE_TOOLS = new Set([
   'open_worktree',
   'prune_worktrees',
   'clone_repository',
-  'mark_messages_read'
+  'mark_messages_read',
+  'create_issue',
+  'comment_issue',
+  'set_issue_state'
 ])
 
 // Tools that add commits to, move or publish the current branch. The
@@ -412,6 +427,98 @@ async function clonesOf(url: string, repoPaths: string[]): Promise<string[]> {
   if (!wanted) return []
   const origins = await Promise.all(repoPaths.map((path) => window.api.git.remoteUrl(path).catch(() => null)))
   return repoPaths.filter((_, i) => key(origins[i]) === wanted)
+}
+
+/**
+ * Where a clone of owner/repo lands, every check made before the card so what
+ * is approved is what will run. `copiedAt` names other clones of the same
+ * repository: allowed (a second copy can be on purpose), but the card says so.
+ */
+async function cloneDestination(url: string, owner: string, repo: string, folder: string | undefined): Promise<{ destination: string; copiedAt: string | null }> {
+  const t = getT().tools
+  const settings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
+  const { recentRepos } = useRepoStore.getState()
+  // The same base folder the clone dialog offers first.
+  const base = folder?.trim() || collectCloneBaseFolders(settings.cloneBaseFolders, settings.lastCloneBaseFolder, recentRepos.map((r) => r.path))[0]
+  if (!base) throw new Error(t.cloneNoFolder)
+  // A relative folder would land wherever the app happens to be running.
+  if (!isAbsoluteLocalPath(base)) throw new Error(t.cloneFolderNotAbsolute)
+  if (!(await window.api.fs.pathExists(base))) throw new Error(t.cloneBaseMissing(displayFolder(base)))
+  const destination = placementPath({ base, owner, repo, byOwner: settings.cloneOrganizeByOwner })
+  const shown = displayFolder(destination)
+  if (recentRepos.some((r) => pathKey(r.path) === pathKey(destination))) throw new Error(t.cloneAlreadyThere(shown))
+  if (await window.api.fs.pathExists(joinPath(destination, '.git'))) throw new Error(t.cloneDestinationIsRepo(shown))
+  if (await window.api.fs.pathExists(destination)) throw new Error(t.cloneDestinationExists(shown))
+  const copies = await clonesOf(url, recentRepos.map((r) => r.path))
+  return { destination, copiedAt: copies.length > 0 ? copies.map(displayFolder).join(', ') : null }
+}
+
+/** The open repository's people as the Colaboradores screen has them, refused unless the account administers it. */
+async function administeredCollaborators(): Promise<RepositoryCollaborators> {
+  // Read now, not an older copy: someone added since would be quietly demoted by the default role.
+  const fresh = await useCollaboratorStore.getState().load()
+  const { data, loadError } = useCollaboratorStore.getState()
+  if (!fresh || !data) throw new Error(getT().tools.collabListStale(loadError ?? usePullRequestStore.getState().error ?? getT().tools.noGithubRemote))
+  if (!data.canAdminister) throw new Error(getT().collaborators.readOnly)
+  return data
+}
+
+/** Refuses, with the exact reason, a person whose access this repository can't change (the Colaboradores screen's rule). */
+function assertManageable(person: RepositoryCollaborator, data: RepositoryCollaborators): void {
+  const viewer = usePullRequestStore.getState().user?.login ?? ''
+  const lock = collaboratorLock(person, { canAdminister: data.canAdminister, owner: data.ownerLogin, viewer })
+  if (lock === 'notAdmin') throw new Error(getT().collaborators.readOnly)
+  if (lock) throw new Error(getT().tools.collabLocked[lock](person.login))
+}
+
+/** Logins compare without case, as GitHub does. */
+function sameLogin(a: string | null | undefined, b: string): boolean {
+  return a?.toLowerCase() === b.toLowerCase()
+}
+
+/** The login a tool was given, or the reason it isn't one. */
+function requireLogin(input: string | undefined): string {
+  const login = normalizeGitHubUsername(input ?? '')
+  if (!login) throw new Error(getT().collaborators.invalidUsername)
+  return login
+}
+
+/**
+ * A collaborator write's own outcome as the tool's result, or its error. `approvedRemote` is the repository
+ * on the card: the write goes to the one open when it starts, checked here right before. `refusal` is why a
+ * write that never started was refused, for the one that keeps a reason (add's form field).
+ */
+async function collaboratorWrite(
+  approvedRemote: string | undefined,
+  write: () => Promise<WriteOutcome>,
+  refusal: () => string | null = () => null
+): Promise<string> {
+  requireApprovedRemote(approvedRemote)
+  const outcome = await write()
+  if (!outcome) throw new Error(refusal() ?? getT().tools.collabNotStarted)
+  if ('failed' in outcome) throw new Error(outcome.failed)
+  return outcome.done
+}
+
+/** read_issue shows the newest comments of a long conversation, and only those are read. */
+const SHOWN_ISSUE_COMMENTS = 30
+
+function issueNumberArg(raw: string | undefined): number {
+  const number = Number(raw)
+  if (!Number.isInteger(number) || number <= 0) throw new Error(getT().tools.paramRequired('issue_number'))
+  return number
+}
+
+function listArg(raw: string | undefined): string[] {
+  return (raw ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+}
+
+/** "#12 [open] Title — @login, 2026-12-15 [bug, ui]" */
+function issueLine(issue: Issue): string {
+  const t = getT().tools
+  const labels = issue.labels.length > 0 ? ` [${issue.labels.join(', ')}]` : ''
+  const assignees = issue.assignees.length > 0 ? ` → ${issue.assignees.map((a) => `@${a}`).join(', ')}` : ''
+  return `#${issue.number} [${issue.state}] ${issue.title} — @${issue.authorLogin}, ${issue.createdAt.slice(0, 10)}${labels}${assignees}${issue.comments > 0 ? ` (${t.issueComments(issue.comments)})` : ''}`
 }
 
 /** The worktree open_worktree means: by branch (any case) or by folder. */
@@ -1264,11 +1371,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const c = getT().collaborators
       const { host, owner, repo } = requireGitHubRemote()
       // The same list and rules as the Colaboradores screen, so the card only appears for an invitation that can go out.
-      // Read now, not an older copy: someone added since would be quietly demoted by the default role.
-      const fresh = await useCollaboratorStore.getState().load()
-      const { data, loadError } = useCollaboratorStore.getState()
-      if (!fresh || !data) throw new Error(t.collabListStale(loadError ?? usePullRequestStore.getState().error ?? t.noGithubRemote))
-      if (!data.canAdminister) throw new Error(c.readOnly)
+      const data = await administeredCollaborators()
       const checked = checkNewCollaborator(a.username ?? '', data)
       if ('error' in checked) throw new Error(checked.error)
       const { login } = checked
@@ -1294,36 +1397,192 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       }
     }
 
+    case 'change_collaborator_role': {
+      const c = getT().collaborators
+      const { host, owner, repo } = requireGitHubRemote()
+      const data = await administeredCollaborators()
+      if (data.ownerKind !== 'org') throw new Error(t.collabNoRoles)
+      if (!(REPOSITORY_ROLES as readonly string[]).includes(a.role ?? '')) throw new Error(t.collabRoleArg)
+      const role = a.role as RepositoryRole
+      const login = requireLogin(a.username)
+      const person = data.collaborators.find((p) => sameLogin(p.login, login))
+      if (!person) throw new Error(t.collabNotCollaborator(login))
+      assertManageable(person, data)
+      const { roleLabel } = await inboxModule()
+      if (person.role === role) throw new Error(t.collabSameRole(person.login, c.roles[role]))
+      return {
+        preview: {
+          headline: t.collabRoleHeadline,
+          fields: [
+            { label: t.fieldRemote, value: `${owner}/${repo}` },
+            { label: t.collabPerson, value: `@${person.login}` },
+            { label: c.roleLabel, value: `${roleLabel(person.role)} → ${c.roles[role]}` }
+          ],
+          ...(role === 'admin' && { warning: t.collabAdminWarning })
+        },
+        resolvedArgs: { username: person.login, role, remote: remoteKey({ host, owner, repo }) }
+      }
+    }
+
+    case 'remove_collaborator': {
+      const { host, owner, repo } = requireGitHubRemote()
+      const data = await administeredCollaborators()
+      const login = requireLogin(a.username)
+      const { roleLabel } = await inboxModule()
+      const person = data.collaborators.find((p) => sameLogin(p.login, login))
+      if (person) {
+        assertManageable(person, data)
+        return {
+          preview: {
+            headline: t.collabRemoveHeadline,
+            fields: [
+              { label: t.fieldRemote, value: `${owner}/${repo}` },
+              { label: t.collabPerson, value: `@${person.login}` },
+              { label: getT().collaborators.roleLabel, value: roleLabel(person.role) }
+            ],
+            warning: data.ownerKind === 'org' ? t.collabRemoveOrgWarning : t.collabRemoveWarning
+          },
+          resolvedArgs: { username: person.login, invitation_id: '', remote: remoteKey({ host, owner, repo }) }
+        }
+      }
+      const invitation = data.invitations.find((i) => sameLogin(i.login, login))
+      if (!invitation) throw new Error(t.collabNoAccess(login))
+      return {
+        preview: {
+          headline: t.collabCancelHeadline,
+          fields: [
+            { label: t.fieldRemote, value: `${owner}/${repo}` },
+            { label: t.collabPerson, value: `@${invitation.login ?? login}` },
+            { label: getT().collaborators.roleLabel, value: roleLabel(invitation.role) }
+          ]
+        },
+        resolvedArgs: { username: invitation.login ?? login, invitation_id: String(invitation.id), remote: remoteKey({ host, owner, repo }) }
+      }
+    }
+
+    case 'fork_repository': {
+      const remote = usePullRequestStore.getState().remote
+      const target = a.repo?.trim()
+        ? parseForkTarget(a.repo)
+        : remote?.host === 'github.com'
+          ? { owner: remote.owner, name: remote.repo }
+          : null
+      if (!target) throw new Error(a.repo?.trim() ? t.forkNotGithub(a.repo.trim()) : t.forkNoTarget)
+      const organization = a.organization?.trim().replace(/^@/, '') ?? ''
+      if (organization && !isGitHubLogin(organization)) throw new Error(getT().main.github.invalidLogin(organization))
+      const source = await window.api.github.getForkSource('github.com', target.owner, target.name)
+      if (source.ownedByViewer) throw new Error(t.forkOwn(source.fullName))
+      // Into the account, a fork it already has is cloned instead: GitHub would hand the same one back.
+      const reuse = organization ? null : source.existingFork
+      const forkOwner = organization || source.viewerLogin
+      const forkName = reuse?.fullName ?? `${forkOwner}/${source.name}`
+      const clone = a.clone !== 'false'
+      const placed = clone
+        ? await cloneDestination(reuse?.cloneUrl ?? `https://github.com/${forkName}.git`, reuse?.owner ?? forkOwner, reuse?.name ?? source.name, a.folder)
+        : null
+      const c = getT().clone
+      const warnings = [
+        source.canPush ? c.forkCanPush : null,
+        source.archived ? c.forkArchived : null,
+        placed?.copiedAt ? t.cloneAlreadyCloned(placed.copiedAt) : null
+      ].filter(Boolean)
+      return {
+        preview: {
+          headline: reuse ? t.forkReuseHeadline : t.forkHeadline,
+          fields: [
+            { label: t.forkOriginal, value: `${source.fullName} (${t.forkStars(source.stars)})` },
+            { label: t.forkLabel, value: reuse ? c.forkExisting(reuse.fullName) : forkName },
+            { label: t.cloneFolder, value: placed ? displayFolder(placed.destination) : t.forkNoClone },
+            ...(placed ? [{ label: t.forkUpstream, value: `${source.fullName} (${source.defaultBranch})` }] : [])
+          ],
+          ...(warnings.length > 0 && { warning: warnings.join(' ') })
+        },
+        resolvedArgs: {
+          owner: source.owner,
+          name: source.name,
+          organization,
+          fork_name: forkName,
+          reuse_clone_url: reuse?.cloneUrl ?? '',
+          upstream_url: source.cloneUrl,
+          upstream_branch: source.defaultBranch,
+          destination: placed?.destination ?? ''
+        }
+      }
+    }
+
+    case 'create_issue': {
+      const title = a.title?.trim()
+      if (!title) throw new Error(t.paramRequired('title'))
+      const { owner, repo } = requireGitHubRemote()
+      const labels = listArg(a.labels)
+      return {
+        preview: {
+          headline: t.issueCreateHeadline,
+          fields: [
+            { label: t.fieldRemote, value: `${owner}/${repo}` },
+            { label: t.issueTitle, value: title },
+            ...(labels.length > 0 ? [{ label: t.issueLabels, value: labels.join(', ') }] : []),
+            { label: t.description, value: a.body?.trim() || t.emptyValue }
+          ],
+          warning: t.issuePublic
+        },
+        resolvedArgs: { title, body: a.body?.trim() ?? '', labels: labels.join(',') }
+      }
+    }
+
+    case 'comment_issue': {
+      const number = issueNumberArg(a.issue_number)
+      const body = a.body?.trim()
+      if (!body) throw new Error(t.paramRequired('body'))
+      const { host, owner, repo } = requireGitHubRemote()
+      const { issue } = await window.api.github.getIssue(host, owner, repo, number)
+      return {
+        preview: {
+          headline: t.issueCommentHeadline(number),
+          fields: [
+            { label: t.fieldRemote, value: `${owner}/${repo}` },
+            { label: 'Issue', value: `#${issue.number} ${issue.title}` },
+            { label: t.commentLabel, value: body }
+          ],
+          warning: t.issueCommentPublic
+        },
+        resolvedArgs: { issue_number: String(number), body }
+      }
+    }
+
+    case 'set_issue_state': {
+      const number = issueNumberArg(a.issue_number)
+      if (a.state !== 'open' && a.state !== 'closed') throw new Error(t.stateInvalid)
+      if (a.reason && a.reason !== 'completed' && a.reason !== 'not_planned') throw new Error(t.issueReasonArg)
+      const { host, owner, repo } = requireGitHubRemote()
+      const { issue } = await window.api.github.getIssue(host, owner, repo, number)
+      if (issue.state === a.state) throw new Error(t.issueAlreadyInState(number, a.state === 'open'))
+      const reason: IssueCloseReason = a.reason === 'not_planned' ? 'not_planned' : 'completed'
+      return {
+        preview: {
+          headline: a.state === 'closed' ? t.issueCloseHeadline(number) : t.issueReopenHeadline(number),
+          fields: [
+            { label: t.fieldRemote, value: `${owner}/${repo}` },
+            { label: 'Issue', value: `#${issue.number} ${issue.title}` },
+            ...(a.state === 'closed' ? [{ label: t.issueReason, value: t.issueReasons[reason] }] : [])
+          ]
+        },
+        resolvedArgs: { issue_number: String(number), state: a.state, reason: a.state === 'closed' ? reason : '' }
+      }
+    }
+
     case 'clone_repository': {
-      // Every check before the card: what is approved is what will run.
       const source = cloneSource(a.url ?? '')
       if (!isAllowedCloneUrl(source.url)) throw new Error(t.cloneUrlNotAllowed(source.url))
-      const settings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
-      const { recentRepos } = useRepoStore.getState()
-      // The same base folder the clone dialog offers first.
-      const base =
-        a.folder?.trim() ||
-        collectCloneBaseFolders(settings.cloneBaseFolders, settings.lastCloneBaseFolder, recentRepos.map((r) => r.path))[0]
-      if (!base) throw new Error(t.cloneNoFolder)
-      // A relative folder would land wherever the app happens to be running.
-      if (!isAbsoluteLocalPath(base)) throw new Error(t.cloneFolderNotAbsolute)
-      if (!(await window.api.fs.pathExists(base))) throw new Error(t.cloneBaseMissing(displayFolder(base)))
-      const destination = placementPath({ base, owner: source.owner, repo: source.repo, byOwner: settings.cloneOrganizeByOwner })
-      const folder = displayFolder(destination)
-      if (recentRepos.some((r) => pathKey(r.path) === pathKey(destination))) throw new Error(t.cloneAlreadyThere(folder))
-      if (await window.api.fs.pathExists(joinPath(destination, '.git'))) throw new Error(t.cloneDestinationIsRepo(folder))
-      if (await window.api.fs.pathExists(destination)) throw new Error(t.cloneDestinationExists(folder))
-      // The same repository cloned elsewhere: allowed (a second copy can be on
-      // purpose), but the card says so before it is approved.
-      const copies = await clonesOf(source.url, recentRepos.map((r) => r.path))
+      const { destination, copiedAt } = await cloneDestination(source.url, source.owner, source.repo, a.folder)
       return {
         preview: {
           headline: t.cloneHeadline,
           fields: [
             { label: t.cloneSource, value: source.url },
-            { label: t.cloneFolder, value: folder }
+            { label: t.cloneFolder, value: displayFolder(destination) }
           ],
-          ...(copies.length > 0 && { warning: t.cloneAlreadyCloned(copies.map(displayFolder).join(', ')) })
+          ...(copiedAt && { warning: t.cloneAlreadyCloned(copiedAt) })
         },
         resolvedArgs: { url: source.url, destination }
       }
@@ -2360,7 +2619,6 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         onGithub ? useCollaboratorStore.getState().load() : Promise.resolve(false)
       ])
       if (people.length === 0) return t.userSearchNone(query)
-      const same = (a: string | null | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase()
       const lines = [t.userSearchHits(people.length, total)]
       // Each person's access to the open repository, as the Colaboradores screen sees it, so the answer
       // doesn't offer to invite someone already there.
@@ -2373,10 +2631,10 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         if (current && data?.canView) {
           const { roleLabel } = await inboxModule()
           accessOf = (login) => {
-            if (same(data.ownerLogin, login)) return t.accessOwner
-            const collaborator = data.collaborators.find((c) => same(c.login, login))
+            if (sameLogin(data.ownerLogin, login)) return t.accessOwner
+            const collaborator = data.collaborators.find((c) => sameLogin(c.login, login))
             if (collaborator) return t.accessCollaborator(roleLabel(collaborator.role), collaborator.direct)
-            const invitation = data.invitations.find((i) => !i.expired && same(i.login, login))
+            const invitation = data.invitations.find((i) => !i.expired && sameLogin(i.login, login))
             if (invitation) return t.accessInvited(roleLabel(invitation.role))
             // GitHub shows pending invitations to admins only: for anyone else an empty list says nothing.
             return data.invitationsError || !data.canAdminister ? t.accessInvitesUnknown : t.accessNone
@@ -2387,7 +2645,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         }
       }
       for (const p of people) {
-        const who = `@${p.login}${p.name ? ` (${p.name})` : ''}${same(onGithub?.user.login, p.login) ? t.userIsYou : ''}`
+        const who = `@${p.login}${p.name ? ` (${p.name})` : ''}${sameLogin(onGithub?.user.login, p.login) ? t.userIsYou : ''}`
         lines.push(`- ${who} — https://github.com/${p.login}${accessOf ? ` — ${accessOf(p.login)}` : ''}`)
       }
       return lines.join('\n')
@@ -2404,11 +2662,143 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (!fresh) {
         throw new Error(t.collabListStale(useCollaboratorStore.getState().loadError ?? usePullRequestStore.getState().error ?? t.collabFailed))
       }
-      if (!(await collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined))) {
-        // The store keeps a refusal for the screen's field and a failure for the shell's banner instead of throwing them.
-        throw new Error(useCollaboratorStore.getState().fieldError ?? usePullRequestStore.getState().error ?? t.collabFailed)
+      return collaboratorWrite(
+        a.remote,
+        () => collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined),
+        () => useCollaboratorStore.getState().fieldError
+      )
+    }
+
+    case 'change_collaborator_role':
+      return collaboratorWrite(a.remote, () => useCollaboratorStore.getState().changeRole(a.username, a.role as RepositoryRole))
+
+    case 'remove_collaborator': {
+      const collaborators = useCollaboratorStore.getState()
+      return collaboratorWrite(a.remote, () =>
+        a.invitation_id ? collaborators.cancelInvitation(Number(a.invitation_id), a.username) : collaborators.remove(a.username)
+      )
+    }
+
+    case 'fork_repository': {
+      let cloneFrom = a.reuse_clone_url
+      let upstreamUrl = a.upstream_url
+      let upstreamBranch = a.upstream_branch
+      let forkName = a.fork_name
+      if (!cloneFrom) {
+        const fork = await window.api.github.forkRepository('github.com', a.owner, a.name, {
+          organization: a.organization || undefined,
+          defaultBranchOnly: true
+        })
+        cloneFrom = fork.cloneUrl
+        upstreamUrl = fork.upstreamCloneUrl
+        upstreamBranch = fork.upstreamDefaultBranch
+        forkName = fork.fullName
       }
-      return usePullRequestStore.getState().successMessage ?? getT().collaborators.invited(a.username)
+      if (!a.destination) return t.forkCreated(forkName)
+      useRepoStore.setState({ error: null })
+      const outcome = await repo.cloneRepository(cloneFrom, a.destination, { upstreamUrl, upstreamBranch })
+      // The fork exists from here on: a failed clone is retried as a clone of it, never as a second fork.
+      if (outcome !== 'ok') throw new Error(t.forkCloneFailed(forkName, outcome === 'cancelled' ? t.cloneCancelled : (useRepoStore.getState().error ?? t.cloneFailed)))
+      // The clone worked; linking the original is reported on the banner when it didn't.
+      const upstreamError = useRepoStore.getState().error
+      if (upstreamError) return t.forkClonedNoUpstream(forkName, displayFolder(a.destination), upstreamError)
+      return t.forkCloned(forkName, displayFolder(a.destination))
+    }
+
+    case 'list_issues': {
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      const state = a.state === 'closed' || a.state === 'all' ? a.state : 'open'
+      for (const login of [a.assignee, a.author]) {
+        if (login?.trim() && !isGitHubLogin(login.trim().replace(/^@/, ''))) throw new Error(getT().main.github.invalidLogin(login))
+      }
+      const { issues, more } = await window.api.github.listIssues(host, owner, repoName, {
+        state,
+        terms: listArg(a.terms),
+        labels: a.labels?.trim() || undefined,
+        assignee: a.assignee?.trim().replace(/^@/, '') || undefined,
+        author: a.author?.trim().replace(/^@/, '') || undefined
+      })
+      if (issues.length === 0) return more ? t.issuesNoneYet : t.issuesNone
+      return [t.issuesHeader(issues.length), ...issues.map(issueLine), ...(more ? [t.issuesMore] : [])].join('\n')
+    }
+
+    case 'read_issue': {
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      const { issue, comments } = await window.api.github.getIssue(host, owner, repoName, issueNumberArg(a.issue_number), SHOWN_ISSUE_COMMENTS)
+      const lines = [
+        issueLine(issue),
+        ...(issue.state === 'closed' && issue.stateReason ? [t.issueClosedAs(issue.stateReason)] : []),
+        `URL: ${issue.htmlUrl}`,
+        '',
+        t.descriptionHeader,
+        issue.body ? truncate(issue.body.trim(), 4000) : t.noDescription,
+        '',
+        t.commentsHeader(issue.comments)
+      ]
+      const shown = comments.slice(-SHOWN_ISSUE_COMMENTS)
+      for (const c of shown) lines.push(`- ${c.authorLogin}, ${c.createdAt.slice(0, 10)}: ${truncate(c.body.replace(/\s+/g, ' ').trim(), 600)}`)
+      if (issue.comments > shown.length) lines.push(t.olderComments(issue.comments - shown.length))
+      return lines.join('\n')
+    }
+
+    case 'create_issue': {
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      const issue = await window.api.github.createIssue(host, owner, repoName, { title: a.title, body: a.body, labels: listArg(a.labels) })
+      return t.issueCreated(issue.number, issue.htmlUrl)
+    }
+
+    case 'comment_issue': {
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      const number = Number(a.issue_number)
+      await window.api.github.addPullRequestComment(host, owner, repoName, number, a.body)
+      return t.issueCommented(number)
+    }
+
+    case 'set_issue_state': {
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      const number = Number(a.issue_number)
+      const closed = a.state === 'closed'
+      await window.api.github.setIssueState(host, owner, repoName, number, closed ? 'closed' : 'open', closed ? (a.reason as IssueCloseReason) : undefined)
+      return t.issueStateChanged(number, closed)
+    }
+
+    case 'read_ci_failure': {
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      let ref: string
+      let what: string
+      if (a.pull_request_number?.trim()) {
+        const number = Number(a.pull_request_number)
+        if (!Number.isInteger(number) || number <= 0) throw new Error(t.paramRequired('pull_request_number'))
+        const prData = await window.api.github.getPullRequest(host, owner, repoName, number)
+        ref = prData.headSha
+        what = `PR #${prData.number} (${prData.headRef})`
+      } else {
+        const branch = a.ref?.trim() || currentBranchName()
+        if (!branch) throw new Error(t.noCurrentBranch)
+        ref = branch
+        what = branch
+      }
+      const report = await window.api.github.getCiFailures(host, owner, repoName, ref)
+      const lines = [t.ciHeader(what, report.sha.slice(0, 7))]
+      // With some checks not read, "none failed" is only about the ones that were.
+      const partial = report.unread > 0 || report.checksError !== null || report.statusesError !== null
+      if (report.failures.length === 0) lines.push(partial ? t.ciNoFailuresRead : t.ciNoFailures)
+      for (const f of report.failures) {
+        lines.push('', `## ${f.name}${f.url ? ` — ${f.url}` : ''}`)
+        if (f.summary) lines.push(truncate(f.summary.trim(), 800))
+        if (f.failedSteps.length > 0) lines.push(t.ciFailedSteps(f.failedSteps.join(', ')))
+        if (f.annotations.length > 0) lines.push(t.ciAnnotations, ...f.annotations.map((n) => `- ${n}`))
+        if (f.annotationsLeftOut > 0) lines.push(t.ciAnnotationsLeftOut(f.annotationsLeftOut))
+        if (f.logExcerpt) lines.push(t.ciLogHeader, '```', f.logExcerpt, '```')
+        else if (f.logError) lines.push(t.ciLogError(f.logError))
+        else if (f.detailsSkipped) lines.push(t.ciDetailsSkipped)
+        else if (!f.summary && f.annotations.length === 0) lines.push(t.ciNoDetails)
+      }
+      if (report.pending.length > 0) lines.push('', t.ciPending(report.pending.join(', ')))
+      if (report.unread > 0) lines.push('', t.ciUnread(report.unread))
+      if (report.checksError) lines.push('', t.ciChecksError(report.checksError))
+      if (report.statusesError) lines.push('', t.ciStatusesError(report.statusesError))
+      return lines.join('\n')
     }
 
     case 'clone_repository': {

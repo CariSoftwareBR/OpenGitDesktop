@@ -188,6 +188,8 @@ const ptBR = {
     notAuthenticated: (host: string) => `Você não está autenticado em ${host}. Entre com o GitHub e tente de novo.`,
     requestRejected: (status: number) => `GitHub recusou a solicitação (${status}).`,
     checkRunsTruncated: (shown: number, total: number) => `só os primeiros ${shown} de ${total} check runs foram lidos`,
+    issueIsPullRequest: (number: number) => `#${number} é um pull request, não uma issue. Use as ferramentas de pull request.`,
+    ciLogGone: 'O log desse job não está mais disponível (o GitHub apaga logs antigos).',
     invitationGone: 'Esse convite não está mais disponível: ele pode ter sido cancelado ou ter expirado. Atualize a lista.',
     collaboratorNotFound: (username: string) =>
       `O GitHub não encontrou ${username}, ou sua conta não pode gerenciar este repositório.`,
@@ -401,6 +403,8 @@ const en: MainMessages = {
     notAuthenticated: (host) => `You are not signed in to ${host}. Sign in with GitHub and try again.`,
     requestRejected: (status) => `GitHub rejected the request (${status}).`,
     checkRunsTruncated: (shown, total) => `only the first ${shown} of ${total} check runs were read`,
+    issueIsPullRequest: (number) => `#${number} is a pull request, not an issue. Use the pull request tools.`,
+    ciLogGone: 'The log of this job is no longer available (GitHub deletes old logs).',
     invitationGone: 'This invitation is no longer available: it may have been cancelled or expired. Refresh the list.',
     collaboratorNotFound: (username) => `GitHub could not find ${username}, or your account cannot manage this repository.`,
     collaboratorsForbidden: (reason) =>
@@ -612,6 +616,8 @@ const es: MainMessages = {
     notAuthenticated: (host) => `No has iniciado sesión en ${host}. Inicia sesión con GitHub e inténtalo de nuevo.`,
     requestRejected: (status) => `GitHub rechazó la solicitud (${status}).`,
     checkRunsTruncated: (shown, total) => `solo se leyeron los primeros ${shown} de ${total} check runs`,
+    issueIsPullRequest: (number) => `#${number} es un pull request, no una issue. Usa las herramientas de pull request.`,
+    ciLogGone: 'El log de ese job ya no está disponible (GitHub borra los logs antiguos).',
     invitationGone: 'Esta invitación ya no está disponible: puede haberse cancelado o caducado. Actualiza la lista.',
     collaboratorNotFound: (username) => `GitHub no encontró a ${username}, o tu cuenta no puede gestionar este repositorio.`,
     collaboratorsForbidden: (reason) =>

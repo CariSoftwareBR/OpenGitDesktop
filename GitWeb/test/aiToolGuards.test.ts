@@ -12,7 +12,15 @@ const api = {
     searchUsers: vi.fn(async (): Promise<{ total: number; users: { login: string; name: string | null; avatarUrl: string }[] }> => ({ total: 0, users: [] })),
     getUser: vi.fn(),
     addCollaborator: vi.fn(),
-    searchRepositories: vi.fn()
+    searchRepositories: vi.fn(),
+    removeCollaborator: vi.fn(async () => undefined),
+    cancelRepositoryInvitation: vi.fn(async () => undefined),
+    getForkSource: vi.fn(),
+    forkRepository: vi.fn(),
+    listIssues: vi.fn(),
+    getIssue: vi.fn(),
+    setIssueState: vi.fn(async () => undefined),
+    getCiFailures: vi.fn()
   },
   git: {
     remoteUrl: vi.fn(async (_path?: string): Promise<string> => 'https://github.com/acme/site.git'),
@@ -560,5 +568,252 @@ describe('GitHub-wide searches', () => {
     api.github.searchUsers.mockResolvedValue(found([{ login: 'paulo', name: null, avatarUrl: '' }]))
     const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'paulo' } }))
     expect(result).not.toContain('conta conectada')
+  })
+})
+
+describe('collaborator access changes', () => {
+  const people = {
+    ownerLogin: 'acme',
+    ownerKind: 'org',
+    canView: true,
+    canAdminister: true,
+    collaborators: [
+      { login: 'me', avatarUrl: '', role: 'admin', direct: true },
+      { login: 'ana', avatarUrl: '', role: 'read', direct: true },
+      { login: 'team-member', avatarUrl: '', role: 'write', direct: false }
+    ],
+    invitations: [{ id: 7, login: 'bia', avatarUrl: null, role: 'write', createdAt: '', expired: false }],
+    invitationsError: null
+  }
+  const prepare = async (name: string, args: Record<string, string>) => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    return prepareToolCall({ id: 'c', name, arguments: args })
+  }
+  beforeEach(() => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' }, error: null, successMessage: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue(people)
+  })
+
+  it('shows the role change on a danger card and refuses what the screen refuses', async () => {
+    const prepared = await prepare('change_collaborator_role', { username: '@Ana', role: 'maintain' })
+    expect(prepared.preview.severity).toBe('danger')
+    expect(prepared.preview.fields.map((f) => f.value)).toEqual(['acme/site', '@ana', 'Leitura → Manutenção'])
+    expect(prepared.resolvedArgs).toEqual({ username: 'ana', role: 'maintain', remote: 'github.com/acme/site' })
+    await expect(prepare('change_collaborator_role', { username: 'ana', role: 'read' })).rejects.toThrow(/já tem o papel Leitura/)
+    await expect(prepare('change_collaborator_role', { username: 'me', role: 'read' })).rejects.toThrow(/própria conta do usuário/)
+    await expect(prepare('change_collaborator_role', { username: 'team-member', role: 'read' })).rejects.toThrow(/vem da organização ou de um time/)
+    await expect(prepare('change_collaborator_role', { username: 'caio', role: 'read' })).rejects.toThrow(/não é colaborador/)
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'user' })
+    await expect(prepare('change_collaborator_role', { username: 'ana', role: 'write' })).rejects.toThrow(/repositório pessoal/)
+  })
+
+  it('removes a collaborator, or cancels the invitation of someone only invited', async () => {
+    const removal = await prepare('remove_collaborator', { username: 'ana' })
+    expect(removal.resolvedArgs).toEqual({ username: 'ana', invitation_id: '', remote: 'github.com/acme/site' })
+    const cancel = await prepare('remove_collaborator', { username: 'bia' })
+    expect(cancel.resolvedArgs).toEqual({ username: 'bia', invitation_id: '7', remote: 'github.com/acme/site' })
+    await expect(prepare('remove_collaborator', { username: 'caio' })).rejects.toThrow(/nem convite pendente/)
+
+    const result = await executeToolCall({ id: 'c', name: 'remove_collaborator', arguments: cancel.resolvedArgs })
+    expect(api.github.cancelRepositoryInvitation).toHaveBeenCalledWith('github.com', 'acme', 'site', 7)
+    expect(result).toMatch(/bia/)
+  })
+
+  it('changes nothing when another repository was opened after the card', async () => {
+    const prepared = await prepare('remove_collaborator', { username: 'ana' })
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'outro' } } as never)
+    await expect(executeToolCall({ id: 'c', name: 'remove_collaborator', arguments: prepared.resolvedArgs })).rejects.toThrow(/não é mais github.com\/acme\/site/)
+    expect(api.github.removeCollaborator).not.toHaveBeenCalled()
+  })
+
+  it("does not give the invite form's error as the reason a removal did not start", async () => {
+    const { useCollaboratorStore } = await import('../src/renderer/src/store/collaboratorStore')
+    const prepared = await prepare('remove_collaborator', { username: 'ana' })
+    useCollaboratorStore.setState({ isSaving: true, fieldError: '@ana já tem acesso direto' })
+    try {
+      await expect(executeToolCall({ id: 'c', name: 'remove_collaborator', arguments: prepared.resolvedArgs })).rejects.toThrow(/outra mudança de acesso/)
+    } finally {
+      useCollaboratorStore.setState({ isSaving: false, fieldError: null })
+    }
+  })
+})
+
+describe('fork_repository', () => {
+  const source = {
+    owner: 'zeus',
+    name: 'DFe.NET',
+    fullName: 'zeus/DFe.NET',
+    cloneUrl: 'https://github.com/zeus/DFe.NET.git',
+    defaultBranch: 'develop',
+    stars: 919,
+    canPush: false,
+    archived: false,
+    ownedByViewer: false,
+    viewerLogin: 'me',
+    existingFork: null
+  }
+  const prepare = async (args: Record<string, string>) => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    return prepareToolCall({ id: 'c', name: 'fork_repository', arguments: args })
+  }
+  beforeEach(() => {
+    onDisk.clear()
+    onDisk.add('C:\\Git')
+    useAppSettingsStore.setState({ settings: { ...DEFAULT_APP_SETTINGS, lastCloneBaseFolder: 'C:\\Git', cloneOrganizeByOwner: true } })
+    useRepoStore.setState({ recentRepos: [] })
+    api.git.remoteUrl.mockResolvedValue('')
+  })
+
+  it('forks into the account and clones the fork with the original as upstream', async () => {
+    api.github.getForkSource.mockResolvedValue(source)
+    const prepared = await prepare({ repo: 'https://github.com/zeus/DFe.NET' })
+    expect(prepared.preview.severity).toBe('danger')
+    expect(prepared.resolvedArgs).toMatchObject({ owner: 'zeus', name: 'DFe.NET', fork_name: 'me/DFe.NET', reuse_clone_url: '', destination: 'C:\\Git\\me\\DFe.NET' })
+
+    api.github.forkRepository.mockResolvedValue({
+      fullName: 'me/DFe.NET',
+      cloneUrl: 'https://github.com/me/DFe.NET.git',
+      upstreamCloneUrl: source.cloneUrl,
+      upstreamDefaultBranch: 'develop'
+    })
+    const cloneRepository = vi.fn(async () => 'ok' as const)
+    useRepoStore.setState({ cloneRepository } as never)
+    const result = await executeToolCall({ id: 'c', name: 'fork_repository', arguments: prepared.resolvedArgs })
+    expect(api.github.forkRepository).toHaveBeenCalledWith('github.com', 'zeus', 'DFe.NET', { organization: undefined, defaultBranchOnly: true })
+    expect(cloneRepository).toHaveBeenCalledWith('https://github.com/me/DFe.NET.git', 'C:\\Git\\me\\DFe.NET', {
+      upstreamUrl: source.cloneUrl,
+      upstreamBranch: 'develop'
+    })
+    expect(result).toMatch(/me\/DFe.NET clonado/)
+  })
+
+  it('clones a fork the account already has, and never forks its own repository', async () => {
+    const existingFork = { owner: 'me', name: 'DFe.NET', fullName: 'me/DFe.NET', cloneUrl: 'https://github.com/me/DFe.NET.git', htmlUrl: '' }
+    api.github.getForkSource.mockResolvedValue({ ...source, existingFork })
+    const prepared = await prepare({ repo: 'zeus/DFe.NET' })
+    expect(prepared.resolvedArgs.reuse_clone_url).toBe(existingFork.cloneUrl)
+    api.github.getForkSource.mockResolvedValue({ ...source, ownedByViewer: true })
+    await expect(prepare({ repo: 'zeus/DFe.NET' })).rejects.toThrow(/clone_repository/)
+    await expect(prepare({ repo: 'gitlab.com/a/b' })).rejects.toThrow(/não é um repositório do github.com/)
+  })
+})
+
+describe('issues', () => {
+  const issue = {
+    number: 5,
+    title: 'Login falha',
+    body: 'Passos…',
+    state: 'open',
+    stateReason: null,
+    authorLogin: 'ana',
+    labels: ['bug'],
+    assignees: ['me'],
+    comments: 2,
+    createdAt: '2026-12-10T00:00:00Z',
+    htmlUrl: 'https://github.com/acme/site/issues/5'
+  }
+  beforeEach(() => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+  })
+
+  it('lists issues with labels, assignees and comments, searching by any of the terms', async () => {
+    api.github.listIssues.mockResolvedValue({ issues: [issue], more: false })
+    const result = await executeToolCall({ id: 'c', name: 'list_issues', arguments: { terms: 'login, auth', labels: 'bug' } })
+    expect(api.github.listIssues).toHaveBeenCalledWith('github.com', 'acme', 'site', {
+      state: 'open',
+      terms: ['login', 'auth'],
+      labels: 'bug',
+      assignee: undefined,
+      author: undefined
+    })
+    expect(result).toContain('#5 [open] Login falha — @ana, 2026-12-10 [bug] → @me (2 comentário(s))')
+    expect(result).not.toContain('primeira página')
+  })
+
+  it('says when the list is only the first page', async () => {
+    api.github.listIssues.mockResolvedValue({ issues: [issue], more: true })
+    const result = await executeToolCall({ id: 'c', name: 'list_issues', arguments: {} })
+    expect(result).toContain('só a primeira página')
+  })
+
+  it('reads only the newest comments, and counts the rest', async () => {
+    api.github.getIssue.mockResolvedValue({
+      issue: { ...issue, comments: 45 },
+      comments: Array.from({ length: 30 }, (_, i) => ({ id: i, authorLogin: 'ana', body: `c${i + 15}`, createdAt: '2026-12-11T00:00:00Z' }))
+    })
+    const result = String(await executeToolCall({ id: 'c', name: 'read_issue', arguments: { issue_number: '5' } }))
+    expect(api.github.getIssue).toHaveBeenLastCalledWith('github.com', 'acme', 'site', 5, 30)
+    expect(result).toContain('(45)')
+    expect(result).toMatch(/15/)
+  })
+
+  it('prepares a card from the issue alone, without its comments', async () => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    api.github.getIssue.mockResolvedValue({ issue, comments: [] })
+    await prepareToolCall({ id: 'c', name: 'comment_issue', arguments: { issue_number: '5', body: 'oi' } })
+    expect(api.github.getIssue).toHaveBeenLastCalledWith('github.com', 'acme', 'site', 5)
+  })
+
+  it('closes as not planned, and refuses an issue already in that state', async () => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    api.github.getIssue.mockResolvedValue({ issue, comments: [] })
+    const prepared = await prepareToolCall({ id: 'c', name: 'set_issue_state', arguments: { issue_number: '5', state: 'closed', reason: 'not_planned' } })
+    expect(prepared.preview.fields.at(-1)?.value).toBe('Não vai ser feita')
+    await executeToolCall({ id: 'c', name: 'set_issue_state', arguments: prepared.resolvedArgs })
+    expect(api.github.setIssueState).toHaveBeenCalledWith('github.com', 'acme', 'site', 5, 'closed', 'not_planned')
+    await expect(prepareToolCall({ id: 'c', name: 'set_issue_state', arguments: { issue_number: '5', state: 'open' } })).rejects.toThrow(/já está aberta/)
+  })
+})
+
+describe('read_ci_failure', () => {
+  it("reads the PR head's failures: steps, annotations and the log around the error", async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    api.github.getPullRequest.mockResolvedValue({ number: 9, headRef: 'feature', headSha: 'abc1234def' })
+    api.github.getCiFailures.mockResolvedValue({
+      sha: 'abc1234def',
+      unread: 0,
+      pending: ['lint'],
+      failures: [
+        {
+          name: 'test',
+          url: 'https://github.com/acme/site/actions/runs/1/job/2',
+          summary: null,
+          failedSteps: ['Run tests'],
+          annotations: ['src/a.ts:3 expected 2 to be 3'],
+          annotationsLeftOut: 4,
+          logExcerpt: '##[error]AssertionError',
+          logError: null,
+          detailsSkipped: false
+        },
+        { name: 'build', url: null, summary: null, failedSteps: [], annotations: [], annotationsLeftOut: 0, logExcerpt: null, logError: null, detailsSkipped: true }
+      ],
+      checksError: null,
+      statusesError: null
+    })
+    const result = String(await executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { pull_request_number: '9' } }))
+    expect(api.github.getCiFailures).toHaveBeenCalledWith('github.com', 'acme', 'site', 'abc1234def')
+    expect(result).toContain('Checks de PR #9 (feature), commit abc1234')
+    expect(result).toContain('Passos que falharam: Run tests')
+    expect(result).toContain('- src/a.ts:3 expected 2 to be 3')
+    expect(result).toContain('até mais 4 anotações não mostradas')
+    expect(result).toContain('```\n##[error]AssertionError\n```')
+    expect(result).toContain('Ainda rodando: lint')
+    expect(result).not.toContain('não foram lidos')
+    expect(result).toMatch(/## build\nPassos, anotações e log não foram baixados/)
+    expect(result).not.toContain('não deu detalhes')
+  })
+
+  it('does not say nothing failed about checks it did not read, and refuses a bad PR number', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    api.github.getCiFailures.mockResolvedValue({ sha: 'abc1234def', pending: [], failures: [], unread: 120, checksError: null, statusesError: null })
+    const result = String(await executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { ref: 'main' } }))
+    expect(result).toContain('mais 120 checks que não foram lidos')
+    expect(result).toContain('Nenhum dos checks lidos falhou')
+    expect(result).not.toContain('Nenhum check falhou')
+    api.github.getCiFailures.mockResolvedValue({ sha: 'abc1234def', pending: [], failures: [], unread: 0, checksError: null, statusesError: 'Forbidden' })
+    const partial = String(await executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { ref: 'main' } }))
+    expect(partial).toContain('Nenhum dos checks lidos falhou')
+    expect(partial).toContain('Não deu para ler os statuses desse commit, só os check runs: Forbidden')
+    await expect(executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { pull_request_number: '7.5' } })).rejects.toThrow(/pull_request_number/)
   })
 })

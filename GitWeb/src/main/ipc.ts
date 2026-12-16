@@ -101,8 +101,12 @@ import * as githubApi from './githubApi'
 import { reposNeedingFetch } from './remoteTips'
 import { isAppOrigin } from './security'
 import type {
+  CreateIssueInput,
   CreatePullRequestInput,
   ForkInput,
+  IssueCloseReason,
+  IssueFilters,
+  IssueState,
   MergeMethod,
   PublishRepositoryInput,
   PullRequestState,
@@ -490,6 +494,21 @@ export function registerIpcHandlers(): void {
     (_e, host: string, owner: string, repo: string, terms: string[], author?: string, state?: PullRequestState) =>
       githubApi.searchPullRequests(host, owner, repo, terms, author, state)
   )
+  handle('github:listIssues', (_e, host: string, owner: string, repo: string, filters: IssueFilters) =>
+    githubApi.listIssues(host, owner, repo, filters)
+  )
+  handle('github:getIssue', (_e, host: string, owner: string, repo: string, number: number, lastComments?: number) =>
+    githubApi.getIssue(host, owner, repo, number, lastComments)
+  )
+  handle('github:createIssue', (_e, host: string, owner: string, repo: string, input: CreateIssueInput) =>
+    githubApi.createIssue(host, owner, repo, input)
+  )
+  handle(
+    'github:setIssueState',
+    (_e, host: string, owner: string, repo: string, number: number, state: IssueState, reason?: IssueCloseReason) =>
+      githubApi.setIssueState(host, owner, repo, number, state, reason)
+  )
+  handle('github:getCiFailures', (_e, host: string, owner: string, repo: string, ref: string) => githubApi.getCiFailures(host, owner, repo, ref))
   handle('github:pullRequestsForCommit', (_e, host: string, owner: string, repo: string, sha: string) =>
     githubApi.pullRequestsForCommit(host, owner, repo, sha)
   )

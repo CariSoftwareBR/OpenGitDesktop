@@ -128,7 +128,7 @@ function headerRecord(headers?: HeadersInit): Record<string, string> {
   return { ...out, ...headers }
 }
 
-function nodeRequest(url: string, init?: RequestInit): Promise<Response> {
+function nodeRequest(url: string, init?: RequestInit, keepLastBytes?: number): Promise<Response> {
   const parsed = new URL(url)
   const isHttps = parsed.protocol === 'https:'
   const lib = isHttps ? https : http
@@ -153,7 +153,7 @@ function nodeRequest(url: string, init?: RequestInit): Promise<Response> {
   }
 
   return new Promise((resolve, reject) => {
-    const req = lib.request(options, (res) => bufferResponse(res, method, settle))
+    const req = lib.request(options, (res) => bufferResponse(res, method, settle, keepLastBytes))
     const settle = dispatch(req, () => req.destroy(), body, init?.signal, resolve, reject)
   })
 }
@@ -163,7 +163,7 @@ function nodeRequest(url: string, init?: RequestInit): Promise<Response> {
 // header, Authorization included, to whatever origin the Location names.
 // net.request, which it is built on, reports the hop, so the 3xx comes back as
 // the response — as nodeRequest already does — and httpFetch decides.
-function chromiumFetch(url: string, init?: RequestInit): Promise<Response> {
+function chromiumFetch(url: string, init?: RequestInit, keepLastBytes?: number): Promise<Response> {
   const method = (init?.method ?? 'GET').toUpperCase()
   // credentials and cache as net.fetch passes them on.
   const req = net.request({ url, method, redirect: 'manual', credentials: 'include', cache: init?.cache })
@@ -171,7 +171,7 @@ function chromiumFetch(url: string, init?: RequestInit): Promise<Response> {
   return new Promise((resolve, reject) => {
     const body = typeof init?.body === 'string' ? init.body : undefined
     const settle = dispatch(req, () => req.abort(), body, init?.signal, resolve, reject)
-    req.on('response', (res) => bufferResponse(res, method, settle))
+    req.on('response', (res) => bufferResponse(res, method, settle, keepLastBytes))
     req.on('redirect', (status, _method, _url, headers) => {
       req.abort()
       settle(new Response(null, { status, headers: toHeaders(headers) }))
@@ -190,7 +190,11 @@ function toHeaders(raw: RawHeaders): Headers {
   return headers
 }
 
-/** Reads a Node or Electron IncomingMessage to the end into a fetch Response. */
+/**
+ * Reads a Node or Electron IncomingMessage to the end into a fetch Response.
+ * With `keepLastBytes`, only the body's last that many bytes are kept while it
+ * streams in, so a huge download never sits in memory whole.
+ */
 function bufferResponse(
   res: {
     statusCode?: number
@@ -200,16 +204,23 @@ function bufferResponse(
     on(event: 'end', listener: () => void): unknown
   },
   method: string,
-  resolve: (response: Response) => void
+  resolve: (response: Response) => void,
+  keepLastBytes?: number
 ): void {
   const chunks: Buffer[] = []
-  res.on('data', (chunk) => chunks.push(chunk))
+  let held = 0
+  res.on('data', (chunk) => {
+    chunks.push(chunk)
+    held += chunk.length
+    // Older chunks go once the newer ones alone cover what is kept.
+    while (keepLastBytes !== undefined && chunks.length > 1 && held - chunks[0].length >= keepLastBytes) held -= chunks.shift()!.length
+  })
   res.on('end', () => {
     const status = res.statusCode ?? 0
     // Response refuses any body, even an empty one, for these.
     const noBody = method === 'HEAD' || status === 204 || status === 205 || status === 304
     resolve(
-      new Response(noBody ? null : Buffer.concat(chunks), {
+      new Response(noBody ? null : keepLastBytes !== undefined ? Buffer.concat(chunks).subarray(-keepLastBytes) : Buffer.concat(chunks), {
         status,
         statusText: res.statusMessage ?? '',
         headers: toHeaders(res.headers)
@@ -269,7 +280,7 @@ const MAX_REDIRECTS = 5
 export async function httpFetch(
   input: string | URL,
   init?: RequestInit,
-  options?: { timeoutMs?: number }
+  options?: { timeoutMs?: number; keepLastBytes?: number }
 ): Promise<Response> {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const timeoutSignal = AbortSignal.timeout(timeoutMs)
@@ -283,7 +294,7 @@ export async function httpFetch(
     let lastError: unknown
     for (let i = 0; i < order.length; i++) {
       try {
-        return await order[i](url, sendInit)
+        return await order[i](url, sendInit, options?.keepLastBytes)
       } catch (err) {
         // Checked on the signal itself: net.fetch reports both a timeout and a
         // user cancel as a plain AbortError, and only the latter is "cancelled".

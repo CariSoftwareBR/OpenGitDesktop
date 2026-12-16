@@ -51,8 +51,15 @@ import type { Locale } from '../shared/i18n/locales'
 import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../shared/githubAuth'
 import type {
   BranchRules,
+  CiFailureReport,
+  CreateIssueInput,
   CreatePullRequestInput,
   ForkInput,
+  Issue,
+  IssueCloseReason,
+  IssueFilters,
+  IssueList,
+  IssueState,
   ForkResult,
   ForkSource,
   UpstreamStatus,
@@ -288,6 +295,14 @@ export interface Api {
       author?: string,
       state?: PullRequestState
     ) => Promise<PullRequestSearchHit[]>
+    /** Issues only (pull requests left out), newest first; with terms, GitHub's search. */
+    listIssues: (host: string, owner: string, repo: string, filters: IssueFilters) => Promise<IssueList>
+    /** With `lastComments`, up to that many of the newest comments; without, none. */
+    getIssue: (host: string, owner: string, repo: string, number: number, lastComments?: number) => Promise<{ issue: Issue; comments: PullRequestComment[] }>
+    createIssue: (host: string, owner: string, repo: string, input: CreateIssueInput) => Promise<Issue>
+    setIssueState: (host: string, owner: string, repo: string, number: number, state: IssueState, reason?: IssueCloseReason) => Promise<void>
+    /** What failed on a commit or branch and why, with the log around the error for GitHub Actions. */
+    getCiFailures: (host: string, owner: string, repo: string, ref: string) => Promise<CiFailureReport>
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>

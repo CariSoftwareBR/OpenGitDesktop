@@ -84,6 +84,80 @@ export interface PullRequestComment {
   createdAt: string
 }
 
+export type IssueState = 'open' | 'closed'
+/** Why an issue was closed: done, or won't be. */
+export type IssueCloseReason = 'completed' | 'not_planned'
+
+export interface Issue {
+  number: number
+  title: string
+  body: string | null
+  state: IssueState
+  stateReason: string | null
+  authorLogin: string
+  labels: string[]
+  assignees: string[]
+  comments: number
+  createdAt: string
+  htmlUrl: string
+}
+
+/** A page of issues; `more` when GitHub has others past it. */
+export interface IssueList {
+  issues: Issue[]
+  more: boolean
+}
+
+export interface IssueFilters {
+  state: IssueState | 'all'
+  /** Words to find in the title or body: any of them. */
+  terms?: string[]
+  /** Comma-separated label names, all required. */
+  labels?: string
+  assignee?: string
+  author?: string
+}
+
+export interface CreateIssueInput {
+  title: string
+  body?: string
+  labels?: string[]
+}
+
+/** One failed check on a commit, with what GitHub can say about why. */
+export interface CheckFailure {
+  name: string
+  url: string | null
+  /** The run's own title and summary, or a commit status's description. */
+  summary: string | null
+  /** Names of the job's steps that failed (GitHub Actions only). */
+  failedSteps: string[]
+  /** Errors the run pinned to files ("path:line message"). */
+  annotations: string[]
+  /** Up to how many more annotations there are than those listed (not read, or past the ones shown). */
+  annotationsLeftOut: number
+  /** The part of the job's log around the error (GitHub Actions only). */
+  logExcerpt: string | null
+  /** Why the log could not be read, when it was looked for. */
+  logError: string | null
+  /** Steps, annotations and log were not fetched: only the first few failures get them. */
+  detailsSkipped: boolean
+}
+
+export interface CiFailureReport {
+  /** The commit the checks ran on. */
+  sha: string
+  /** Checks still queued or running. */
+  pending: string[]
+  failures: CheckFailure[]
+  /** Checks on the commit beyond the pages read: a report with none failed is then not the whole story. */
+  unread: number
+  /** Why the check runs could not be read; the commit statuses are still reported. */
+  checksError: string | null
+  /** Why the commit statuses could not be read; the check runs are still reported. */
+  statusesError: string | null
+}
+
 /** A check run or a commit status on the PR's head commit, in one shape. */
 export interface PullRequestCheck {
   name: string
@@ -276,22 +350,32 @@ export function userSearchQuery(input: string): string {
   return normalizeGitHubUsername(input) ?? input.trim()
 }
 
+export type CollaboratorLock = 'notAdmin' | 'inherited' | 'owner' | 'self'
+
 /**
- * Whether this person's access can be changed from here. The owner cannot lose
- * access, inherited access is not this repository's to remove, and an admin
- * changing their own access could lock themselves out with no way back.
+ * Why this person's access can't be changed from here, or null when it can.
+ * The owner cannot lose access, inherited access is not this repository's to
+ * remove, and an admin changing their own access could lock themselves out
+ * with no way back.
  */
+export function collaboratorLock(
+  collaborator: RepositoryCollaborator,
+  context: { canAdminister: boolean; owner: string; viewer: string }
+): CollaboratorLock | null {
+  const login = collaborator.login.toLowerCase()
+  if (!context.canAdminister) return 'notAdmin'
+  if (login === context.owner.toLowerCase()) return 'owner'
+  if (login === context.viewer.toLowerCase()) return 'self'
+  if (!collaborator.direct) return 'inherited'
+  return null
+}
+
+/** Whether this person's access can be changed from here (see collaboratorLock). */
 export function canManageCollaborator(
   collaborator: RepositoryCollaborator,
   context: { canAdminister: boolean; owner: string; viewer: string }
 ): boolean {
-  const login = collaborator.login.toLowerCase()
-  return (
-    context.canAdminister &&
-    collaborator.direct &&
-    login !== context.owner.toLowerCase() &&
-    login !== context.viewer.toLowerCase()
-  )
+  return collaboratorLock(collaborator, context) === null
 }
 
 export type PullRequestReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'

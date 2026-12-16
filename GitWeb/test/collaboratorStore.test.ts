@@ -176,7 +176,7 @@ describe('refreshing', () => {
 describe('add', () => {
   it('shows someone added right away without reading the list back', async () => {
     github.addCollaborator.mockResolvedValue({ kind: 'added' })
-    await expect(store().add('bruno', 'read')).resolves.toBe(true)
+    await expect(store().add('bruno', 'read')).resolves.toHaveProperty('done')
     expect(github.getRepositoryCollaborators).not.toHaveBeenCalled()
     expect(logins()).toEqual(['alice', 'bruno', 'team-only'])
     expect(store().data?.collaborators[1]).toMatchObject({ role: 'read', direct: true })
@@ -191,7 +191,7 @@ describe('add', () => {
   })
 
   it('refuses someone with direct access, since the call would change their role', async () => {
-    await expect(store().add('@ALICE')).resolves.toBe(false)
+    await expect(store().add('@ALICE')).resolves.toBeNull()
     expect(github.addCollaborator).not.toHaveBeenCalled()
     expect(store().fieldError).toBe(t.alreadyCollaborator('ALICE'))
   })
@@ -200,7 +200,7 @@ describe('add', () => {
     useCollaboratorStore.setState({
       data: snapshot({ invitations: [{ id: 1, login: 'bruno', avatarUrl: null, role: 'write', createdAt: '', expired: false }] })
     })
-    await expect(store().add('bruno')).resolves.toBe(false)
+    await expect(store().add('bruno')).resolves.toBeNull()
     expect(store().fieldError).toBe(t.alreadyInvited('bruno'))
   })
 
@@ -211,7 +211,7 @@ describe('add', () => {
     const invitation = { id: 2, login: 'bruno', avatarUrl: null, role: 'write', createdAt: '', expired: false }
     github.addCollaborator.mockResolvedValue({ kind: 'invited', invitation })
 
-    await expect(store().add('bruno')).resolves.toBe(true)
+    await expect(store().add('bruno')).resolves.toHaveProperty('done')
 
     expect(store().data?.invitations).toEqual([invitation])
   })
