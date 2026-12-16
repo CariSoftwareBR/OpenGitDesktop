@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { countPendingGates, useAiStore, type ChatUiMessage } from '../store/aiStore'
 import { useT } from '../lib/i18n'
 import { prefersReducedMotion } from '../lib/disintegrate'
@@ -27,11 +27,30 @@ function revealFrames(sheet: HTMLElement, orb: HTMLElement | null): [Keyframe, K
   return [{ clipPath: `circle(${o.width / 2}px at ${cx}px ${cy}px)` }, { clipPath: `circle(${r}px at ${cx}px ${cy}px)` }]
 }
 
+type Measured = { area: Box; orb: Box }
+
 /** The work area the orb moves in (its offset parent) and the orb's own size. */
-function measure(orb: HTMLElement | null): { area: Box; orb: Box } | null {
+function measure(orb: HTMLElement | null): Measured | null {
   const area = orb?.offsetParent
   if (!orb || !(area instanceof HTMLElement)) return null
   return { area: { width: area.clientWidth, height: area.clientHeight }, orb: { width: orb.offsetWidth, height: orb.offsetHeight } }
+}
+
+/** Where the orb is on screen now, mid-glide included: its transform is its distance from home. */
+function shownPosition(orb: HTMLElement): OrbPosition {
+  const { m41, m42 } = new DOMMatrixReadOnly(getComputedStyle(orb).transform)
+  return { right: ORB_HOME.right - m41, bottom: ORB_HOME.bottom - m42 }
+}
+
+/** Puts the orb at `position` (home for null) straight on the element, as the style prop below also says. */
+function place(orb: HTMLElement, position: OrbPosition | null): void {
+  if (position) {
+    orb.style.setProperty('--orb-right', `${position.right}px`)
+    orb.style.setProperty('--orb-bottom', `${position.bottom}px`)
+  } else {
+    orb.style.removeProperty('--orb-right')
+    orb.style.removeProperty('--orb-bottom')
+  }
 }
 
 interface Props {
@@ -58,6 +77,8 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   // null: its own corner, as the stylesheet places it.
   const [position, setPosition] = useState<OrbPosition | null>(loadOrbPosition)
   const [dragging, setDragging] = useState(false)
+  // Let go: it glides to where it was dropped. Otherwise (a window resize) it follows at once.
+  const [gliding, setGliding] = useState(false)
   const [areaWidth, setAreaWidth] = useState(0)
   const [closing, setClosing] = useState(false)
   const [shownOpen, setShownOpen] = useState(open)
@@ -65,8 +86,11 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   const sheetRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const orbRef = useRef<HTMLButtonElement>(null)
-  // `last` is where the drag has the orb now: state may not have caught up when the pointer lets go.
-  const drag = useRef<{ x: number; y: number; from: OrbPosition; last: OrbPosition; moved: boolean } | null>(null)
+  // One pointer at a time. The area is measured once when it is picked up, and the orb moves on the
+  // element itself while it is carried: no layout read and no render on every pointer move.
+  const drag = useRef<{ pointerId: number; x: number; y: number; from: OrbPosition; last: OrbPosition; moved: boolean; measured: Measured | null } | null>(
+    null
+  )
   // A drag must not turn into a click when the pointer lets go.
   const swallowClick = useRef(false)
 
@@ -83,8 +107,8 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   const mood = useGitinMood(!panelOpen && !isBusy && lastReply !== null && lastReply !== seenReply)
   const status = useGitinStatus(mood)
 
-  // A smaller window (or a wider pinned chat) must not leave it outside the work area.
-  useEffect(() => {
+  // A smaller window (or a wider pinned chat) must not leave it outside the work area, from the first frame on.
+  useLayoutEffect(() => {
     function keepInside(): void {
       const measured = measure(orbRef.current)
       if (!measured) return
@@ -133,39 +157,49 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   }, [closing])
 
   function onPointerDown(e: PointerEvent<HTMLButtonElement>): void {
-    if (e.button !== 0) return
+    if (e.button !== 0 || drag.current) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    const from = position ?? ORB_HOME
-    drag.current = { x: e.clientX, y: e.clientY, from, last: from, moved: false }
+    // From where it is seen, even halfway through a glide back home.
+    const from = shownPosition(e.currentTarget)
+    drag.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, from, last: from, moved: false, measured: measure(e.currentTarget) }
     // A new press starts clean, whatever an earlier one left armed.
     swallowClick.current = false
   }
 
   function onPointerMove(e: PointerEvent<HTMLButtonElement>): void {
     const d = drag.current
-    if (!d) return
+    if (!d || e.pointerId !== d.pointerId) return
     const dx = e.clientX - d.x
     const dy = e.clientY - d.y
-    if (!d.moved && Math.hypot(dx, dy) < DRAG_START) return
-    d.moved = true
-    setDragging(true)
-    const measured = measure(orbRef.current)
+    if (!d.moved) {
+      if (Math.hypot(dx, dy) < DRAG_START) return
+      d.moved = true
+      setDragging(true)
+      setGliding(false)
+    }
     const next = { right: d.from.right - dx, bottom: d.from.bottom - dy }
-    d.last = measured ? clampOrb(next, measured.area, measured.orb) : next
-    setPosition(d.last)
+    d.last = d.measured ? clampOrb(next, d.measured.area, d.measured.orb) : next
+    place(e.currentTarget, d.last)
   }
 
-  /** `click` is false on pointercancel, which is never followed by a click to swallow. */
-  function onPointerEnd(click: boolean): void {
+  /**
+   * Let go (`dropped`), it stays where it is and is remembered. Cancelled by the system, or
+   * the pointer lost without a release, it goes back to where it was picked up and nothing is saved.
+   */
+  function onPointerEnd(e: PointerEvent<HTMLButtonElement>, dropped: boolean): void {
     const d = drag.current
+    if (!d || e.pointerId !== d.pointerId) return
     drag.current = null
-    swallowClick.current = Boolean(d?.moved) && click
+    // pointercancel is never followed by a click to swallow.
+    swallowClick.current = d.moved && dropped
     setDragging(false)
-    if (!d?.moved) return
-    const measured = measure(orbRef.current)
-    const placed = measured ? dropOrb(d.last, measured.area, measured.orb) : d.last
+    if (!d.moved) return
+    const placed = !dropped ? position : d.measured ? dropOrb(d.last, d.measured.area, d.measured.orb) : d.last
+    // The element and the state say the same from here on, so the style prop below takes over cleanly.
+    place(e.currentTarget, placed)
+    setGliding(true)
     setPosition(placed)
-    saveOrbPosition(placed)
+    if (dropped) saveOrbPosition(placed)
   }
 
   return (
@@ -175,6 +209,10 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
         type="button"
         className="edge-orb"
         data-dragging={dragging || undefined}
+        data-gliding={gliding || undefined}
+        onTransitionEnd={(e) => {
+          if (e.propertyName === 'transform') setGliding(false)
+        }}
         // In the left half, the typing bubble goes on its right, inside the area.
         data-side={position && areaWidth > 0 && position.right > areaWidth / 2 ? 'left' : undefined}
         data-hidden={panelOpen || closing || undefined}
@@ -185,8 +223,10 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
         aria-label={`${t.gitin.name}: ${status} · ${t.openAiChat}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={() => onPointerEnd(true)}
-        onPointerCancel={() => onPointerEnd(false)}
+        onPointerUp={(e) => onPointerEnd(e, true)}
+        onPointerCancel={(e) => onPointerEnd(e, false)}
+        // After a release the drag is already over; without one (the capture taken away), it is undone.
+        onLostPointerCapture={(e) => onPointerEnd(e, false)}
         onClick={() => {
           if (swallowClick.current) swallowClick.current = false
           else setPanelOpen(true)

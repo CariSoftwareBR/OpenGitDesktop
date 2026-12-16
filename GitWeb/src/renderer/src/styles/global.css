@@ -2875,9 +2875,11 @@
     /* Own layer, so a moving part never nudges as its animation ends (see .gitin). */
     will-change: transform, translate, scale;
     position: absolute;
-    /* Its corner; keep in step with ORB_HOME (lib/orbPosition.ts). */
-    right: var(--orb-right, 18px);
-    bottom: var(--orb-bottom, 22px);
+    /* Its corner; keep in step with ORB_HOME (lib/orbPosition.ts). Moved from there with transform,
+       which the compositor animates without a layout on every frame. */
+    right: 18px;
+    bottom: 22px;
+    transform: translate(calc(18px - var(--orb-right, 18px)), calc(22px - var(--orb-bottom, 22px)));
     z-index: 20;
     display: grid;
     place-items: center;
@@ -2886,11 +2888,7 @@
     touch-action: none;
     user-select: none;
     scale: var(--orb-scale, 1);
-    /* Going back to its corner, or inside a smaller window, it glides there. */
-    transition:
-      right 560ms cubic-bezier(0.32, 0.72, 0, 1),
-      bottom 560ms cubic-bezier(0.32, 0.72, 0, 1),
-      scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition: scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
     animation:
       gitin-in 760ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards,
       gitin-float 5.2s ease-in-out 760ms infinite;
@@ -2904,6 +2902,12 @@
     cursor: grabbing;
     --orb-scale: 1.08;
     transition: scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  /* Let go, it glides to where it lands (its corner, or inside the area); a resize moves it at once. */
+  .edge-orb[data-gliding] {
+    transition:
+      transform 560ms cubic-bezier(0.32, 0.72, 0, 1),
+      scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
   }
   .edge-orb:active:not([data-dragging]) {
     --orb-scale: 0.9;

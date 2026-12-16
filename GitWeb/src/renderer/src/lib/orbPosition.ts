@@ -47,6 +47,10 @@ export function loadOrbPosition(): OrbPosition | null {
 
 /** Remembers where the user left it; null forgets it (back in its corner). */
 export function saveOrbPosition(position: OrbPosition | null): void {
-  if (position) localStorage.setItem(STORAGE_KEY, JSON.stringify(position))
-  else localStorage.removeItem(STORAGE_KEY)
+  try {
+    if (position) localStorage.setItem(STORAGE_KEY, JSON.stringify(position))
+    else localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Storage full or refused: it stays where it is for this session, as loadOrbPosition's fallback.
+  }
 }
