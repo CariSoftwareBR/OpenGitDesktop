@@ -194,10 +194,14 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
     swallowClick.current = d.moved && dropped
     setDragging(false)
     if (!d.moved) return
-    const placed = !dropped ? position : d.measured ? dropOrb(d.last, d.measured.area, d.measured.orb) : d.last
+    // Measured again: the window may have changed size while it was carried.
+    const measured = measure(e.currentTarget) ?? d.measured
+    const placed = !dropped ? position : measured ? dropOrb(d.last, measured.area, measured.orb) : d.last
+    const target = placed ?? ORB_HOME
     // The element and the state say the same from here on, so the style prop below takes over cleanly.
     place(e.currentTarget, placed)
-    setGliding(true)
+    // A glide only when it has somewhere to go: with no move, no transitionend would ever end it.
+    if (target.right !== d.last.right || target.bottom !== d.last.bottom) setGliding(true)
     setPosition(placed)
     if (dropped) saveOrbPosition(placed)
   }
