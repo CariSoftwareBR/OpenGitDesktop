@@ -468,6 +468,7 @@ export function registerIpcHandlers(): void {
   handle('github:markAllNotificationsRead', (_e, host: string, lastReadAt: string) => githubApi.markAllNotificationsRead(host, lastReadAt))
   handle('github:getRecentStars', (_e, host: string) => githubApi.getRecentStars(host))
   handle('github:searchUsers', (_e, host: string, query: string) => githubApi.searchUsers(host, query))
+  handle('github:getUser', (_e, host: string, login: string) => githubApi.getUser(host, login))
   handle('github:searchRepositories', (_e, host: string, query: string, sort: RepositorySearchSort, limit: number) =>
     githubApi.searchRepositories(host, query, sort, limit)
   )

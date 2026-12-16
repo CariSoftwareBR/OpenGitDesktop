@@ -425,7 +425,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'search_github_repositories',
     description:
-      'Procura repositórios públicos em todo o GitHub, não só os do usuário: nome, dono, descrição, estrelas, forks, linguagem e último push. Use para "quais os maiores/mais usados repositórios de X?" ou para achar um projeto antes de clonar. Precisa de conta do GitHub conectada.',
+      'Procura repositórios públicos em todo o GitHub, não só os do usuário: nome, dono, descrição, estrelas, forks, linguagem e data da última atualização. Use para "quais os maiores/mais usados repositórios de X?" ou para achar um projeto antes de clonar. Precisa de conta do GitHub conectada.',
     parameters: {
       type: 'object',
       properties: {
@@ -436,7 +436,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
         },
         sort: {
           type: 'string',
-          description: 'Ordem: "stars" (os maiores), "forks", "updated" (os mais recentes) ou "best-match" (relevância, padrão).',
+          description: 'Ordem: "stars" (os maiores), "forks", "updated" (atualizados mais recentemente) ou "best-match" (relevância, padrão).',
           enum: ['best-match', 'stars', 'forks', 'updated']
         },
         limit: { type: 'string', description: 'Quantos trazer, de 1 a 30. Padrão: 10.' }

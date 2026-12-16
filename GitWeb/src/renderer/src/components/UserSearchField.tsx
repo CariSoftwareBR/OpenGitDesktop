@@ -59,7 +59,7 @@ function UserSearchField({ id, host, value, onChange, statusOf, invalid, describ
     const timer = setTimeout(() => {
       window.api.github
         .searchUsers(host, query)
-        .then((users) => {
+        .then(({ users }) => {
           if (stale) return
           setResults(users)
           setFailed(false)

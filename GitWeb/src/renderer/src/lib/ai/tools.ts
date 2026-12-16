@@ -434,6 +434,18 @@ function requireGitHubRemote(): { host: string; owner: string; repo: string } {
   return { host: pr.remote.host, owner: pr.remote.owner, repo: pr.remote.repo }
 }
 
+function remoteKey(remote: { host: string; owner: string; repo: string }): string {
+  return `${remote.host}/${remote.owner}/${remote.repo}`
+}
+
+/** Refuses when the GitHub repository open now is not `approved` (a remoteKey), the one shown on the card. */
+function requireApprovedRemote(approved: string | undefined): void {
+  const { remote } = usePullRequestStore.getState()
+  if (!approved || !remote || remoteKey(remote).toLowerCase() !== approved.toLowerCase()) {
+    throw new Error(getT().tools.collabRemoteChanged(approved ?? ''))
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Prepare (async, read-only) — mirrors AiToolService's Prepare*Async methods:
 // live git/GitHub reads to enrich the approval card are fine here; anything
@@ -1264,7 +1276,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // A personal repository has no roles, and GitHub refuses one there.
       const role = data.ownerKind === 'org' ? (a.role as RepositoryRole | undefined) : undefined
       // A login that doesn't exist would only fail after approval; a mistyped one that does is shown with its name.
-      const person = (await window.api.github.searchUsers(host, login)).find((u) => u.login.toLowerCase() === login.toLowerCase())
+      const person = await window.api.github.getUser(host, login)
       if (!person) throw new Error(t.collabUserNotFound(login))
       return {
         preview: {
@@ -1277,7 +1289,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           // An empty list of invitations that could not be read says nothing about whether one is already out.
           warning: data.invitationsError ? `${t.collabWarning} ${t.collabInvitesUnknown}` : t.collabWarning
         },
-        resolvedArgs: { username: person.login, role: role ?? '' }
+        // The repository on the card, so the invitation can't go to one opened after it.
+        resolvedArgs: { username: person.login, role: role ?? '', remote: remoteKey({ host, owner, repo }) }
       }
     }
 
@@ -2342,13 +2355,13 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { remote, user } = usePullRequestStore.getState()
       const onGithub = remote?.host === 'github.com' && user ? { remote, user } : null
       // The search and the access read don't depend on each other.
-      const [people, accessRead] = await Promise.all([
+      const [{ users: people, total }, accessRead] = await Promise.all([
         window.api.github.searchUsers('github.com', query),
         onGithub ? useCollaboratorStore.getState().load() : Promise.resolve(false)
       ])
       if (people.length === 0) return t.userSearchNone(query)
       const same = (a: string | null | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase()
-      const lines = [t.userSearchHits(people.length)]
+      const lines = [t.userSearchHits(people.length, total)]
       // Each person's access to the open repository, as the Colaboradores screen sees it, so the answer
       // doesn't offer to invite someone already there.
       let accessOf: ((login: string) => string) | null = null
@@ -2382,8 +2395,13 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'add_collaborator': {
       const collaborators = useCollaboratorStore.getState()
+      // load() and the write both use the repository open when they start: it must still be the one on the card,
+      // before the read and after it, since nothing runs between the read's end and the write's start.
+      requireApprovedRemote(a.remote)
       // The card may have waited: someone added meanwhile is caught by add()'s check on this fresh list, not demoted.
-      if (!(await collaborators.load())) {
+      const fresh = await collaborators.load()
+      requireApprovedRemote(a.remote)
+      if (!fresh) {
         throw new Error(t.collabListStale(useCollaboratorStore.getState().loadError ?? usePullRequestStore.getState().error ?? t.collabFailed))
       }
       if (!(await collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined))) {

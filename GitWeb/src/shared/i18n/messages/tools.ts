@@ -590,10 +590,13 @@ const ptBR = {
   inviteAnswerArg: 'Use answer "accept" ou "decline".',
   repoSearchNone: (query: string) => `Nenhum repositório no GitHub para "${query}". Tente outras palavras ou menos qualificadores.`,
   repoSearchHits: (shown: number, total: number) => `Repositórios (${shown} de ${total} encontrados):`,
-  repoSearchLine: (name: string, stars: number, forks: number, language: string | null, pushed: string | null, archived: boolean, fork: boolean) =>
-    `- ${name} — ${stars} estrelas, ${forks} forks${language ? `, ${language}` : ''}${pushed ? `, último push ${pushed}` : ''}${archived ? ' [arquivado]' : ''}${fork ? ' [fork]' : ''}`,
+  repoSearchLine: (name: string, stars: number, forks: number, language: string | null, updated: string | null, archived: boolean, fork: boolean) =>
+    `- ${name} — ${stars} estrelas, ${forks} forks${language ? `, ${language}` : ''}${updated ? `, atualizado em ${updated}` : ''}${archived ? ' [arquivado]' : ''}${fork ? ' [fork]' : ''}`,
   userSearchNone: (query: string) => `Nenhuma pessoa no GitHub com login ou nome "${query}".`,
-  userSearchHits: (n: number) => `Pessoas no GitHub (${n}):`,
+  userSearchHits: (shown: number, total: number) =>
+    shown < total
+      ? `Pessoas no GitHub (${shown} de ${total} encontradas; se a pessoa não estiver aqui, busque pelo login exato ou pelo nome completo):`
+      : `Pessoas no GitHub (${shown}):`,
   userIsYou: ' — é a conta conectada no app, o próprio usuário',
   accessHeader: (repo: string) => `Acesso de cada uma ao repositório aberto (${repo}), como a tela Colaboradores mostra:`,
   accessOwner: 'dona do repositório',
@@ -610,6 +613,8 @@ const ptBR = {
   collabRoleArg: 'Use role "read", "triage", "write", "maintain" ou "admin", ou omita.',
   collabUserNotFound: (login: string) => `Não achei a conta @${login} no GitHub. Chame find_github_user para achar o login certo.`,
   collabFailed: 'Não deu para convidar a pessoa.',
+  collabRemoteChanged: (approved: string) =>
+    `O repositório aberto não é mais ${approved}, o do cartão aprovado. Nada foi mudado no GitHub; abra ${approved} e peça de novo.`,
   collabListStale: (error: string) => `Não deu para ler a lista atual de colaboradores, e uma lista antiga pode rebaixar quem já tem acesso: ${error}`,
   collabInvitesUnknown: 'Não deu para ler os convites pendentes: essa pessoa pode já ter um; confira na tela Colaboradores antes de aprovar.',
   historyNoTerms: 'Mande ao menos um termo com 2 letras ou mais.',
@@ -1203,9 +1208,12 @@ const en: M = {
   repoSearchNone: (query) => `No GitHub repository for "${query}". Try other words or fewer qualifiers.`,
   repoSearchHits: (shown, total) => `Repositories (${shown} of ${total} found):`,
   repoSearchLine: (name, stars, forks, language, pushed, archived, fork) =>
-    `- ${name} — ${stars} stars, ${forks} forks${language ? `, ${language}` : ''}${pushed ? `, last push ${pushed}` : ''}${archived ? ' [archived]' : ''}${fork ? ' [fork]' : ''}`,
+    `- ${name} — ${stars} stars, ${forks} forks${language ? `, ${language}` : ''}${pushed ? `, updated ${pushed}` : ''}${archived ? ' [archived]' : ''}${fork ? ' [fork]' : ''}`,
   userSearchNone: (query) => `No one on GitHub has the login or name "${query}".`,
-  userSearchHits: (n) => `People on GitHub (${n}):`,
+  userSearchHits: (shown, total) =>
+    shown < total
+      ? `People on GitHub (${shown} of ${total} found; if the person is not here, search for the exact login or the full name):`
+      : `People on GitHub (${shown}):`,
   userIsYou: ' — the account signed in to the app, the user themselves',
   accessHeader: (repo) => `Each one's access to the open repository (${repo}), as the Collaborators screen shows it:`,
   accessOwner: 'owns the repository',
@@ -1222,6 +1230,8 @@ const en: M = {
   collabRoleArg: 'Use role "read", "triage", "write", "maintain" or "admin", or leave it out.',
   collabUserNotFound: (login) => `No @${login} account found on GitHub. Call find_github_user to find the right login.`,
   collabFailed: 'Could not invite the person.',
+  collabRemoteChanged: (approved) =>
+    `The open repository is no longer ${approved}, the one on the approved card. Nothing was changed on GitHub; open ${approved} and ask again.`,
   collabListStale: (error) => `Could not read the current list of collaborators, and an old one could demote someone who already has access: ${error}`,
   collabInvitesUnknown: 'The pending invitations could not be read: this person may already have one; check the Collaborators screen before approving.',
   historyNoTerms: 'Send at least one term of 2 letters or more.',
@@ -1823,9 +1833,12 @@ const es: M = {
   repoSearchNone: (query) => `Ningún repositorio en GitHub para "${query}". Prueba otras palabras o menos calificadores.`,
   repoSearchHits: (shown, total) => `Repositorios (${shown} de ${total} encontrados):`,
   repoSearchLine: (name, stars, forks, language, pushed, archived, fork) =>
-    `- ${name} — ${stars} estrellas, ${forks} forks${language ? `, ${language}` : ''}${pushed ? `, último push ${pushed}` : ''}${archived ? ' [archivado]' : ''}${fork ? ' [fork]' : ''}`,
+    `- ${name} — ${stars} estrellas, ${forks} forks${language ? `, ${language}` : ''}${pushed ? `, actualizado el ${pushed}` : ''}${archived ? ' [archivado]' : ''}${fork ? ' [fork]' : ''}`,
   userSearchNone: (query) => `Nadie en GitHub tiene el usuario o nombre "${query}".`,
-  userSearchHits: (n) => `Personas en GitHub (${n}):`,
+  userSearchHits: (shown, total) =>
+    shown < total
+      ? `Personas en GitHub (${shown} de ${total} encontradas; si la persona no está aquí, busca por el usuario exacto o el nombre completo):`
+      : `Personas en GitHub (${shown}):`,
   userIsYou: ' — es la cuenta conectada en la app, el propio usuario',
   accessHeader: (repo) => `Acceso de cada una al repositorio abierto (${repo}), como lo muestra la pantalla Colaboradores:`,
   accessOwner: 'dueña del repositorio',
@@ -1842,6 +1855,8 @@ const es: M = {
   collabRoleArg: 'Usa role "read", "triage", "write", "maintain" o "admin", u omítelo.',
   collabUserNotFound: (login) => `No encontré la cuenta @${login} en GitHub. Llama a find_github_user para encontrar el usuario correcto.`,
   collabFailed: 'No se pudo invitar a la persona.',
+  collabRemoteChanged: (approved) =>
+    `El repositorio abierto ya no es ${approved}, el de la tarjeta aprobada. No se cambió nada en GitHub; abre ${approved} y pídelo de nuevo.`,
   collabListStale: (error) => `No se pudo leer la lista actual de colaboradores, y una lista vieja podría bajar de rol a quien ya tiene acceso: ${error}`,
   collabInvitesUnknown: 'No se pudieron leer las invitaciones pendientes: esta persona puede tener una; revisa la pantalla Colaboradores antes de aprobar.',
   historyNoTerms: 'Envía al menos un término de 2 letras o más.',

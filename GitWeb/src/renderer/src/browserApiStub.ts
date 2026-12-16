@@ -72,6 +72,12 @@ let aiSettings: AiSettings = structuredClone(AI_DEFAULTS)
 const secrets = new Map<string, string>()
 const GITHUB_UNAVAILABLE = 'O GitHub não está disponível no preview de browser.'
 
+const DEMO_USERS = [
+  { login: 'demo-dev', name: 'Demo Dev', avatarUrl: '' },
+  { login: 'ana-souza', name: 'Ana Souza', avatarUrl: '' },
+  { login: 'anabeatriz', name: null, avatarUrl: '' }
+]
+
 function demoGithub(): boolean {
   try {
     return localStorage.getItem('demoGithub') === '1'
@@ -775,11 +781,12 @@ function installBrowserApiStub(): void {
       searchUsers: async (_host, query) => {
         if (!demoGithub()) throw new Error(GITHUB_UNAVAILABLE)
         const q = query.toLowerCase()
-        return [
-          { login: 'demo-dev', name: 'Demo Dev', avatarUrl: '' },
-          { login: 'ana-souza', name: 'Ana Souza', avatarUrl: '' },
-          { login: 'anabeatriz', name: null, avatarUrl: '' }
-        ].filter((u) => u.login.includes(q) || u.name?.toLowerCase().includes(q))
+        const users = DEMO_USERS.filter((u) => u.login.includes(q) || u.name?.toLowerCase().includes(q))
+        return { total: users.length, users }
+      },
+      getUser: async (_host, login) => {
+        if (!demoGithub()) throw new Error(GITHUB_UNAVAILABLE)
+        return DEMO_USERS.find((u) => u.login === login.toLowerCase()) ?? null
       },
       searchRepositories: async () => {
         if (!demoGithub()) throw new Error(GITHUB_UNAVAILABLE)

@@ -6,7 +6,8 @@ vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 
 const { httpFetch } = await import('../src/main/httpFetch')
-const { addCollaborator, cancelRepositoryInvitation, getRepositoryCollaborators, removeCollaborator, searchUsers } = await import(
+const { addCollaborator, cancelRepositoryInvitation, getRepositoryCollaborators, getUser, removeCollaborator, searchRepositories, searchUsers } =
+  await import(
   '../src/main/githubApi'
 )
 
@@ -44,16 +45,20 @@ describe('searchUsers', () => {
         body: {
           data: {
             search: {
+              userCount: 31,
               nodes: [{ login: 'ana', name: 'Ana Souza', avatarUrl: 'https://a/ana' }, { login: 'bia', name: '', avatarUrl: 'https://a/bia' }, {}, null]
             }
           }
         }
       }
     })
-    await expect(searchUsers('github.com', 'an')).resolves.toEqual([
-      { login: 'ana', name: 'Ana Souza', avatarUrl: 'https://a/ana' },
-      { login: 'bia', name: null, avatarUrl: 'https://a/bia' }
-    ])
+    await expect(searchUsers('github.com', 'an')).resolves.toEqual({
+      total: 31,
+      users: [
+        { login: 'ana', name: 'Ana Souza', avatarUrl: 'https://a/ana' },
+        { login: 'bia', name: null, avatarUrl: 'https://a/bia' }
+      ]
+    })
     const init = vi.mocked(httpFetch).mock.calls[0][1] as RequestInit
     expect(JSON.parse(String(init.body)).variables.q).toBe('an type:user')
   })
@@ -61,6 +66,41 @@ describe('searchUsers', () => {
   it('reports a failure instead of pretending nobody was found', async () => {
     serve({ '/graphql': { status: 200, body: { errors: [{ message: 'rate limited' }] } } })
     await expect(searchUsers('github.com', 'an')).rejects.toThrow('rate limited')
+  })
+})
+
+describe('getUser', () => {
+  it('finds the account with exactly that login', async () => {
+    serve({ '/users/PauloC': { status: 200, body: { login: 'PauloC', name: 'Paulo C', avatar_url: 'https://a/p', type: 'User' } } })
+    await expect(getUser('github.com', 'PauloC')).resolves.toEqual({ login: 'PauloC', name: 'Paulo C', avatarUrl: 'https://a/p' })
+  })
+
+  it('has no one for a login that does not exist or is an organization', async () => {
+    serve({ '/users/acme': { status: 200, body: { login: 'acme', name: null, avatar_url: '', type: 'Organization' } } })
+    await expect(getUser('github.com', 'ghost')).resolves.toBeNull()
+    await expect(getUser('github.com', 'acme')).resolves.toBeNull()
+  })
+})
+
+describe('searchRepositories', () => {
+  it('leaves out private repositories the account can see, and dates each by its last update', async () => {
+    serve({
+      '/search/repositories': {
+        status: 200,
+        body: {
+          total_count: 1,
+          items: [
+            {
+              full_name: 'acme/nfe', name: 'nfe', owner: { login: 'acme' }, clone_url: '', private: false, html_url: 'https://github.com/acme/nfe',
+              pushed_at: '2026-01-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', stargazers_count: 9, forks_count: 2
+            }
+          ]
+        }
+      }
+    })
+    const result = await searchRepositories('github.com', 'nfe language:C#', 'updated', 5)
+    expect(new URL(requestedUrls()[0]).searchParams.get('q')).toBe('nfe language:C# is:public')
+    expect(result.items[0].updatedAt).toBe('2026-12-01T00:00:00Z')
   })
 })
 

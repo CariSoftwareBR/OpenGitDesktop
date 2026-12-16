@@ -20,7 +20,7 @@ interface CollaboratorStoreState {
   /** Why the username in the form can't be invited; shown next to the field. */
   fieldError: string | null
 
-  /** true when it read the list of the repository on screen now; false when it could not (or another read took over). */
+  /** true when the list of the repository on screen was read now (by this read or a newer one that took over); false when it could not be. */
   load: () => Promise<boolean>
   /** Resolves true when the person was invited or added, so the view can clear the field. */
   add: (input: string, role?: RepositoryRole) => Promise<boolean>
@@ -73,6 +73,8 @@ function currentSessionKey(): string | null {
 // A slower answer must not overwrite what came after it: a newer load, or a
 // write, whose result the older list doesn't know about yet.
 let loadGeneration = 0
+// The last read started, so one it overtook can answer with its outcome.
+let newestRead: { generation: number; read: Promise<boolean> } | null = null
 
 export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) => {
   /**
@@ -127,19 +129,29 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
           ? { isLoading: true, loadError: null }
           : { sessionKey: key, data: null, isLoading: true, loadError: null, fieldError: null }
       )
-      try {
-        const data = await window.api.github.getRepositoryCollaborators(remote.host, remote.owner, remote.repo)
-        if (generation !== loadGeneration) return false
-        set({ data })
-        return true
-      } catch (err) {
-        if (generation !== loadGeneration) return false
-        if (get().data) usePullRequestStore.setState({ error: describeError(err) })
-        else set({ loadError: describeError(err) })
-        return false
-      } finally {
-        if (generation === loadGeneration) set({ isLoading: false })
+      // Overtaken by a newer read (two tools in one turn), the answer is that one's, if it read this repository.
+      // Overtaken by a write, the list it read may predate it.
+      const overtaken = async (): Promise<boolean> => {
+        const newer = newestRead
+        return newer !== null && newer.generation > generation && (await newer.read) && get().sessionKey === key
       }
+      const read = (async (): Promise<boolean> => {
+        try {
+          const data = await window.api.github.getRepositoryCollaborators(remote.host, remote.owner, remote.repo)
+          if (generation !== loadGeneration) return overtaken()
+          set({ data })
+          return true
+        } catch (err) {
+          if (generation !== loadGeneration) return overtaken()
+          if (get().data) usePullRequestStore.setState({ error: describeError(err) })
+          else set({ loadError: describeError(err) })
+          return false
+        } finally {
+          if (generation === loadGeneration) set({ isLoading: false })
+        }
+      })()
+      newestRead = { generation, read }
+      return read
     },
 
     add: async (input, role) => {

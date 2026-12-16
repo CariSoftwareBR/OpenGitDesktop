@@ -265,6 +265,12 @@ export interface GitHubUserSuggestion {
   avatarUrl: string
 }
 
+/** A people search: how many accounts matched, and the few best of them that came back. */
+export interface GitHubUserSearchResult {
+  total: number
+  users: GitHubUserSuggestion[]
+}
+
 /** What to look up for the text in the field: the login in a pasted `@octocat` or URL, otherwise the words as typed. */
 export function userSearchQuery(input: string): string {
   return normalizeGitHubUsername(input) ?? input.trim()
