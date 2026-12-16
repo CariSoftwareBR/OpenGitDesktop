@@ -210,6 +210,7 @@ export function GitinFace({ size = BASE_SIZE, mood = 'idle', gaze = false, live 
   const ref = useRef<HTMLSpanElement>(null)
   const savedLook = useAppSettingsStore((s) => s.settings?.gitinLook ?? DEFAULT_APP_SETTINGS.gitinLook)
   const savedColor = useAppSettingsStore((s) => s.settings?.gitinColor ?? null)
+  const body = useAppSettingsStore((s) => s.settings?.gitinBodyColor ?? null)
   const tone = color === undefined ? savedColor : color
   const waking = useGitin((s) => live && s.waking)
   const cheering = useGitin((s) => live && s.cheering)
@@ -381,11 +382,20 @@ export function GitinFace({ size = BASE_SIZE, mood = 'idle', gaze = false, live 
       ref={ref}
       className="gitin"
       data-look={look ?? savedLook}
+      data-body={body ? '' : undefined}
       data-mood={mood}
       data-waking={waking || undefined}
       data-happy={happy || undefined}
       data-cheering={cheering || undefined}
-      style={{ zoom: size / BASE_SIZE, ...(tone && { '--gitin-color': tone }) } as CSSProperties}
+      style={
+        {
+          zoom: size / BASE_SIZE,
+          // About one screen pixel of soft edge, at any size (.gitin::before).
+          '--feather': `${(1.1 * BASE_SIZE) / size}px`,
+          ...(tone && { '--gitin-color': tone }),
+          ...(body && { '--gitin-body': body })
+        } as CSSProperties
+      }
       aria-hidden
     >
       <span className="gitin-aura" />

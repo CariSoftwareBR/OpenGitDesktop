@@ -288,8 +288,8 @@ function GitinHeader({ from }: { from: RefObject<HTMLElement | null> }): JSX.Ele
   }, [from])
 
   return (
-    <span ref={faceRef} className="relative z-10 ml-1 inline-flex">
-      <GitinFace size={32} mood={mood} gaze live />
+    <span ref={faceRef} className="relative z-10 inline-flex">
+      <GitinFace size={38} mood={mood} gaze live />
     </span>
   )
 }
@@ -559,7 +559,7 @@ function AiChatView(): JSX.Element {
             </div>
           )}
 
-          <div ref={scrollRef} onScroll={handleChatScroll} className="chat-scroll relative min-h-0 flex-1 overflow-y-auto px-3.5 py-4">
+          <div ref={scrollRef} onScroll={handleChatScroll} className="chat-scroll relative min-h-0 flex-1 overflow-y-auto px-3 py-3">
             {showWelcome && (
               <div
                 aria-hidden={welcomeDusting || undefined}
@@ -594,7 +594,7 @@ function AiChatView(): JSX.Element {
                 </div>
               </div>
             )}
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
               {displayItems.map((item, itemIdx) =>
                 item.kind === 'group' ? (
                   // Same row shape as an assistant message so the group card
@@ -612,7 +612,8 @@ function AiChatView(): JSX.Element {
                   <div
                     key={item.message.id}
                     data-message-id={item.message.id}
-                    className={`flex gap-2 ${item.message.role === 'user' ? 'flex-row-reverse items-end' : 'items-start'}`}
+                    // A breath before each of your messages, so the turns read apart.
+                    className={`flex gap-2 ${item.message.role === 'user' ? 'flex-row-reverse items-end [&:not(:first-child)]:mt-2' : 'items-start'}`}
                   >
                     <div
                       className={`flex min-w-0 flex-col gap-2 ${
@@ -630,15 +631,15 @@ function AiChatView(): JSX.Element {
                       {item.message.content &&
                         !(item.message.investigation && isEmptyInvestigationMarkdown(item.message.content)) &&
                         (item.message.role === 'user' ? (
-                          <div className="chat-bubble min-w-0 max-w-full whitespace-pre-wrap text-body text-primary-text [overflow-wrap:anywhere]">
+                          <div className="chat-bubble min-w-0 max-w-full whitespace-pre-wrap text-primary-text [overflow-wrap:anywhere]">
                             {item.message.content}
                           </div>
                         ) : (
                           // Replies are plain prose on the panel, no box: the user's
                           // bubble and the tool cards are what stand out. max-w-full keeps
                           // a wide code block or table scrolling inside the column.
-                          <div className="min-w-0 max-w-full pt-[3px] text-body leading-relaxed text-primary-text">
-                            <Markdown text={item.message.content} />
+                          <div className="chat-reply min-w-0 max-w-full">
+                            <Markdown text={item.message.content} icons />
                           </div>
                         ))}
                       {item.message.toolCalls?.map((uiCall) => (
@@ -683,7 +684,9 @@ function AiChatView(): JSX.Element {
                   void handleSend()
                 }
               }}
-              disabled={!isConfigured || isBusy}
+              // Stays enabled while Gitin answers: disabling it would drop the focus,
+              // and you can write the next message meanwhile (handleSend waits).
+              disabled={!isConfigured}
               rows={1}
               className="chat-input"
             />

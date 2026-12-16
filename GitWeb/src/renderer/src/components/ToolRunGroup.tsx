@@ -65,7 +65,7 @@ function ToolRunGroup({
     : `${t.readings(steps.length)}${failed > 0 ? ` · ${t.withErrors(failed)}` : ''}`
 
   return (
-    <div className="w-full rounded-md border border-default-border bg-coal-raised p-3 text-body">
+    <div className="w-full rounded-md border border-default-border bg-coal-raised px-2.5 py-1.5 text-[12.5px]">
       <button
         type="button"
         onClick={() => setManualExpanded(!expanded)}

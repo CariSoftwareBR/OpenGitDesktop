@@ -1,5 +1,7 @@
 import {
   CaseSensitive,
+  SunMedium,
+  SunMoon,
   ArrowDownToLine,
   ArrowUpFromLine,
   Check,
@@ -69,6 +71,9 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   check_incoming_commits: RadarIcon,
   get_git_identity: UserSearch,
   set_git_identity: UserCog,
+  get_theme: SunMedium,
+  set_theme: SunMoon,
+  clone_repository: ArrowDownToLine,
   list_all_repos: FolderGit2,
   list_branches: GitBranch,
   list_branches_all_repos: GitBranch,

@@ -137,6 +137,8 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
         data-ready={ready || undefined}
         data-hidden={panelOpen || closing || undefined}
         tabIndex={panelOpen ? -1 : 0}
+        // Hidden while the chat is open: out of the focus order and of screen readers.
+        inert={panelOpen || closing || undefined}
         style={{ '--pull': `${pull}px` } as CSSProperties}
         aria-label={`${t.gitin.name}: ${status} · ${t.openAiChat}`}
         onPointerDown={onPointerDown}

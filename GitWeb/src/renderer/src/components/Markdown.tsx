@@ -7,6 +7,8 @@ import rehypeSanitize from 'rehype-sanitize'
 import { isEmptyInvestigationMarkdown, isInvestigationMarkdown } from '../../../shared/aiPrompts'
 import { useAiUi } from '../lib/useAiUi'
 import { useAiStore } from '../store/aiStore'
+import { gitinIconUrl, rehypeGitinIcons } from '../lib/gitinIcons'
+import type { GitinIconCode } from '../../../shared/gitinIcons'
 
 function isSafeHref(href: string | undefined): boolean {
   if (!href) return false
@@ -125,7 +127,7 @@ function markdownComponents(
           className={
             finding
               ? 'mt-8 whitespace-pre-wrap [overflow-wrap:anywhere]'
-              : 'whitespace-pre-wrap [overflow-wrap:anywhere] [&:not(:first-child)]:mt-2'
+              : 'whitespace-pre-wrap [overflow-wrap:anywhere] [&:not(:first-child)]:mt-[var(--md-gap,0.5rem)]'
           }
         >
           {children}
@@ -142,8 +144,13 @@ function markdownComponents(
       ) : (
         <span className="break-words text-command-blue underline">{children}</span>
       ),
-    ul: ({ children }) => <ul className="ml-4 mt-1.5 list-disc space-y-1 [&:first-child]:mt-0">{children}</ul>,
-    ol: ({ children }) => <ol className="ml-4 mt-1.5 list-decimal space-y-1 [&:first-child]:mt-0">{children}</ol>,
+    // --md-gap / --md-item-gap: a container (the chat) can tighten the spacing.
+    ul: ({ children }) => (
+      <ul className="ml-4 mt-[var(--md-gap,0.375rem)] list-disc space-y-[var(--md-item-gap,0.25rem)] [&:first-child]:mt-0">{children}</ul>
+    ),
+    ol: ({ children }) => (
+      <ol className="ml-4 mt-[var(--md-gap,0.375rem)] list-decimal space-y-[var(--md-item-gap,0.25rem)] [&:first-child]:mt-0">{children}</ol>
+    ),
     li: ({ children }) => <li className="[overflow-wrap:anywhere]">{children}</li>,
     h1: ({ children }) => <h1 className="mt-2 text-title font-semibold text-primary-text [&:first-child]:mt-0">{children}</h1>,
     h2: ({ children }) => <h2 className="mt-2 text-title font-semibold text-primary-text [&:first-child]:mt-0">{children}</h2>,
@@ -156,7 +163,8 @@ function markdownComponents(
         )
       }
       return (
-        <code className="rounded-sm border border-default-border bg-midnight-base px-1 py-0.5 font-mono text-[0.85em] text-attention-orange [overflow-wrap:anywhere]">
+        // --md-code-*: a container (the chat) can make inline code quieter.
+        <code className="rounded-sm border border-[var(--md-code-border,var(--color-default-border))] bg-[var(--md-code-bg,var(--color-midnight-base))] px-1 py-0.5 font-mono text-[0.85em] text-[var(--md-code-ink,var(--color-attention-orange))] [overflow-wrap:anywhere]">
           {children}
         </code>
       )
@@ -174,24 +182,33 @@ function markdownComponents(
       </div>
     ),
     th: ({ children }) => <th className="border border-default-border px-2 py-1 text-left font-medium">{children}</th>,
-    td: ({ children }) => <td className="border border-default-border px-2 py-1">{children}</td>
+    td: ({ children }) => <td className="border border-default-border px-2 py-1">{children}</td>,
+    // Icon codes and emojis in Gitin's replies, drawn as Noto Emoji (lib/gitinIcons).
+    span: ({ node: _node, ...props }) => {
+      const { 'data-gitin-icon': code, 'data-gitin-text': written } = props as { 'data-gitin-icon'?: GitinIconCode; 'data-gitin-text'?: string }
+      const src = code ? gitinIconUrl(code) : undefined
+      // alt is what was written, so screen readers and copying keep it.
+      return src ? <img src={src} alt={written ?? ''} draggable={false} className="gitin-inline-icon" /> : <span {...props} />
+    }
   }
 }
 
 function MarkdownBlock({
   text,
   isInvestigationResult = false,
-  enableDescriptionHelp = false
+  enableDescriptionHelp = false,
+  icons = false
 }: {
   text: string
   isInvestigationResult?: boolean
   enableDescriptionHelp?: boolean
+  icons?: boolean
 }): JSX.Element {
   const ui = useAiUi()
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      rehypePlugins={[rehypeRaw, rehypeSanitize]}
+      rehypePlugins={icons ? [rehypeRaw, rehypeSanitize, rehypeGitinIcons] : [rehypeRaw, rehypeSanitize]}
       components={markdownComponents(isInvestigationResult, enableDescriptionHelp, ui.bugDescriptionHeading)}
     >
       {text}
@@ -199,7 +216,8 @@ function MarkdownBlock({
   )
 }
 
-function Markdown({ text }: { text: string }): JSX.Element {
+/** icons: draw Gitin's icon codes and emojis (lib/gitinIcons) — only in its own replies, not in text others wrote. */
+function Markdown({ text, icons = false }: { text: string; icons?: boolean }): JSX.Element {
   const ui = useAiUi()
   const isInvestigationResult = isInvestigationMarkdown(text)
   const findingCards = isInvestigationResult ? splitFindingCards(text) : null
@@ -216,11 +234,11 @@ function Markdown({ text }: { text: string }): JSX.Element {
   if (findingCards) {
     return (
       <div>
-        {findingCards.intro && <MarkdownBlock text={findingCards.intro} />}
+        {findingCards.intro && <MarkdownBlock text={findingCards.intro} icons={icons} />}
         <div className="mt-4 flex flex-col gap-6">
           {findingCards.cards.map((card, index) => (
             <div key={index} className="rounded-md border border-default-border bg-coal-raised p-3">
-              <MarkdownBlock text={card} enableDescriptionHelp />
+              <MarkdownBlock text={card} enableDescriptionHelp icons={icons} />
             </div>
           ))}
         </div>
@@ -228,7 +246,7 @@ function Markdown({ text }: { text: string }): JSX.Element {
     )
   }
 
-  return <MarkdownBlock text={text} isInvestigationResult={isInvestigationResult} />
+  return <MarkdownBlock text={text} isInvestigationResult={isInvestigationResult} icons={icons} />
 }
 
 export default Markdown

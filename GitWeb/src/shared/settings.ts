@@ -52,6 +52,8 @@ export interface AppSettings {
   // The light of Gitin's eyes and glow as #rrggbb; null keeps the app's blue,
   // which follows the theme.
   gitinColor: string | null
+  // Gitin's body as #rrggbb; null keeps the look's own (white or dark glass).
+  gitinBodyColor: string | null
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -69,7 +71,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   aiProtectedBranches: [],
   aiConfirmDanger: false,
   gitinLook: 'pearl',
-  gitinColor: null
+  gitinColor: null,
+  gitinBodyColor: null
 }
 
 export const MAX_PROTECTED_BRANCHES = 30

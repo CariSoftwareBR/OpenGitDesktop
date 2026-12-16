@@ -69,8 +69,9 @@ export function flyGitin(face: HTMLElement, from: DOMRect): () => void {
     borderRadius: '50%',
     pointerEvents: 'none'
   })
-  // The trail lives outside the face, so it borrows the face's colour.
-  trail.style.setProperty('--tone', getComputedStyle(face).getPropertyValue('--tone'))
+  // The trail lives outside the face, so it borrows the face's colour: --tone is
+  // set on .gitin itself, so it is read there, not on the wrapper that moves.
+  trail.style.setProperty('--tone', getComputedStyle(orb ?? face).getPropertyValue('--tone'))
   document.body.appendChild(trail)
   trail.animate(keyframes, { duration: DURATION, delay: TRAIL_LAG, easing: 'linear', fill: 'both' })
   const fade = trail.animate([{ opacity: 0.28 }, { opacity: 0.2, offset: 0.6 }, { opacity: 0 }], {

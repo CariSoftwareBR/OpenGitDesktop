@@ -15,6 +15,7 @@ import {
 import {
   aiNotConfiguredMessage,
   appSystemPrompt,
+  personaReminder,
   askAsTeacherInstruction,
   askAsTeacherUserMessage,
   contactProviderFailedMessage,
@@ -1140,7 +1141,8 @@ async function requestAssistantTurn(
       fileFacts,
       repoFacts,
       reasoning,
-      buildRepoContext(getLocale())
+      buildRepoContext(getLocale()),
+      personaReminder(getLocale())
     ]
       .filter(Boolean)
       .join('\n\n')

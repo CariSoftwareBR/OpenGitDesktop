@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '../src/shared/settings'
 import { looksLikeToolCall, parseTextualToolCall } from '../src/shared/aiChat'
 
+const onDisk = new Set<string>()
 const api = {
   github: { mergePullRequest: vi.fn(async () => undefined), listPullRequests: vi.fn(), getPullRequest: vi.fn() },
   git: {
-    remoteUrl: vi.fn(async () => 'https://github.com/acme/site.git'),
+    remoteUrl: vi.fn(async (_path?: string): Promise<string> => 'https://github.com/acme/site.git'),
     branches: vi.fn(async () => []),
     log: vi.fn(),
     commit: vi.fn(async () => undefined),
@@ -15,9 +16,16 @@ const api = {
   },
   aiLog: { record: vi.fn(async () => null) },
   ai: { sendToolAwareChatRequest: vi.fn(), sendChatRequest: vi.fn(), abortChatRequest: vi.fn(async () => undefined) },
-  fs: { readRepoFile: vi.fn(), writeRepoFile: vi.fn(async () => undefined) }
+  // What is on disk, for the clone checks: the base folders exist.
+  fs: { readRepoFile: vi.fn(), writeRepoFile: vi.fn(async () => undefined), pathExists: vi.fn(async (path: string) => onDisk.has(path)) },
+  settings: { setAppSettings: vi.fn(async (partial: object) => ({ ...DEFAULT_APP_SETTINGS, ...partial })), get: vi.fn() }
 }
-vi.stubGlobal('window', { api })
+// What the OS asks for, read by the theme tools through matchMedia.
+const media = { dark: true, moreContrast: false }
+vi.stubGlobal('window', {
+  api,
+  matchMedia: (query: string) => ({ matches: query.includes('contrast') ? media.moreContrast : media.dark })
+})
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 vi.mock('../src/renderer/src/lib/branchProtection', () => ({ directPushBlock: async () => null }))
 
@@ -261,5 +269,99 @@ describe('commit during a merge with nothing left to stage', () => {
       commitTarget: vi.fn(async () => ({ branch: 'feature', head: 'h1', tree: 't1', paths: [] }))
     })
     await expect(prepareToolCall({ id: 'c', name: 'commit', arguments: {} })).rejects.toThrow(/mudou desde que o cartão foi montado/)
+  })
+})
+
+describe('set_theme', () => {
+  it('changes the theme right away, without an approval card', async () => {
+    const { prepareToolCall, toolSeverity } = await import('../src/renderer/src/lib/ai/tools')
+    expect(toolSeverity('set_theme')).toBe('read')
+    const prepared = await prepareToolCall({ id: 'c', name: 'set_theme', arguments: { theme: 'light' } })
+    expect(prepared.resolvedArgs).toEqual({ theme: 'light' })
+    expect(await executeToolCall({ id: 'c', name: 'set_theme', arguments: { theme: 'light' } })).toBe('Tema trocado para: Claro.')
+    expect(api.settings.setAppSettings).toHaveBeenCalledWith({ colorScheme: 'light' })
+    expect(useAppSettingsStore.getState().settings?.colorScheme).toBe('light')
+  })
+
+  it('tells the chosen theme and the one on screen', async () => {
+    useAppSettingsStore.setState({ settings: { ...DEFAULT_APP_SETTINGS, colorScheme: 'system' } })
+    media.dark = true
+    expect(await executeToolCall({ id: 'c', name: 'get_theme', arguments: {} })).toBe('Tema escolhido: Sistema. Na tela agora: Escuro.')
+    media.moreContrast = true
+    useAppSettingsStore.setState({ settings: { ...DEFAULT_APP_SETTINGS, colorScheme: 'light' } })
+    expect(await executeToolCall({ id: 'c', name: 'get_theme', arguments: {} })).toBe(
+      'Tema escolhido: Claro. Na tela agora: Claro, alto contraste.'
+    )
+    media.moreContrast = false
+  })
+
+  it('refuses a theme that does not exist', async () => {
+    await expect(executeToolCall({ id: 'c', name: 'set_theme', arguments: { theme: 'blue' } })).rejects.toThrow(/'dark', 'light' ou 'system'/)
+    expect(api.settings.setAppSettings).not.toHaveBeenCalled()
+  })
+})
+
+describe('clone_repository', () => {
+  const settings = { ...DEFAULT_APP_SETTINGS, lastCloneBaseFolder: 'C:\\Git', cloneOrganizeByOwner: true }
+  const prepare = async (args: Record<string, string>) => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    return prepareToolCall({ id: 'c', name: 'clone_repository', arguments: args })
+  }
+  beforeEach(() => {
+    onDisk.clear()
+    onDisk.add('C:\\Git').add('D:\\Work')
+    useAppSettingsStore.setState({ settings })
+    useRepoStore.setState({ recentRepos: [] })
+  })
+
+  it('turns "owner/name" into the clone URL and the usual base folder, with an approval card', async () => {
+    const { toolSeverity } = await import('../src/renderer/src/lib/ai/tools')
+    expect(toolSeverity('clone_repository')).toBe('write')
+    const prepared = await prepare({ url: 'acme/site' })
+    expect(prepared.resolvedArgs).toEqual({ url: 'https://github.com/acme/site.git', destination: 'C:\\Git\\acme\\site' })
+    expect(prepared.preview.warning).toBeUndefined()
+  })
+
+  it('takes a page URL, a folder the user named, and keeps an SSH address as given', async () => {
+    useAppSettingsStore.setState({ settings: { ...settings, cloneOrganizeByOwner: false } })
+    const page = await prepare({ url: 'https://github.com/acme/site/tree/main', folder: 'D:\\Work' })
+    expect(page.resolvedArgs).toEqual({ url: 'https://github.com/acme/site.git', destination: 'D:\\Work\\site' })
+    const ssh = await prepare({ url: 'git@gitlab.com:team/tool.git' })
+    expect(ssh.resolvedArgs).toEqual({ url: 'git@gitlab.com:team/tool.git', destination: 'C:\\Git\\tool' })
+  })
+
+  it('checks the address and the folders before the card', async () => {
+    await expect(prepare({ url: 'ext::sh -c touch% /tmp/x' })).rejects.toThrow(/Não reconheci|não clona/)
+    await expect(prepare({ url: 'acme/x', folder: 'repos' })).rejects.toThrow(/caminho completo/)
+    await expect(prepare({ url: 'acme/x', folder: 'E:\\Gone' })).rejects.toThrow(/E:\\Gone não existe/)
+    useAppSettingsStore.setState({ settings: { ...DEFAULT_APP_SETTINGS, lastCloneBaseFolder: null, cloneBaseFolders: [] } })
+    await expect(prepare({ url: 'acme/x' })).rejects.toThrow(/Pergunte ao usuário em qual pasta/)
+  })
+
+  it('refuses a destination that is taken', async () => {
+    useRepoStore.setState({ recentRepos: [{ path: 'C:\\Git\\acme\\site' }] as never })
+    await expect(prepare({ url: 'acme/site' })).rejects.toThrow(/já é um repositório do app/)
+    useRepoStore.setState({ recentRepos: [] })
+    onDisk.add('C:\\Git\\acme\\site').add('C:\\Git\\acme\\site\\.git')
+    await expect(prepare({ url: 'acme/site' })).rejects.toThrow(/Já existe um repositório/)
+    onDisk.delete('C:\\Git\\acme\\site\\.git')
+    await expect(prepare({ url: 'acme/site' })).rejects.toThrow(/já existe\. Pergunte/)
+  })
+
+  it('warns on the card when the same repository is already cloned elsewhere, on any protocol', async () => {
+    useRepoStore.setState({ recentRepos: [{ path: 'D:\\old\\site' }, { path: 'D:\\other' }] as never })
+    api.git.remoteUrl.mockImplementation(async (path?: string) => (path === 'D:\\old\\site' ? 'git@github.com:acme/site.git' : 'https://github.com/x/y.git'))
+    const prepared = await prepare({ url: 'acme/site' })
+    expect(prepared.preview.warning).toMatch(/já está clonado em .*old.site\. Este clone cria mais uma cópia/)
+    api.git.remoteUrl.mockImplementation(async () => 'https://github.com/acme/site.git')
+  })
+
+  it('clones through the app and says where it went', async () => {
+    const cloneRepository = vi.fn(async () => 'ok' as const)
+    useRepoStore.setState({ cloneRepository })
+    expect(await executeToolCall({ id: 'c', name: 'clone_repository', arguments: { url: 'https://github.com/acme/site.git', destination: 'C:\\Git\\site' } })).toMatch(
+      /^Repositório clonado em .*site e aberto no app\.$/
+    )
+    expect(cloneRepository).toHaveBeenCalledWith('https://github.com/acme/site.git', 'C:\\Git\\site')
   })
 })

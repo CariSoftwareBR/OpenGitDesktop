@@ -2040,8 +2040,9 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 52px;
-    padding: 8px 10px 8px 12px;
+    min-height: 56px;
+    /* Gitin lines up with the messages below (px-3) and gets air above. */
+    padding: 12px 8px 6px 12px;
   }
   .chat-tools {
     display: flex;
@@ -2055,8 +2056,8 @@
   .chat-tool {
     display: grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     border-radius: 999px;
     color: var(--color-tertiary-text);
     transition:
@@ -2097,11 +2098,46 @@
   .chat-scroll {
     mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
   }
+  /* Gitin's replies: a compact card in the Gitin's tone, its corner squared
+     toward him like a speech balloon, so the turns read apart. */
+  .chat-reply {
+    --md-gap: 0.3rem;
+    --md-item-gap: 0.1rem;
+    padding: 7px 11px;
+    border-radius: 5px 14px 14px 14px;
+    border: 1px solid color-mix(in oklab, var(--color-command-blue) 14%, transparent);
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--color-command-blue) 9%, var(--color-coal-raised)),
+      color-mix(in oklab, var(--color-command-blue) 4%, var(--color-coal-raised))
+    );
+    /* Names and hashes as a soft grey tint, not orange tags: a reply full of them stays calm. */
+    --md-code-ink: var(--color-primary-text);
+    --md-code-bg: color-mix(in oklab, var(--color-primary-text) 8%, transparent);
+    --md-code-border: transparent;
+    font-size: 13px;
+    line-height: 1.5;
+    color: color-mix(in oklab, var(--color-primary-text) 88%, transparent);
+  }
+  /* On a light panel the raised grey reads heavy: a faint blue wash on white instead. */
+  :is([data-theme='light'], [data-theme='light-hc']) .chat-reply {
+    background: color-mix(in oklab, var(--color-command-blue) 6%, #fff);
+  }
+  /* Your message: a plain grey pill, quieter than Gitin's card. */
   .chat-bubble {
-    padding: 9px 14px;
-    border-radius: 18px 18px 6px 18px;
-    background: color-mix(in oklab, var(--color-command-blue) 11%, var(--color-coal-raised));
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-command-blue) 16%, transparent);
+    padding: 4px 11px;
+    font-size: 13px;
+    line-height: 1.45;
+    border-radius: 13px;
+    background: color-mix(in oklab, var(--color-primary-text) 7%, transparent);
+  }
+  /* An icon code or emoji in a reply, drawn as a Noto Emoji image in the text's line. */
+  .gitin-inline-icon {
+    display: inline-block;
+    width: 1.1em;
+    height: 1.1em;
+    margin: 0 0.1em;
+    vertical-align: -0.18em;
   }
   .chat-suggestion {
     display: flex;
@@ -2133,9 +2169,9 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin: 2px 10px 10px;
-    padding: 10px 8px 8px 14px;
-    border-radius: 20px;
+    margin: 0 8px 8px;
+    padding: 8px 6px 6px 12px;
+    border-radius: 18px;
     border: 1px solid var(--color-default-border);
     background: var(--color-coal-raised);
     box-shadow:
@@ -2159,14 +2195,14 @@
   .chat-input {
     field-sizing: content;
     width: 100%;
-    min-height: 44px;
-    max-height: 200px;
+    min-height: 38px;
+    max-height: 180px;
     padding: 2px 6px 0 0;
     border: 0;
     outline: none;
     resize: none;
     background: transparent;
-    font-size: var(--text-body);
+    font-size: 13px;
     line-height: 1.5;
     color: var(--color-primary-text);
   }
@@ -2229,7 +2265,9 @@
   .gitin {
     /* --gitin-color: the colour picked in the settings, set on the face. */
     --tone: var(--gitin-color, var(--color-command-blue));
-    --tone-hi: color-mix(in oklab, var(--tone) 28%, white);
+    /* Lighter, not paler: the same hue and most of the chroma, so a red stays red
+       (mixing with white washes it toward salmon). */
+    --tone-hi: oklch(from var(--tone) calc(l + 0.14) calc(c * 0.9) h);
     --glow: 0.55;
     --lx: 0;
     --ly: 0;
@@ -2244,32 +2282,83 @@
     /* Always on its own layer: otherwise the browser hands it back to the page as a
        gesture ends and it nudges by a fraction of a pixel in the very last frame. */
     will-change: translate, rotate, scale;
-    background: radial-gradient(120% 120% at 32% 22%, #3b4559 0%, #171c27 46%, #07090e 100%);
+    /* Only blurred shadows out here: the body is drawn by ::before. */
     box-shadow:
-      inset 0 1px 1px rgb(255 255 255 / 0.22),
-      inset 0 -8px 14px rgb(0 0 0 / 0.55),
-      0 0 0 1px rgb(255 255 255 / 0.06),
       0 12px 26px -12px rgb(0 0 0 / 0.75),
       0 0 28px -6px color-mix(in oklab, var(--tone) calc(var(--glow) * 100%), transparent);
     transition: box-shadow 500ms ease-out;
   }
-  /* Pearl and white: a white body. The thin dark ring and the soft shadow keep it
-     standing out on a light background too; on a dark one they disappear. */
-  .gitin:is([data-look='pearl'], [data-look='white']) {
-    background: radial-gradient(120% 120% at 32% 22%, #ffffff 0%, #eef1f7 45%, #c4ccda 100%);
+  /* The body. A small white circle on a dark panel shows stair steps at its
+     edge on a 100% scaled screen, whatever draws it; the mask fades the last
+     screen pixel instead (--feather, set by Gitin.tsx for the size drawn). */
+  .gitin::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(120% 120% at 32% 22%, #3b4559 0%, #171c27 46%, #07090e 100%);
     box-shadow:
-      inset 0 1px 1px #fff,
-      inset 0 -8px 14px rgb(110 125 150 / 0.32),
-      0 0 0 1px rgb(15 23 42 / 0.12),
-      0 10px 22px -12px rgb(15 23 42 / 0.55),
-      0 0 28px -6px color-mix(in oklab, var(--tone) calc(var(--glow) * 100%), transparent);
+      inset 0 1px 1px rgb(255 255 255 / 0.22),
+      inset 0 -8px 14px rgb(0 0 0 / 0.55),
+      inset 0 0 0 1px rgb(255 255 255 / 0.06);
+    mask: radial-gradient(closest-side, #000 calc(100% - var(--feather, 1px)), transparent 100%);
+    pointer-events: none;
+  }
+  /* Pearl and white: a white gel body, lit from above by a wide reflection, with
+     Gitin's colour glowing up from inside and a darker rim to round it off. */
+  .gitin:is([data-look='pearl'], [data-look='white']) {
+    box-shadow:
+      0 10px 18px -9px rgb(15 23 42 / 0.6),
+      0 0 30px -5px color-mix(in oklab, var(--tone) calc(var(--glow) * 118%), transparent);
+  }
+  .gitin:is([data-look='pearl'], [data-look='white'])::before {
+    background:
+      radial-gradient(58% 30% at 50% 15%, rgb(255 255 255 / 0.95) 0%, rgb(255 255 255 / 0.35) 58%, rgb(255 255 255 / 0) 64%),
+      radial-gradient(80% 55% at 50% 102%, color-mix(in oklab, var(--tone) 55%, white), transparent 72%),
+      radial-gradient(circle at 50% 42%, #fbfcff 0%, #e3e8f1 52%, #aeb9cc 88%, #8f9bb1 100%);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.5),
+      inset 0 -3px 6px rgb(60 75 100 / 0.25);
+  }
+  /* A body colour picked in the settings: the same gel, in that colour, over any look. */
+  .gitin[data-body]::before {
+    /* The reflection takes the body's colour, softer than on the white gel:
+       a bright white band reads as a cap on a coloured head. */
+    background:
+      radial-gradient(
+        52% 26% at 50% 14%,
+        oklch(from var(--gitin-body) calc(l + 0.22) calc(c * 0.7) h / 0.6) 0%,
+        oklch(from var(--gitin-body) calc(l + 0.12) c h / 0.12) 60%,
+        transparent 70%
+      ),
+      radial-gradient(80% 50% at 50% 104%, color-mix(in oklab, var(--tone) 22%, transparent), transparent 70%),
+      radial-gradient(
+        circle at 50% 42%,
+        oklch(from var(--gitin-body) calc(l + 0.06) c h) 0%,
+        var(--gitin-body) 55%,
+        oklch(from var(--gitin-body) calc(l - 0.16) c h) 100%
+      );
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.12),
+      inset 0 -3px 6px rgb(0 0 0 / 0.22);
+  }
+  .gitin[data-body] .gitin-shine {
+    display: none;
+  }
+  /* White's ink eyes on a coloured body: dark ink on a light body, light on a dark one. */
+  .gitin[data-look='white'][data-body] .gitin-eye {
+    background: oklch(from var(--gitin-body) clamp(0.15, (0.6 - l) * 100, 0.97) 0 h);
+  }
+  /* The gel has its own reflection; the moving glint is for the dark glass. */
+  .gitin:is([data-look='pearl'], [data-look='white']) .gitin-shine {
+    display: none;
   }
   /* Pearl: glowing eyes, a shade deeper so they read on the white. */
   .gitin[data-look='pearl'] .gitin-eye {
     background: linear-gradient(
       180deg,
-      color-mix(in oklab, var(--tone) 82%, white),
-      color-mix(in oklab, var(--tone) 78%, black)
+      oklch(from var(--tone) calc(l + 0.06) c h),
+      oklch(from var(--tone) calc(l - 0.1) c h)
     );
   }
   /* White: dark ink eyes without glow; the colour stays in the light around it. */
@@ -2901,6 +2990,11 @@
   /* Pinned, the chat slides in beside the work. */
   .assistant-dock {
     animation: assistant-dock-in 380ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  }
+  /* High contrast: panel and page are the same black or white, and the sheet's
+     shadow disappears on black, so the chat needs a real edge there. */
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.assistant-dock, .assistant-sheet) {
+    border-left: 1px solid var(--color-default-border);
   }
 }
 
@@ -4420,6 +4514,10 @@
       box-shadow 160ms var(--ease-out-expo),
       transform 160ms var(--ease-out-expo),
       color 160ms var(--ease-out-expo);
+  }
+  /* A pale swatch takes a dark check. */
+  .gitin-swatch.is-pale:is([aria-checked='true'], [data-checked]) {
+    color: #1b2231;
   }
   .gitin-swatch:hover {
     transform: scale(1.08);

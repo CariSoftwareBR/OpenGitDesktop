@@ -98,11 +98,15 @@ const ptBR = {
     glass: 'Vidro escuro',
     pearl: 'Perolado',
     white: 'Branco',
-    color: 'Cor',
-    colorAria: 'Cor do Gitin',
+    color: 'Cor dos olhos',
+    colorAria: 'Cor dos olhos do Gitin',
     colorHint: 'A luz dos olhos e o brilho em volta dele. Quando precisa da sua atenção ou algo dá errado, ele muda de cor sozinho.',
     colors: { default: 'Azul do app', cyan: 'Ciano', green: 'Verde', violet: 'Violeta', pink: 'Rosa', orange: 'Laranja' },
-    custom: 'Outra cor'
+    custom: 'Outra cor',
+    bodyColor: 'Cor do corpo',
+    bodyColorAria: 'Cor do corpo do Gitin',
+    bodyColorHint: 'Tons claros deixam os olhos em destaque.',
+    bodyColors: { default: 'Da aparência', mint: 'Menta', sky: 'Céu', lavender: 'Lavanda', peach: 'Pêssego', graphite: 'Grafite' }
   },
   appearance: {
     heading: 'Aparência',
@@ -391,11 +395,15 @@ const en: M = {
     glass: 'Dark glass',
     pearl: 'Pearl',
     white: 'White',
-    color: 'Color',
-    colorAria: "Gitin's color",
+    color: 'Eye color',
+    colorAria: "Gitin's eye color",
     colorHint: 'The light of its eyes and the glow around it. When it needs your attention or something goes wrong, it changes color on its own.',
     colors: { default: 'App blue', cyan: 'Cyan', green: 'Green', violet: 'Violet', pink: 'Pink', orange: 'Orange' },
-    custom: 'Another color'
+    custom: 'Another color',
+    bodyColor: 'Body color',
+    bodyColorAria: "Gitin's body color",
+    bodyColorHint: 'Light shades keep the eyes standing out.',
+    bodyColors: { default: "The look's own", mint: 'Mint', sky: 'Sky', lavender: 'Lavender', peach: 'Peach', graphite: 'Graphite' }
   },
   appearance: {
     heading: 'Appearance',
@@ -682,11 +690,15 @@ const es: M = {
     glass: 'Vidrio oscuro',
     pearl: 'Perlado',
     white: 'Blanco',
-    color: 'Color',
-    colorAria: 'Color de Gitin',
+    color: 'Color de los ojos',
+    colorAria: 'Color de los ojos de Gitin',
     colorHint: 'La luz de sus ojos y el brillo a su alrededor. Cuando necesita tu atención o algo sale mal, cambia de color solo.',
     colors: { default: 'Azul de la app', cyan: 'Cian', green: 'Verde', violet: 'Violeta', pink: 'Rosa', orange: 'Naranja' },
-    custom: 'Otro color'
+    custom: 'Otro color',
+    bodyColor: 'Color del cuerpo',
+    bodyColorAria: 'Color del cuerpo de Gitin',
+    bodyColorHint: 'Los tonos claros hacen resaltar los ojos.',
+    bodyColors: { default: 'El de la apariencia', mint: 'Menta', sky: 'Cielo', lavender: 'Lavanda', peach: 'Durazno', graphite: 'Grafito' }
   },
   appearance: {
     heading: 'Apariencia',

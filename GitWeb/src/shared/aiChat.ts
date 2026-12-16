@@ -347,6 +347,24 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     }
   },
   {
+    name: 'get_theme',
+    description:
+      'Diz qual tema do app está escolhido ("dark", "light" ou "system") e qual está aparecendo na tela agora (no "system", o do sistema operacional). Use antes de trocar o tema ou quando o usuário perguntar qual tema está em uso.',
+    parameters: { type: 'object', properties: {}, required: [] }
+  },
+  {
+    name: 'set_theme',
+    description:
+      'Troca o tema do app: "dark" (escuro), "light" (claro) ou "system" (segue o sistema operacional). Use quando o usuário pedir para mudar o tema ou deixar o app claro ou escuro. Roda na hora, sem cartão de aprovação: é só uma preferência visual, que o usuário desfaz quando quiser.',
+    parameters: {
+      type: 'object',
+      properties: {
+        theme: { type: 'string', description: 'O tema: "dark", "light" ou "system".', enum: ['dark', 'light', 'system'] }
+      },
+      required: ['theme']
+    }
+  },
+  {
     name: 'list_files',
     description:
       'Lista os arquivos do repositório aberto que podem ser lidos (versionados no git, mais os novos ainda não commitados). Arquivos ignorados pelo .gitignore nunca aparecem. Use um padrão para filtrar — sem ele a lista pode ter milhares de arquivos.',
@@ -390,6 +408,23 @@ export const TOOL_CATALOG: ToolDefinition[] = [
         path: { type: 'string', description: 'Limita o diff a um arquivo específico. Opcional.' }
       },
       required: []
+    }
+  },
+  {
+    name: 'clone_repository',
+    description:
+      'Clona um repositório para este computador e abre ele no app, como a tela "Clonar" faz: vai para a pasta base de clones do usuário (organizada por conta, se ele ativou isso). Use quando o usuário pedir para clonar ou baixar um repositório. Pede aprovação mostrando o endereço e a pasta. Depois disso, as ferramentas passam a agir no repositório clonado.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'O repositório: "dono/nome" do GitHub, ou o endereço de clone (HTTPS ou SSH) de qualquer servidor.' },
+        folder: {
+          type: 'string',
+          description:
+            'Pasta base, caminho absoluto, só se o usuário pedir uma pasta específica. Sem ela, usa a pasta base de clones de sempre. O app cria dentro dela a pasta do repositório (e a da conta, se o usuário organiza por conta): o destino exato aparece no cartão e no resultado.'
+        }
+      },
+      required: ['url']
     }
   },
   {

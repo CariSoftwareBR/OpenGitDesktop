@@ -71,7 +71,8 @@ function normalizeSettings(stored: Partial<AppSettings>): AppSettings {
     aiProtectedBranches: sanitizeBranchList(stored.aiProtectedBranches),
     aiConfirmDanger: typeof stored.aiConfirmDanger === 'boolean' ? stored.aiConfirmDanger : DEFAULTS.aiConfirmDanger,
     gitinLook: GITIN_LOOKS.find((look) => look === stored.gitinLook) ?? DEFAULTS.gitinLook,
-    gitinColor: sanitizeHexColor(stored.gitinColor)
+    gitinColor: sanitizeHexColor(stored.gitinColor),
+    gitinBodyColor: sanitizeHexColor(stored.gitinBodyColor)
   }
 }
 

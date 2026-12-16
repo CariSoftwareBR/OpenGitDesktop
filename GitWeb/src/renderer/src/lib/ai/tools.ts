@@ -8,9 +8,12 @@ import { formatPullRequestStatus } from './prStatus'
 import { directPushBlock } from '../branchProtection'
 import { describeFindings, SensitiveBlockedError, withheldForAi } from '../sensitive'
 import { useAppSettingsStore } from '../../store/appSettingsStore'
-import { DEFAULT_APP_SETTINGS, isProtectedBranch } from '../../../../shared/settings'
-import { sanitizeRepositoryName } from '../../../../shared/github'
-import { basename, displayFolder, pathKey } from '../path'
+import { DEFAULT_APP_SETTINGS, isProtectedBranch, type ColorSchemePreference } from '../../../../shared/settings'
+import { parseForkTarget, sanitizeRepositoryName } from '../../../../shared/github'
+import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
+import { collectCloneBaseFolders, placementPath, repoNameFromCloneUrl } from '../cloneDestination'
+import { basename, displayFolder, joinPath, pathKey } from '../path'
+import { resolveTheme } from '../theme'
 import {
   CASE_COLLISION_DISK_SOURCE,
   isConflicted,
@@ -81,7 +84,8 @@ const WRITE_TOOLS = new Set([
   'create_tag',
   'reorganize_local_commits',
   'open_worktree',
-  'prune_worktrees'
+  'prune_worktrees',
+  'clone_repository'
 ])
 
 // Tools that add commits to, move or publish the current branch. The
@@ -164,6 +168,18 @@ function parsePathList(raw: string): string[] {
     .map((p) => p.trim().replace(/\\/g, '/').replace(/^\.\//, ''))
     .filter(Boolean)
   return [...new Set(paths)]
+}
+
+/** The theme set_theme was asked for; anything else is refused. */
+function themeArg(raw: string | undefined): ColorSchemePreference {
+  if (raw === 'dark' || raw === 'light' || raw === 'system') return raw
+  throw new Error(getT().tools.themeInvalid)
+}
+
+/** The theme as Settings › Aparência names it. */
+function themeName(theme: ColorSchemePreference): string {
+  const t = getT().settings.appearance
+  return { dark: t.themeDark, light: t.themeLight, system: t.themeSystem }[theme]
 }
 
 /** The list_pull_requests state, defaulting to "open" as the catalog says; anything else is ignored. */
@@ -310,6 +326,37 @@ function branchLine(b: BranchInfo): string {
   if (!b.worktreePath) return `  ${b.name}`
   const folder = displayFolder(b.worktreePath)
   return `+ ${b.name} — ${b.worktreeMissing ? t.inGoneWorktree(folder) : t.inWorktree(folder)}`
+}
+
+/**
+ * What clone_repository was given: "owner/name" (or a page URL) means GitHub;
+ * any other clone URL is read the way the clone dialog reads it.
+ */
+function cloneSource(input: string): { url: string; owner: string; repo: string } {
+  const text = input.trim()
+  const t = getT().tools
+  if (!text) throw new Error(t.paramRequired('url'))
+  const github = parseForkTarget(text)
+  if (github) {
+    // A page URL (…/tree/main) or a shorthand becomes the clone URL; SSH stays as given.
+    const ssh = /^(?:ssh:\/\/)?[\w.-]+@/i.test(text)
+    return { url: ssh ? text : `https://github.com/${github.owner}/${github.name}.git`, owner: github.owner, repo: github.name }
+  }
+  const repo = repoNameFromCloneUrl(text)
+  if (!repo) throw new Error(t.cloneUrlInvalid(text))
+  return { url: text, owner: parseRemoteUrl(text)?.owner ?? '', repo }
+}
+
+/** The repositories in the app whose origin is this clone URL, on any protocol. */
+async function clonesOf(url: string, repoPaths: string[]): Promise<string[]> {
+  const key = (raw: string | null): string | null => {
+    const remote = raw ? parseRemoteUrl(raw) : null
+    return remote ? `${remote.host}/${remote.owner}/${remote.name.replace(/\.git$/i, '')}`.toLowerCase() : null
+  }
+  const wanted = key(url)
+  if (!wanted) return []
+  const origins = await Promise.all(repoPaths.map((path) => window.api.git.remoteUrl(path).catch(() => null)))
+  return repoPaths.filter((_, i) => key(origins[i]) === wanted)
 }
 
 /** The worktree open_worktree means: by branch (any case) or by folder. */
@@ -1079,6 +1126,54 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           ]
         },
         resolvedArgs: a
+      }
+    }
+
+    case 'get_theme':
+      return { preview: { headline: t.themeCurrentHeadline, fields: [] }, resolvedArgs: a }
+
+    // Not in WRITE_TOOLS: a display preference, not the repository, so it runs
+    // without an approval card.
+    case 'set_theme': {
+      const theme = themeArg(a.theme)
+      return {
+        preview: { headline: t.themeHeadline, fields: [{ label: t.themeField, value: themeName(theme) }] },
+        resolvedArgs: { theme }
+      }
+    }
+
+    case 'clone_repository': {
+      // Every check before the card: what is approved is what will run.
+      const source = cloneSource(a.url ?? '')
+      if (!isAllowedCloneUrl(source.url)) throw new Error(t.cloneUrlNotAllowed(source.url))
+      const settings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
+      const { recentRepos } = useRepoStore.getState()
+      // The same base folder the clone dialog offers first.
+      const base =
+        a.folder?.trim() ||
+        collectCloneBaseFolders(settings.cloneBaseFolders, settings.lastCloneBaseFolder, recentRepos.map((r) => r.path))[0]
+      if (!base) throw new Error(t.cloneNoFolder)
+      // A relative folder would land wherever the app happens to be running.
+      if (!isAbsoluteLocalPath(base)) throw new Error(t.cloneFolderNotAbsolute)
+      if (!(await window.api.fs.pathExists(base))) throw new Error(t.cloneBaseMissing(displayFolder(base)))
+      const destination = placementPath({ base, owner: source.owner, repo: source.repo, byOwner: settings.cloneOrganizeByOwner })
+      const folder = displayFolder(destination)
+      if (recentRepos.some((r) => pathKey(r.path) === pathKey(destination))) throw new Error(t.cloneAlreadyThere(folder))
+      if (await window.api.fs.pathExists(joinPath(destination, '.git'))) throw new Error(t.cloneDestinationIsRepo(folder))
+      if (await window.api.fs.pathExists(destination)) throw new Error(t.cloneDestinationExists(folder))
+      // The same repository cloned elsewhere: allowed (a second copy can be on
+      // purpose), but the card says so before it is approved.
+      const copies = await clonesOf(source.url, recentRepos.map((r) => r.path))
+      return {
+        preview: {
+          headline: t.cloneHeadline,
+          fields: [
+            { label: t.cloneSource, value: source.url },
+            { label: t.cloneFolder, value: folder }
+          ],
+          ...(copies.length > 0 && { warning: t.cloneAlreadyCloned(copies.map(displayFolder).join(', ')) })
+        },
+        resolvedArgs: { url: source.url, destination }
       }
     }
 
@@ -1924,6 +2019,26 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         t.identityLine('Local', identity.local.name ?? t.notConfigured, identity.local.email ?? t.notConfigured),
         t.identityLine('Global', identity.global.name ?? t.notConfigured, identity.global.email ?? t.notConfigured)
       ].join('\n')
+    }
+
+    case 'get_theme': {
+      const chosen = (useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS).colorScheme
+      const shown = resolveTheme(chosen)
+      const shownName = themeName(shown.startsWith('light') ? 'light' : 'dark')
+      return t.themeCurrent(themeName(chosen), shown.endsWith('-hc') ? t.themeHighContrast(shownName) : shownName)
+    }
+
+    case 'set_theme': {
+      const theme = themeArg(a.theme)
+      await useAppSettingsStore.getState().updateSettings({ colorScheme: theme })
+      return t.themeChanged(themeName(theme))
+    }
+
+    case 'clone_repository': {
+      const outcome = await repo.cloneRepository(a.url, a.destination)
+      if (outcome === 'cancelled') throw new Error(t.cloneCancelled)
+      if (outcome === 'failed') throw new Error(useRepoStore.getState().error ?? t.cloneFailed)
+      return t.cloned(displayFolder(a.destination))
     }
 
     case 'set_git_identity': {
