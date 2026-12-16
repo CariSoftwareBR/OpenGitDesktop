@@ -447,7 +447,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'find_github_user',
     description:
-      'Procura contas de pessoas no GitHub pelo login ou pelo nome do perfil e devolve login e nome de cada uma. Use para confirmar o login certo de alguém antes de add_collaborator, ou quando o usuário pedir para achar uma pessoa no GitHub. Precisa de conta do GitHub conectada.',
+      'Procura contas de pessoas no GitHub pelo login ou pelo nome do perfil e devolve login e nome de cada uma. Com um repositório do GitHub aberto, diz também o acesso de cada uma a ele: dona, colaboradora (com o papel), convite pendente ou sem acesso; e marca a conta do próprio usuário. Só ofereça convidar quem está sem acesso. Para quem já tem acesso, diga isso e o papel; se fizer sentido para o pedido, sugira mudar o papel na tela Colaboradores. Use para confirmar o login certo de alguém antes de add_collaborator, ou quando o usuário pedir para achar uma pessoa no GitHub. Precisa de conta do GitHub conectada.',
     parameters: {
       type: 'object',
       properties: {

@@ -2337,10 +2337,34 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (!query) throw new Error(t.paramRequired('query'))
       const people = await window.api.github.searchUsers('github.com', query)
       if (people.length === 0) return t.userSearchNone(query)
-      return [
-        t.userSearchHits(people.length),
-        ...people.map((p) => `- @${p.login}${p.name ? ` (${p.name})` : ''} — https://github.com/${p.login}`)
-      ].join('\n')
+      const same = (a: string | null | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase()
+      const lines = [t.userSearchHits(people.length)]
+      // Each person's access to the open repository, as the Colaboradores screen sees it, so the answer
+      // doesn't offer to invite someone already there. Only on github.com: a login on another host is another account.
+      let accessOf: ((login: string) => string) | null = null
+      if (pr.remote && pr.user && pr.remote.host === 'github.com') {
+        const repoName = `${pr.remote.owner}/${pr.remote.repo}`
+        await useCollaboratorStore.getState().load()
+        const { data, loadError } = useCollaboratorStore.getState()
+        if (data?.canView) {
+          const { roleLabel } = await inboxModule()
+          accessOf = (login) => {
+            if (same(data.ownerLogin, login)) return t.accessOwner
+            const collaborator = data.collaborators.find((c) => same(c.login, login))
+            if (collaborator) return t.accessCollaborator(roleLabel(collaborator.role), collaborator.direct)
+            const invitation = data.invitations.find((i) => !i.expired && same(i.login, login))
+            return invitation ? t.accessInvited(roleLabel(invitation.role)) : t.accessNone
+          }
+          lines.push(t.accessHeader(repoName))
+        } else {
+          lines.push(t.accessUnknown(repoName, data ? t.accessHidden : (loadError ?? usePullRequestStore.getState().error ?? '')))
+        }
+      }
+      for (const p of people) {
+        const who = `@${p.login}${p.name ? ` (${p.name})` : ''}${same(pr.user?.login, p.login) ? t.userIsYou : ''}`
+        lines.push(`- ${who} — https://github.com/${p.login}${accessOf ? ` — ${accessOf(p.login)}` : ''}`)
+      }
+      return lines.join('\n')
     }
 
     case 'add_collaborator': {

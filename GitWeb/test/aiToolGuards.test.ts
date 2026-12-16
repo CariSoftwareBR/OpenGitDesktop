@@ -35,6 +35,8 @@ vi.stubGlobal('window', {
   matchMedia: (query: string) => ({ matches: query.includes('contrast') ? media.moreContrast : media.dark })
 })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
+// The inbox store (roles' names) keeps when stars were last seen.
+vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
 vi.mock('../src/renderer/src/lib/branchProtection', () => ({ directPushBlock: async () => null }))
 
 const { executeToolCall } = await import('../src/renderer/src/lib/ai/tools')
@@ -438,9 +440,35 @@ describe('GitHub-wide searches', () => {
   })
 
   it('finds people by a pasted profile address', async () => {
+    usePullRequestStore.setState({ remote: null, user: null } as never)
     api.github.searchUsers.mockResolvedValue([{ login: 'octocat', name: 'The Octocat', avatarUrl: '' }])
     const result = await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'https://github.com/octocat' } })
     expect(api.github.searchUsers).toHaveBeenCalledWith('github.com', 'octocat')
     expect(result).toContain('@octocat (The Octocat)')
+  })
+
+  it('says what access each person already has to the open repository', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ownerLogin: 'acme',
+      ownerKind: 'org',
+      canView: true,
+      canAdminister: true,
+      collaborators: [
+        { login: 'paulo', avatarUrl: '', role: 'admin', direct: true },
+        { login: 'ana', avatarUrl: '', role: 'read', direct: false }
+      ],
+      invitations: [{ id: 1, login: 'bia', avatarUrl: null, role: 'write', createdAt: '', expired: false }],
+      invitationsError: null
+    })
+    api.github.searchUsers.mockResolvedValue(
+      ['Paulo', 'ana', 'bia', 'caio'].map((login) => ({ login, name: null, avatarUrl: '' }))
+    )
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'paulo' } }))
+    expect(result).toContain('acme/site')
+    expect(result).toMatch(/@Paulo — é a conta conectada.* — já é colaboradora, papel Administrador$/m)
+    expect(result).toMatch(/@ana .* — já é colaboradora, papel Leitura \(vem da organização/)
+    expect(result).toMatch(/@bia .* — já tem convite pendente, papel Escrita$/m)
+    expect(result).toMatch(/@caio .* — sem acesso a este repositório$/m)
   })
 })
