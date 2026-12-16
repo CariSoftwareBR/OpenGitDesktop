@@ -19,16 +19,14 @@
 
 <br>
 
+<img src="docs/readme/gitin-es.svg" alt="Conoce a Gitin, el asistente con cara: mira alrededor, piensa, espera tu OK, celebra el push y duerme la siesta cuando no hay nada que hacer. Pregunta antes de cada acción, encuentra cosas en el historial y en los pull requests por tema, vive en el borde de la app y viene en vidrio oscuro, perlado o blanco" width="100%">
+
+<br>
+<br>
+
 <h3 align="center">Pide. Aprueba. Listo.</h3>
 
 <img src="docs/readme/demo-es.gif" alt="Pidiendo al asistente que cree una rama, aprobando la acción y recorriendo el historial y los pull requests" width="100%">
-
-<br>
-<br>
-
-<h3 align="center">Conoce a Gitin, tu asistente</h3>
-
-<img src="docs/readme/gitin-es.svg" alt="Conoce a Gitin, el asistente con cara: mira alrededor, piensa, espera tu OK, celebra el push y duerme la siesta cuando no hay nada que hacer. Pregunta antes de cada acción, encuentra cosas en el historial y en los pull requests por tema, vive en el borde de la app y viene en vidrio oscuro, perlado o blanco" width="100%">
 
 <br>
 <br>

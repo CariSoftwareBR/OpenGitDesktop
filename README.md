@@ -19,16 +19,14 @@
 
 <br>
 
+<img src="docs/readme/gitin-en.svg" alt="Meet Gitin, the assistant with a face: it looks around, thinks, waits for your OK, cheers a push and naps when idle. It asks before every action, finds things in the history and pull requests by topic, lives on the edge of the app and comes in dark glass, pearl or white" width="100%">
+
+<br>
+<br>
+
 <h3 align="center">Ask. Approve. Done.</h3>
 
 <img src="docs/readme/demo-en.gif" alt="Asking the assistant to create a branch, approving it, then browsing history and pull requests" width="100%">
-
-<br>
-<br>
-
-<h3 align="center">Meet Gitin, your assistant</h3>
-
-<img src="docs/readme/gitin-en.svg" alt="Meet Gitin, the assistant with a face: it looks around, thinks, waits for your OK, cheers a push and naps when idle. It asks before every action, finds things in the history and pull requests by topic, lives on the edge of the app and comes in dark glass, pearl or white" width="100%">
 
 <br>
 <br>
