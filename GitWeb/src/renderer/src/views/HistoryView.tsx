@@ -658,6 +658,7 @@ function HistoryView(): JSX.Element {
             aria-valuemin={MIN_FILES_WIDTH}
             aria-valuemax={MAX_FILES_WIDTH}
             aria-valuenow={filesWidth}
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
             tabIndex={0}
             onPointerDown={handleResizeStart}
             onKeyDown={(e) => {
