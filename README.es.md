@@ -85,4 +85,6 @@ curl -fsSL https://raw.githubusercontent.com/CariSoftwareBR/OpenGitDesktop/main/
 
 <sub>[Guía de instalación](INSTALL.md) · [Compilar desde el código](GitWeb/README.es.md) · [Cómo contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Licencia GPLv2](LICENSE) · Hecho por [CariSoftwareBR](https://github.com/CariSoftwareBR)</sub>
 
+<sub>Los nombres y logos de terceros aparecen solo para ilustrar con qué herramientas funciona la app y pertenecen a sus respectivas empresas: OpenAI y Codex (OpenAI), Claude y Claude Code (Anthropic), GitHub Copilot (GitHub/Microsoft), Antigravity (Google), Cursor (Anysphere), OpenRouter (OpenRouter), Ollama (Ollama) y opencode (sus mantenedores). Todos los derechos sobre estas marcas son de sus dueños. OpenGitDesktop es un proyecto independiente, sin vínculo, patrocinio ni respaldo de ninguna de ellas.</sub>
+
 </div>
