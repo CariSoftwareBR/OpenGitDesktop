@@ -19,16 +19,14 @@
 
 <br>
 
+<img src="docs/readme/gitin-pt-BR.svg" alt="Conheça o Gitin, o assistente com rosto: olha em volta, pensa, espera o seu OK, comemora o push e cochila quando não há nada a fazer. Pergunta antes de cada ação, acha coisas no histórico e nos pull requests pelo assunto, mora na borda do app e vem em vidro escuro, perolado ou branco" width="100%">
+
+<br>
+<br>
+
 <h3 align="center">Peça. Aprove. Pronto.</h3>
 
 <img src="docs/readme/demo-pt-BR.gif" alt="Pedindo ao assistente para criar uma branch, aprovando a ação e navegando pelo histórico e pelos pull requests" width="100%">
-
-<br>
-<br>
-
-<h3 align="center">Conheça o Gitin, seu assistente</h3>
-
-<img src="docs/readme/gitin-pt-BR.svg" alt="Conheça o Gitin, o assistente com rosto: olha em volta, pensa, espera o seu OK, comemora o push e cochila quando não há nada a fazer. Pergunta antes de cada ação, acha coisas no histórico e nos pull requests pelo assunto, mora na borda do app e vem em vidro escuro, perolado ou branco" width="100%">
 
 <br>
 <br>
