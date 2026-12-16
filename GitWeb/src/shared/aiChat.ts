@@ -142,6 +142,19 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     }
   },
   {
+    name: 'read_ci_failure',
+    description:
+      'Diz por que o CI falhou: lê no GitHub os checks que falharam no último commit de um pull request ou de uma branch e traz, para cada um, o resumo, os erros apontados em arquivos (arquivo:linha) e, no GitHub Actions, os passos que falharam e o trecho do log em volta do erro. Use quando o usuário perguntar por que o CI, o build ou os testes quebraram, ou depois de check_pull_request_status mostrar um check falhando. Com o erro em mãos, leia os arquivos citados com read_file e proponha a correção.',
+    parameters: {
+      type: 'object',
+      properties: {
+        pull_request_number: { type: 'number', description: 'Número do PR. Use este ou ref.' },
+        ref: { type: 'string', description: 'Branch, tag ou commit no GitHub. Sem nenhum dos dois: a branch atual, como está no remoto.' }
+      },
+      required: []
+    }
+  },
+  {
     name: 'search_history',
     description:
       'Procura no histórico da branch atual os commits ligados a um assunto, do mais novo ao mais antigo. Mande só os termos: a ferramenta faz a busca — nas mensagens dos commits e nos commits que mudaram pastas ou arquivos cujo nome bate com os termos (ela mesma acha esses caminhos no repositório). Mande vários termos, incluindo como o código provavelmente chama o assunto: nomes em inglês, de pastas, arquivos e componentes. Ex.: para "assistente de IA" → "ai, assistant, gitin, chat". Use para "qual foi o último commit que mexeu em X?" ou "quando mudaram Y?"; depois, read_commit lê o commit escolhido.',
@@ -475,6 +488,100 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     }
   },
   {
+    name: 'list_issues',
+    description:
+      'Lista as issues do repositório aberto no GitHub (sem pull requests), da mais nova para a mais antiga, com estado, labels, responsáveis e comentários. Filtros opcionais por estado, palavras, labels, responsável e autor. Use para "quais issues estão abertas?" ou "tem issue sobre X?".',
+    parameters: {
+      type: 'object',
+      properties: {
+        state: { type: 'string', description: '"open" (padrão), "closed" ou "all".', enum: ['open', 'closed', 'all'] },
+        terms: {
+          type: 'string',
+          description: 'Palavras para achar no título ou na descrição, separadas por vírgula; basta uma aparecer. Ex.: "login, autenticação, auth".'
+        },
+        labels: { type: 'string', description: 'Labels separadas por vírgula; a issue precisa ter todas.' },
+        assignee: { type: 'string', description: 'Login do responsável.' },
+        author: { type: 'string', description: 'Login de quem abriu.' }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'read_issue',
+    description: 'Lê uma issue do repositório aberto: título, estado, autor, labels, responsáveis, descrição e comentários. Para pull requests, use read_pull_request.',
+    parameters: {
+      type: 'object',
+      properties: { issue_number: { type: 'number', description: 'Número da issue.' } },
+      required: ['issue_number']
+    }
+  },
+  {
+    name: 'create_issue',
+    description:
+      'Abre uma issue no repositório aberto no GitHub. Escreva título e descrição claros, no idioma do usuário; com um bug, inclua como reproduzir e o que era esperado. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Título curto.' },
+        body: { type: 'string', description: 'Descrição em Markdown.' },
+        labels: { type: 'string', description: 'Labels que já existem no repositório, separadas por vírgula. Opcional.' }
+      },
+      required: ['title']
+    }
+  },
+  {
+    name: 'comment_issue',
+    description: 'Comenta numa issue do repositório aberto. O comentário é público para quem vê o repositório. Para pull requests, use comment_pull_request. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        issue_number: { type: 'number', description: 'Número da issue.' },
+        body: { type: 'string', description: 'O comentário, em Markdown.' }
+      },
+      required: ['issue_number', 'body']
+    }
+  },
+  {
+    name: 'set_issue_state',
+    description: 'Fecha ou reabre uma issue do repositório aberto. Ao fechar, diga se foi resolvida ou se não vai ser feita. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        issue_number: { type: 'number', description: 'Número da issue.' },
+        state: { type: 'string', description: '"closed" para fechar, "open" para reabrir.', enum: ['open', 'closed'] },
+        reason: {
+          type: 'string',
+          description: 'Ao fechar: "completed" (resolvida, padrão) ou "not_planned" (não vai ser feita, duplicada, inválida).',
+          enum: ['completed', 'not_planned']
+        }
+      },
+      required: ['issue_number', 'state']
+    }
+  },
+  {
+    name: 'change_collaborator_role',
+    description:
+      'Muda o papel de quem já é colaborador direto do repositório aberto, como a tela Colaboradores. Só em repositório de organização (em repositório pessoal não há papéis) e só para administradores. Não muda o próprio usuário, o dono nem quem tem acesso pela organização ou por um time. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        username: { type: 'string', description: 'O login da pessoa (aceita @login ou o endereço do perfil).' },
+        role: { type: 'string', description: 'O novo papel.', enum: ['read', 'triage', 'write', 'maintain', 'admin'] }
+      },
+      required: ['username', 'role']
+    }
+  },
+  {
+    name: 'remove_collaborator',
+    description:
+      'Tira o acesso de um colaborador direto ao repositório aberto ou, se a pessoa só tem um convite pendente, cancela o convite, como a tela Colaboradores. Só administradores. Não remove o próprio usuário, o dono nem quem tem acesso pela organização ou por um time. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: { username: { type: 'string', description: 'O login da pessoa (aceita @login ou o endereço do perfil).' } },
+      required: ['username']
+    }
+  },
+  {
     name: 'list_files',
     description:
       'Lista os arquivos do repositório aberto que podem ser lidos (versionados no git, mais os novos ainda não commitados). Arquivos ignorados pelo .gitignore nunca aparecem. Use um padrão para filtrar — sem ele a lista pode ter milhares de arquivos.',
@@ -535,6 +642,21 @@ export const TOOL_CATALOG: ToolDefinition[] = [
         }
       },
       required: ['url']
+    }
+  },
+  {
+    name: 'fork_repository',
+    description:
+      'Faz um fork de um repositório do github.com na conta do usuário (ou numa organização dele) e clona o fork, com o original como remote "upstream", como a aba Fork da tela Clonar. Se o usuário já tem um fork, clona esse em vez de criar outro. Não faz fork de repositório do próprio usuário. Use quando o usuário quiser contribuir com um projeto em que não pode fazer push. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        repo: { type: 'string', description: 'O repositório: "dono/nome" ou o endereço no github.com. Sem ele, o repositório aberto.' },
+        organization: { type: 'string', description: 'Organização onde criar o fork. Sem ela, na conta do usuário.' },
+        clone: { type: 'string', description: '"false" para só criar o fork, sem clonar. Padrão: "true".' },
+        folder: { type: 'string', description: 'Pasta base do clone, caminho absoluto, só se o usuário pedir uma. Sem ela, a pasta base de clones de sempre.' }
+      },
+      required: []
     }
   },
   {

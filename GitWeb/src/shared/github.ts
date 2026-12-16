@@ -84,6 +84,64 @@ export interface PullRequestComment {
   createdAt: string
 }
 
+export type IssueState = 'open' | 'closed'
+/** Why an issue was closed: done, or won't be. */
+export type IssueCloseReason = 'completed' | 'not_planned'
+
+export interface Issue {
+  number: number
+  title: string
+  body: string | null
+  state: IssueState
+  stateReason: string | null
+  authorLogin: string
+  labels: string[]
+  assignees: string[]
+  comments: number
+  createdAt: string
+  htmlUrl: string
+}
+
+export interface IssueFilters {
+  state: IssueState | 'all'
+  /** Words to find in the title or body: any of them. */
+  terms?: string[]
+  /** Comma-separated label names, all required. */
+  labels?: string
+  assignee?: string
+  author?: string
+}
+
+export interface CreateIssueInput {
+  title: string
+  body?: string
+  labels?: string[]
+}
+
+/** One failed check on a commit, with what GitHub can say about why. */
+export interface CheckFailure {
+  name: string
+  url: string | null
+  /** The run's own title and summary, or a commit status's description. */
+  summary: string | null
+  /** Names of the job's steps that failed (GitHub Actions only). */
+  failedSteps: string[]
+  /** Errors the run pinned to files ("path:line message"). */
+  annotations: string[]
+  /** The part of the job's log around the error (GitHub Actions only). */
+  logExcerpt: string | null
+  /** Why the log could not be read, when it was looked for. */
+  logError: string | null
+}
+
+export interface CiFailureReport {
+  /** The commit the checks ran on. */
+  sha: string
+  /** Checks still queued or running. */
+  pending: string[]
+  failures: CheckFailure[]
+}
+
 /** A check run or a commit status on the PR's head commit, in one shape. */
 export interface PullRequestCheck {
   name: string

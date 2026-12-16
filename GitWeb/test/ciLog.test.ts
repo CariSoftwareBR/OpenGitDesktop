@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import { ciLogExcerpt } from '../src/shared/ciLog'
+
+const stamp = (line: string): string => `2026-12-16T13:00:00.1234567Z ${line}`
+
+describe('ciLogExcerpt', () => {
+  it('keeps the lines before the real error, without timestamps, colors or group markers', () => {
+    const log = [
+      ...Array.from({ length: 300 }, (_, i) => stamp(`setup line ${i}`)),
+      stamp('##[group]Run npm test'),
+      stamp('\x1b[31mFAIL\x1b[0m test/x.test.ts > adds'),
+      stamp('##[endgroup]'),
+      stamp('##[error]AssertionError: expected 2 to be 3'),
+      stamp('##[error]Process completed with exit code 1.'),
+      stamp('Post job cleanup.')
+    ].join('\n')
+    const excerpt = ciLogExcerpt(log)
+    expect(excerpt.startsWith('…\n')).toBe(true)
+    expect(excerpt).toContain('▸ Run npm test\nFAIL test/x.test.ts > adds\n##[error]AssertionError')
+    expect(excerpt.endsWith('##[error]Process completed with exit code 1.')).toBe(true)
+    expect(excerpt).not.toContain('2026-12-16T')
+    expect(excerpt).not.toContain('setup line 100')
+    expect(excerpt).not.toContain('Post job cleanup')
+  })
+
+  it('takes the end of a log with no error marker, and the end when it is too long', () => {
+    expect(ciLogExcerpt([stamp('a'), stamp('b'), ''].join('\n'))).toBe('a\nb')
+    const long = ciLogExcerpt(Array.from({ length: 50 }, (_, i) => `line ${i} ${'x'.repeat(40)}`).join('\n'), 100)
+    expect(long.startsWith('…\n')).toBe(true)
+    expect(long.endsWith(`line 49 ${'x'.repeat(40)}`)).toBe(true)
+    expect(long.length).toBeLessThanOrEqual(102)
+  })
+})
