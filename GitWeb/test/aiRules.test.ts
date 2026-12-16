@@ -52,13 +52,15 @@ describe('protected branches', () => {
 
   it('sends the workflow editor text as it is now, so Gitin never trusts an older version from the chat', () => {
     const base = { repoPath: 'C:/r', branch: 'x', upstream: null, statusLines: '', lastCommits: '' }
-    const context = formatRepoContext('pt-BR', { ...base, workflowDraft: { path: '.github/workflows/ci.yml', dirty: true, text: 'name: CI\non: push\n' } })
+    const context = formatRepoContext('pt-BR', { ...base, workflowDraft: { path: '.github/workflows/ci.yml', dirty: true, text: 'name: CI\non: push\n', gitinChanged: false } })
     expect(context).toContain('editor de workflow do GitHub Actions aberto (aba Actions) em .github/workflows/ci.yml, com alterações não salvas')
     expect(context).toContain('nunca o que você lembra da conversa')
+    expect(context).toContain('Nenhuma alteração sua está no editor agora')
     expect(context).toContain('```yaml\nname: CI\non: push\n```')
-    const big = formatRepoContext('pt-BR', { ...base, workflowDraft: { path: '', dirty: true, text: 'x'.repeat(20_000) } })
+    const big = formatRepoContext('pt-BR', { ...base, workflowDraft: { path: '', dirty: true, text: 'x'.repeat(20_000), gitinChanged: true } })
     expect(big).toContain('que você lê com read_workflow_draft')
     expect(big).not.toContain('xxxxxxxxxx')
+    expect(big).toContain('A sua última alteração está no editor agora')
     expect(formatRepoContext('pt-BR', base)).not.toContain('editor de workflow')
   })
 })

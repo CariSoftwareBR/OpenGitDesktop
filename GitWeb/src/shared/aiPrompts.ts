@@ -57,6 +57,8 @@ export interface WorkflowDraftContext {
   path: string
   dirty: boolean
   text: string
+  /** Gitin's last change is still on screen (not undone, discarded or edited over). */
+  gitinChanged: boolean
 }
 
 /**
@@ -74,9 +76,22 @@ function formatWorkflowDraft(language: AiLanguage, draft: WorkflowDraftContext |
     en: `- The user has the GitHub Actions workflow editor open (Actions tab) on ${file}${draft.dirty ? ', with unsaved changes' : ''}. To change the file, use edit_workflow_draft: the user sees the change right away. You do not save or commit this file, and do not offer to: the user saves it with the Save to repository button. The user may have changed, undone or discarded the text since earlier messages: what counts is the current text${shown ? ' below' : ', which you read with read_workflow_draft'}, never what you remember from the conversation. Before saying something is already done, check that text; if it is not, do it.`,
     es: `- El usuario tiene abierto el editor de workflows de GitHub Actions (pestaña Actions) en ${file}${draft.dirty ? ', con cambios sin guardar' : ''}. Para cambiar el archivo, usa edit_workflow_draft: el usuario ve el cambio al momento. Tú no guardas ni haces commit de ese archivo, y no lo ofrezcas: quien guarda es el usuario, con el botón Guardar en el repositorio. El usuario puede haber cambiado, deshecho o descartado el texto desde los mensajes anteriores: lo que vale es el texto actual${shown ? ' de abajo' : ', que lees con read_workflow_draft'}, nunca lo que recuerdas de la conversación. Antes de decir que algo ya está hecho, compruébalo en ese texto; si no está, hazlo.`
   })
-  if (!shown) return [intro]
+  // A fact, not advice: told only to "check", the model still answered from
+  // the chat that a change it made before (since discarded) was "already done".
+  const state = draft.gitinChanged
+    ? pick(language, {
+        'pt-BR': '- A sua última alteração está no editor agora (as linhas que você mudou aparecem marcadas para o usuário).',
+        en: '- Your last change is in the editor now (the lines you changed are marked for the user).',
+        es: '- Tu último cambio está en el editor ahora (las líneas que cambiaste aparecen marcadas para el usuario).'
+      })
+    : pick(language, {
+        'pt-BR': '- Nenhuma alteração sua está no editor agora: o texto é o do usuário. Se você mudou este arquivo antes nesta conversa, essa mudança foi desfeita ou descartada; para tê-la de novo, aplique outra vez com edit_workflow_draft.',
+        en: '- None of your changes is in the editor now: the text is the user\'s. If you changed this file earlier in this conversation, that change was undone or discarded; to have it again, apply it again with edit_workflow_draft.',
+        es: '- Ningún cambio tuyo está en el editor ahora: el texto es del usuario. Si cambiaste este archivo antes en esta conversación, ese cambio se deshizo o se descartó; para tenerlo otra vez, aplícalo de nuevo con edit_workflow_draft.'
+      })
+  if (!shown) return [intro, state]
   const label = pick(language, { 'pt-BR': 'Texto no editor agora:', en: 'Text in the editor now:', es: 'Texto en el editor ahora:' })
-  return [intro, label, '```yaml', draft.text.replace(/\n$/, ''), '```']
+  return [intro, state, label, '```yaml', draft.text.replace(/\n$/, ''), '```']
 }
 
 function formatProtectedBranches(language: AiLanguage, branches: string[]): string[] {

@@ -40,6 +40,7 @@ import {
   selectScmSkills,
   type AiLanguage,
   type ScmSkillId,
+  type WorkflowDraftContext,
   userRequestLabel
 } from '../../../shared/aiPrompts'
 import {
@@ -268,6 +269,11 @@ export function chatToolAiConfig(settings: AiSettings): ResolvedAiConfig {
   return reasoningEffortUnsupported.has(configKey(config)) ? resolveActiveConfig(settings, 'off') : config
 }
 
+function workflowDraftContext(): WorkflowDraftContext | null {
+  const { draft, beforeGitin } = useWorkflowDraftStore.getState()
+  return draft ? { ...draft, gitinChanged: beforeGitin !== null } : null
+}
+
 function buildRepoContext(language: AiLanguage): string {
   const repo = useRepoStore.getState()
   const branch = repo.branches.find((b) => b.isCurrent)?.name ?? repo.status?.branch ?? '?'
@@ -287,7 +293,7 @@ function buildRepoContext(language: AiLanguage): string {
     lastCommits,
     caseCollisions: repo.status?.caseCollisions,
     protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? [],
-    workflowDraft: useWorkflowDraftStore.getState().draft
+    workflowDraft: workflowDraftContext()
   })
 }
 

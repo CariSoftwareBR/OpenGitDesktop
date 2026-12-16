@@ -450,6 +450,7 @@ export function WorkflowEditor({
   const [name, setName] = useState('')
   const [template, setTemplate] = useState<WorkflowTemplateId>('node')
   const setPanelOpen = useAiStore((s) => s.setPanelOpen)
+  const clearChat = useAiStore((s) => s.clearChat)
   // The text lives in a store Gitin shares, so it can read and change it from the chat.
   const text = useWorkflowDraftStore((s) => s.draft?.text ?? '')
   const beforeGitin = useWorkflowDraftStore((s) => s.beforeGitin)
@@ -459,6 +460,10 @@ export function WorkflowEditor({
   const undoGitin = useWorkflowDraftStore((s) => s.undoGitin)
   const [original, setOriginal] = useState<string | null>(isNew ? null : '')
   const [loaded, setLoaded] = useState(isNew)
+  // The file's own line endings. The editor (and Gitin) work with \n, as a text
+  // area does; the file is written back with what it had, so a Windows checkout
+  // does not see every line change.
+  const [crlf, setCrlf] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [check, setCheck] = useState<WorkflowCheck | null>(null)
   const [saving, setSaving] = useState(false)
@@ -493,8 +498,10 @@ export function WorkflowEditor({
       .readRepoFile(repoPath, path)
       .then((content) => {
         if (!live) return
-        updateDraft({ text: content })
-        setOriginal(content)
+        const text = content.replace(/\r\n/g, '\n')
+        setCrlf(text !== content)
+        updateDraft({ text })
+        setOriginal(text)
         setLoaded(true)
       })
       .catch((err) => live && setLoadError(errorText(err)))
@@ -538,7 +545,7 @@ export function WorkflowEditor({
     setSaving(true)
     setSaveError(null)
     try {
-      await window.api.fs.writeRepoFile(repoPath, targetPath, text)
+      await window.api.fs.writeRepoFile(repoPath, targetPath, crlf ? text.replace(/\n/g, '\r\n') : text)
       setOriginal(text)
       setSavedPath(targetPath)
       await loadWorkflows()
@@ -558,7 +565,15 @@ export function WorkflowEditor({
         <div className="flex items-center gap-3">
           <h2 className="min-w-0 flex-1 text-headline font-semibold leading-tight text-primary-text">{isNew ? t.newWorkflow : t.editTitle(fileName)}</h2>
           {isAiConfigured(aiSettings, aiKey) && (
-            <button type="button" onClick={() => setPanelOpen(true)} title={t.askGitinEditorHint} className="btn-ghost h-8 shrink-0 gap-2 px-3 text-caption">
+            <button
+              type="button"
+              onClick={() => {
+                // A fresh conversation, as "explain changes" does: an older one may talk about
+                // a draft that was since undone or discarded, and Gitin trusts it over the screen.
+                clearChat()
+                setPanelOpen(true)
+              }}
+              title={t.askGitinEditorHint} className="btn-ghost h-8 shrink-0 gap-2 px-3 text-caption">
               <GitinFace size={20} /> {t.askGitinEditor}
             </button>
           )}
