@@ -432,7 +432,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
         query: {
           type: 'string',
           description:
-            'A busca, na sintaxe do GitHub: palavras e qualificadores como language:, topic:, stars:>100, user:, org:. Ex.: "nfe language:C#". Use várias palavras com OR para sinônimos: "nfe OR nf-e OR dfe language:C#".'
+            'A busca, na sintaxe do GitHub: palavras e qualificadores como language:, topic:, stars:>100, user:, org:. Cada palavra precisa aparecer no nome, na descrição ou nos tópicos do repositório, então use o mínimo de palavras: só o assunto, e a tecnologia pelo qualificador language: em vez de escrevê-la (para .NET, "nfe language:C#", não "nfe dotnet", que perde quem não escreve "dotnet"). Se vierem poucos resultados ou faltar um projeto conhecido, tire palavras e busque de novo.'
         },
         sort: {
           type: 'string',
