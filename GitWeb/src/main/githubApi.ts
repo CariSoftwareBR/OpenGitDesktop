@@ -15,6 +15,7 @@ import type {
   GitHubRepoSummary,
   GitHubNotification,
   GitHubUser,
+  GitHubUserSearchResult,
   GitHubUserSuggestion,
   MergeMethod,
   PullRequest,
@@ -30,6 +31,8 @@ import type {
   RepositoryInvitation,
   RepositoryOwner,
   RepositoryRole,
+  RepositorySearchResult,
+  RepositorySearchSort,
   RepositoryStar,
   ReviewDecision
 } from '../shared/github'
@@ -325,6 +328,42 @@ export async function listUserReposWithToken(host: string, token: string): Promi
   assertTypedHost(host)
   const repos = await requestAll<ApiRepo>(host, '/user/repos?per_page=100&sort=updated', token.trim())
   return repos.map(toRepo)
+}
+
+const REPO_SEARCH_MAX = 30
+
+/**
+ * Public repositories anywhere on the host, for questions that are not about
+ * the user's own. The query keeps GitHub's search qualifiers (language:,
+ * stars:>, topic:) on purpose: they are how a search gets narrowed. The search
+ * runs with the account's token, which would also bring the private ones it can
+ * see: is:public keeps them out.
+ */
+export async function searchRepositories(
+  host: string,
+  query: string,
+  sort: RepositorySearchSort,
+  limit: number
+): Promise<RepositorySearchResult> {
+  const token = await requireToken(host)
+  const params = new URLSearchParams({ q: `${query} is:public`, per_page: String(Math.min(Math.max(1, limit), REPO_SEARCH_MAX)) })
+  if (sort !== 'best-match') params.set('sort', sort)
+  const found = await request<{ total_count: number; items: (ApiRepo & { stargazers_count: number; forks_count: number; html_url: string })[] }>(
+    host,
+    `/search/repositories?${params}`,
+    token
+  )
+  return {
+    total: found.total_count,
+    // updated_at, not the last push toRepo prefers: it is what sort=updated orders by.
+    items: found.items.map((repo) => ({
+      ...toRepo(repo),
+      updatedAt: repo.updated_at ?? null,
+      stars: repo.stargazers_count,
+      forks: repo.forks_count,
+      htmlUrl: repo.html_url
+    }))
+  }
 }
 
 // --- pull requests ---
@@ -1056,19 +1095,37 @@ const USER_SEARCH_LIMIT = 8
  * Accounts matching a login or profile name. GraphQL because the REST search
  * leaves the name out, and the name is how someone recognizes the right person.
  */
-export async function searchUsers(host: string, query: string): Promise<GitHubUserSuggestion[]> {
+export async function searchUsers(host: string, query: string): Promise<GitHubUserSearchResult> {
   const token = await requireToken(host)
   const { search } = await graphql<{
-    search: { nodes: ({ login?: string; name?: string | null; avatarUrl?: string } | null)[] }
+    search: { userCount: number; nodes: ({ login?: string; name?: string | null; avatarUrl?: string } | null)[] }
   }>(
     host,
     token,
-    'query($q: String!, $first: Int!) { search(query: $q, type: USER, first: $first) { nodes { ... on User { login name avatarUrl } } } }',
+    'query($q: String!, $first: Int!) { search(query: $q, type: USER, first: $first) { userCount nodes { ... on User { login name avatarUrl } } } }',
     { q: `${query} type:user`, first: USER_SEARCH_LIMIT }
   )
-  return search.nodes.flatMap((node) =>
-    node?.login ? [{ login: node.login, name: node.name || null, avatarUrl: node.avatarUrl ?? '' }] : []
-  )
+  return {
+    total: search.userCount,
+    users: search.nodes.flatMap((node) => (node?.login ? [{ login: node.login, name: node.name || null, avatarUrl: node.avatarUrl ?? '' }] : []))
+  }
+}
+
+/** The person with exactly this login, or null when there is none: a search only brings its best few matches. */
+export async function getUser(host: string, login: string): Promise<GitHubUserSuggestion | null> {
+  const token = await requireToken(host)
+  try {
+    const user = await request<{ login: string; name: string | null; avatar_url: string; type: string }>(
+      host,
+      `/users/${encodeURIComponent(login)}`,
+      token
+    )
+    // An organization has the same kind of login, but can't be a collaborator.
+    return user.type === 'User' ? { login: user.login, name: user.name || null, avatarUrl: user.avatar_url } : null
+  } catch (err) {
+    if (err instanceof GitHubApiError && err.status === 404) return null
+    throw err
+  }
 }
 
 /**

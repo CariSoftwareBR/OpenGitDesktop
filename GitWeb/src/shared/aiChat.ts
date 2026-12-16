@@ -423,6 +423,58 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     }
   },
   {
+    name: 'search_github_repositories',
+    description:
+      'Procura repositórios públicos em todo o GitHub, não só os do usuário: nome, dono, descrição, estrelas, forks, linguagem e data da última atualização. Use para "quais os maiores/mais usados repositórios de X?" ou para achar um projeto antes de clonar. Precisa de conta do GitHub conectada.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description:
+            'A busca, na sintaxe do GitHub: palavras e qualificadores como language:, topic:, stars:>100, user:, org:. Cada palavra precisa aparecer no nome, na descrição ou nos tópicos do repositório, então use o mínimo de palavras: só o assunto, e a tecnologia pelo qualificador language: em vez de escrevê-la (para .NET, "nfe language:C#", não "nfe dotnet", que perde quem não escreve "dotnet"). Se vierem poucos resultados ou faltar um projeto conhecido, tire palavras e busque de novo.'
+        },
+        sort: {
+          type: 'string',
+          description: 'Ordem: "stars" (os maiores), "forks", "updated" (atualizados mais recentemente) ou "best-match" (relevância, padrão).',
+          enum: ['best-match', 'stars', 'forks', 'updated']
+        },
+        limit: { type: 'string', description: 'Quantos trazer, de 1 a 30. Padrão: 10.' }
+      },
+      required: ['query']
+    }
+  },
+  {
+    name: 'find_github_user',
+    description:
+      'Procura contas de pessoas no GitHub pelo login ou pelo nome do perfil e devolve login e nome de cada uma. Com um repositório do GitHub aberto, diz também o acesso de cada uma a ele: dona, colaboradora (com o papel), convite pendente ou sem acesso; e marca a conta do próprio usuário. Só ofereça convidar quem está sem acesso. Para quem já tem acesso, diga isso e o papel; se fizer sentido para o pedido, sugira mudar o papel na tela Colaboradores. Use para confirmar o login certo de alguém antes de add_collaborator, ou quando o usuário pedir para achar uma pessoa no GitHub. Precisa de conta do GitHub conectada.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'O login (ex.: octocat, @octocat ou o endereço do perfil) ou o nome da pessoa.' }
+      },
+      required: ['query']
+    }
+  },
+  {
+    name: 'add_collaborator',
+    description:
+      'Convida uma pessoa para o repositório aberto no GitHub, como a tela Colaboradores. O GitHub manda um convite que ela precisa aceitar. Só administradores do repositório podem convidar. Se não tiver certeza do login, chame find_github_user antes. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        username: { type: 'string', description: 'O login da pessoa no GitHub (aceita @login ou o endereço do perfil).' },
+        role: {
+          type: 'string',
+          description:
+            'Permissão, só em repositórios de organização: "read", "triage", "write" (padrão do GitHub), "maintain" ou "admin". Em repositório pessoal não há papéis: omita.',
+          enum: ['read', 'triage', 'write', 'maintain', 'admin']
+        }
+      },
+      required: ['username']
+    }
+  },
+  {
     name: 'list_files',
     description:
       'Lista os arquivos do repositório aberto que podem ser lidos (versionados no git, mais os novos ainda não commitados). Arquivos ignorados pelo .gitignore nunca aparecem. Use um padrão para filtrar — sem ele a lista pode ter milhares de arquivos.',

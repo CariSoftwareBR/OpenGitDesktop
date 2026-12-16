@@ -4,7 +4,16 @@ import { looksLikeToolCall, parseTextualToolCall } from '../src/shared/aiChat'
 
 const onDisk = new Set<string>()
 const api = {
-  github: { mergePullRequest: vi.fn(async () => undefined), listPullRequests: vi.fn(), getPullRequest: vi.fn() },
+  github: {
+    mergePullRequest: vi.fn(async () => undefined),
+    listPullRequests: vi.fn(),
+    getPullRequest: vi.fn(),
+    getRepositoryCollaborators: vi.fn(),
+    searchUsers: vi.fn(async (): Promise<{ total: number; users: { login: string; name: string | null; avatarUrl: string }[] }> => ({ total: 0, users: [] })),
+    getUser: vi.fn(),
+    addCollaborator: vi.fn(),
+    searchRepositories: vi.fn()
+  },
   git: {
     remoteUrl: vi.fn(async (_path?: string): Promise<string> => 'https://github.com/acme/site.git'),
     branches: vi.fn(async () => []),
@@ -27,6 +36,8 @@ vi.stubGlobal('window', {
   matchMedia: (query: string) => ({ matches: query.includes('contrast') ? media.moreContrast : media.dark })
 })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
+// The inbox store (roles' names) keeps when stars were last seen.
+vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
 vi.mock('../src/renderer/src/lib/branchProtection', () => ({ directPushBlock: async () => null }))
 
 const { executeToolCall } = await import('../src/renderer/src/lib/ai/tools')
@@ -363,5 +374,191 @@ describe('clone_repository', () => {
       /^Repositório clonado em .*site e aberto no app\.$/
     )
     expect(cloneRepository).toHaveBeenCalledWith('https://github.com/acme/site.git', 'C:\\Git\\site')
+  })
+})
+
+describe('add_collaborator', () => {
+  const people = { ownerLogin: 'acme', canView: true, canAdminister: true, collaborators: [{ login: 'ana', avatarUrl: '', role: 'admin', direct: true }], invitations: [], invitationsError: null }
+  const prepare = async (args: Record<string, string>) => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    return prepareToolCall({ id: 'c', name: 'add_collaborator', arguments: args })
+  }
+  beforeEach(() => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' }, error: null, successMessage: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'org' })
+    // The exact account, not the best few of a search.
+    api.github.getUser.mockImplementation(async (_host: string, login: string) =>
+      login.toLowerCase() === 'pauloc' ? { login: 'PauloC', name: 'Paulo C', avatarUrl: '' } : null
+    )
+  })
+
+  it('shows the exact account and its role on a danger card', async () => {
+    const { toolSeverity } = await import('../src/renderer/src/lib/ai/tools')
+    expect(toolSeverity('add_collaborator')).toBe('danger')
+    const prepared = await prepare({ username: '@pauloc', role: 'maintain' })
+    expect(prepared.resolvedArgs).toEqual({ username: 'PauloC', role: 'maintain', remote: 'github.com/acme/site' })
+    expect(prepared.preview.fields.map((f) => f.value)).toEqual(['acme/site', '@PauloC (Paulo C)', 'Manutenção'])
+  })
+
+  it('leaves the role out on a personal repository', async () => {
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'user' })
+    const prepared = await prepare({ username: 'pauloc', role: 'admin' })
+    expect(prepared.resolvedArgs).toEqual({ username: 'PauloC', role: '', remote: 'github.com/acme/site' })
+    expect(prepared.preview.fields).toHaveLength(2)
+  })
+
+  it('refuses before the card what GitHub would refuse after it', async () => {
+    await expect(prepare({ username: 'ghost' })).rejects.toThrow(/Não achei a conta @ghost/)
+    await expect(prepare({ username: 'ana' })).rejects.toThrow(/já tem acesso direto/)
+    await expect(prepare({ username: 'pauloc', role: 'owner' })).rejects.toThrow(/Use role/)
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'org', canAdminister: false })
+    await expect(prepare({ username: 'pauloc' })).rejects.toThrow(/Só administradores/)
+  })
+
+  it('invites through the Colaboradores screen and reports what GitHub did', async () => {
+    api.github.addCollaborator.mockResolvedValue({
+      kind: 'invited',
+      invitation: { id: 1, login: 'PauloC', avatarUrl: null, role: 'write', createdAt: '', expired: false }
+    })
+    const result = await executeToolCall({ id: 'c', name: 'add_collaborator', arguments: { username: 'PauloC', role: '', remote: 'github.com/acme/site' } })
+    expect(api.github.addCollaborator).toHaveBeenCalledWith('github.com', 'acme', 'site', 'PauloC', undefined)
+    expect(result).toMatch(/PauloC/)
+  })
+
+  it('reads the list again before inviting, so someone added meanwhile is not demoted', async () => {
+    api.github.addCollaborator.mockClear()
+    // Between the card and the approval, PauloC became an admin.
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ...people,
+      ownerKind: 'org',
+      collaborators: [...people.collaborators, { login: 'PauloC', avatarUrl: '', role: 'admin', direct: true }]
+    })
+    await expect(executeToolCall({ id: 'c', name: 'add_collaborator', arguments: { username: 'PauloC', role: '', remote: 'github.com/acme/site' } })).rejects.toThrow(/já tem acesso direto/)
+    expect(api.github.addCollaborator).not.toHaveBeenCalled()
+  })
+
+  it('refuses rather than trust an old list it could not refresh', async () => {
+    await prepare({ username: 'pauloc' })
+    api.github.getRepositoryCollaborators.mockRejectedValue(new Error('rede fora'))
+    await expect(prepare({ username: 'pauloc' })).rejects.toThrow(/lista atual de colaboradores.*rede fora/)
+  })
+
+  it('does not invite into a repository opened after the card was approved', async () => {
+    api.github.addCollaborator.mockClear()
+    // The user opens another repository while the list is being read.
+    api.github.getRepositoryCollaborators.mockImplementation(async () => {
+      usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'outro' } } as never)
+      return { ...people, ownerKind: 'org' }
+    })
+    await expect(
+      executeToolCall({ id: 'c', name: 'add_collaborator', arguments: { username: 'PauloC', role: '', remote: 'github.com/acme/site' } })
+    ).rejects.toThrow(/não é mais github.com\/acme\/site/)
+    await expect(
+      executeToolCall({ id: 'c', name: 'add_collaborator', arguments: { username: 'PauloC', role: '', remote: 'github.com/acme/site' } })
+    ).rejects.toThrow(/não é mais/)
+    expect(api.github.addCollaborator).not.toHaveBeenCalled()
+  })
+
+  it('lets two reads of the list in one turn both succeed', async () => {
+    const { useCollaboratorStore } = await import('../src/renderer/src/store/collaboratorStore')
+    let first = true
+    api.github.getRepositoryCollaborators.mockImplementation(async () => {
+      // The first read answers after the second one.
+      if (first) {
+        first = false
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      return { ...people, ownerKind: 'org' }
+    })
+    const { load } = useCollaboratorStore.getState()
+    await expect(Promise.all([load(), load()])).resolves.toEqual([true, true])
+  })
+
+  it('warns on the card when the pending invitations could not be read', async () => {
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'org', invitationsError: 'Forbidden' })
+    const prepared = await prepare({ username: 'pauloc' })
+    expect(prepared.preview.warning).toMatch(/convites pendentes/)
+  })
+})
+
+describe('GitHub-wide searches', () => {
+  const found = (users: { login: string; name: string | null; avatarUrl: string }[]) => ({ total: users.length, users })
+
+  it('lists repositories with stars and links, sorted as asked', async () => {
+    api.github.searchRepositories.mockResolvedValue({
+      total: 42,
+      items: [
+        { fullName: 'acme/nfe', stars: 900, forks: 300, language: 'C#', updatedAt: '2026-12-01T00:00:00Z', archived: false, fork: false, description: 'NF-e', htmlUrl: 'https://github.com/acme/nfe' }
+      ]
+    })
+    const result = await executeToolCall({ id: 'c', name: 'search_github_repositories', arguments: { query: 'nfe language:C#', sort: 'stars', limit: '5' } })
+    expect(api.github.searchRepositories).toHaveBeenCalledWith('github.com', 'nfe language:C#', 'stars', 5)
+    expect(result).toContain('acme/nfe — 900 estrelas, 300 forks, C#, atualizado em 2026-12-01')
+    expect(result).toContain('https://github.com/acme/nfe')
+  })
+
+  it('finds people by a pasted profile address', async () => {
+    usePullRequestStore.setState({ remote: null, user: null } as never)
+    api.github.searchUsers.mockResolvedValue(found([{ login: 'octocat', name: 'The Octocat', avatarUrl: '' }]))
+    const result = await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'https://github.com/octocat' } })
+    expect(api.github.searchUsers).toHaveBeenCalledWith('github.com', 'octocat')
+    expect(result).toContain('@octocat (The Octocat)')
+  })
+
+  it('says when the search found more people than it shows', async () => {
+    usePullRequestStore.setState({ remote: null, user: null } as never)
+    api.github.searchUsers.mockResolvedValue({ total: 120, users: [{ login: 'ana', name: null, avatarUrl: '' }] })
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'ana' } }))
+    expect(result).toMatch(/^Pessoas no GitHub \(1 de 120 encontradas;/)
+  })
+
+  it('says what access each person already has to the open repository', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ownerLogin: 'acme',
+      ownerKind: 'org',
+      canView: true,
+      canAdminister: true,
+      collaborators: [
+        { login: 'paulo', avatarUrl: '', role: 'admin', direct: true },
+        { login: 'ana', avatarUrl: '', role: 'read', direct: false }
+      ],
+      invitations: [{ id: 1, login: 'bia', avatarUrl: null, role: 'write', createdAt: '', expired: false }],
+      invitationsError: null
+    })
+    api.github.searchUsers.mockResolvedValue(found(['Paulo', 'ana', 'bia', 'caio'].map((login) => ({ login, name: null, avatarUrl: '' }))))
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'paulo' } }))
+    expect(result).toContain('acme/site')
+    expect(result).toMatch(/@Paulo — é a conta conectada.* — já é colaboradora, papel Administrador$/m)
+    expect(result).toMatch(/@ana .* — já é colaboradora, papel Leitura \(vem da organização/)
+    expect(result).toMatch(/@bia .* — já tem convite pendente, papel Escrita$/m)
+    expect(result).toMatch(/@caio .* — sem acesso a este repositório$/m)
+  })
+
+  it('does not say "no access" when the pending invitations could not be read', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ownerLogin: 'acme', ownerKind: 'org', canView: true, canAdminister: true, collaborators: [], invitations: [], invitationsError: 'Forbidden'
+    })
+    api.github.searchUsers.mockResolvedValue(found([{ login: 'caio', name: null, avatarUrl: '' }]))
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'caio' } }))
+    expect(result).toMatch(/@caio .* — sem acesso direto; não deu para ler os convites pendentes/)
+  })
+
+  it('does not say "no access" to someone who cannot see the invitations', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ownerLogin: 'acme', ownerKind: 'org', canView: true, canAdminister: false, collaborators: [], invitations: [], invitationsError: null
+    })
+    api.github.searchUsers.mockResolvedValue(found([{ login: 'caio', name: null, avatarUrl: '' }]))
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'caio' } }))
+    expect(result).toMatch(/@caio .* — sem acesso direto; não deu para ler os convites pendentes/)
+  })
+
+  it('marks the signed-in account only for a repository on github.com, where the search runs', async () => {
+    usePullRequestStore.setState({ remote: { host: 'ghe.acme.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.searchUsers.mockResolvedValue(found([{ login: 'paulo', name: null, avatarUrl: '' }]))
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'paulo' } }))
+    expect(result).not.toContain('conta conectada')
   })
 })

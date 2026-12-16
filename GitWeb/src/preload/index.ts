@@ -71,11 +71,14 @@ import type {
   PublishRepositoryResult,
   AddCollaboratorResult,
   GitHubNotification,
+  GitHubUserSearchResult,
   GitHubUserSuggestion,
   ReceivedInvitation,
   RepositoryCollaborators,
   RepositoryOwner,
   RepositoryRole,
+  RepositorySearchResult,
+  RepositorySearchSort,
   RepositoryStar
 } from '../shared/github'
 import type { UpdateStatus } from '../shared/updates'
@@ -344,7 +347,10 @@ const api = {
     markNotificationRead: (host: string, threadId: string): Promise<void> => invoke('github:markNotificationRead', host, threadId),
     markAllNotificationsRead: (host: string, lastReadAt: string): Promise<void> => invoke('github:markAllNotificationsRead', host, lastReadAt),
     getRecentStars: (host: string): Promise<RepositoryStar[] | null> => invoke('github:getRecentStars', host),
-    searchUsers: (host: string, query: string): Promise<GitHubUserSuggestion[]> => invoke('github:searchUsers', host, query),
+    searchUsers: (host: string, query: string): Promise<GitHubUserSearchResult> => invoke('github:searchUsers', host, query),
+    getUser: (host: string, login: string): Promise<GitHubUserSuggestion | null> => invoke('github:getUser', host, login),
+    searchRepositories: (host: string, query: string, sort: RepositorySearchSort, limit: number): Promise<RepositorySearchResult> =>
+      invoke('github:searchRepositories', host, query, sort, limit),
     addCollaborator: (host: string, owner: string, repo: string, username: string, role?: RepositoryRole): Promise<AddCollaboratorResult> =>
       invoke('github:addCollaborator', host, owner, repo, username, role),
     removeCollaborator: (host: string, owner: string, repo: string, username: string): Promise<void> =>

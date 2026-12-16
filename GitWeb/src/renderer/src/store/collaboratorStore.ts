@@ -20,7 +20,8 @@ interface CollaboratorStoreState {
   /** Why the username in the form can't be invited; shown next to the field. */
   fieldError: string | null
 
-  load: () => Promise<void>
+  /** true when the list of the repository on screen was read now (by this read or a newer one that took over); false when it could not be. */
+  load: () => Promise<boolean>
   /** Resolves true when the person was invited or added, so the view can clear the field. */
   add: (input: string, role?: RepositoryRole) => Promise<boolean>
   remove: (login: string) => Promise<void>
@@ -52,6 +53,18 @@ function byLogin(a: RepositoryCollaborator, b: RepositoryCollaborator): number {
   return a.login.localeCompare(b.login, undefined, { sensitivity: 'base' })
 }
 
+/** The login to invite from what was typed, or why this person can't be invited to `data`'s repository. */
+export function checkNewCollaborator(input: string, data: RepositoryCollaborators | null): { login: string } | { error: string } {
+  const t = getT().collaborators
+  const login = normalizeGitHubUsername(input)
+  if (!login) return { error: input.trim().replace(/^@/, '').includes('@') ? t.emailNotAccepted : t.invalidUsername }
+  // Adding someone already here is a role change on GitHub's side, and the
+  // default role would quietly demote an admin.
+  if (data?.collaborators.some((c) => c.direct && sameLogin(c.login, login))) return { error: t.alreadyCollaborator(login) }
+  if (data?.invitations.some((i) => !i.expired && sameLogin(i.login, login))) return { error: t.alreadyInvited(login) }
+  return { login }
+}
+
 function currentSessionKey(): string | null {
   const { remote, user } = usePullRequestStore.getState()
   return remote && user ? sessionKeyOf(remote, user.login) : null
@@ -60,6 +73,8 @@ function currentSessionKey(): string | null {
 // A slower answer must not overwrite what came after it: a newer load, or a
 // write, whose result the older list doesn't know about yet.
 let loadGeneration = 0
+// The last read started, so one it overtook can answer with its outcome.
+let newestRead: { generation: number; read: Promise<boolean> } | null = null
 
 export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) => {
   /**
@@ -104,46 +119,49 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
 
     load: async () => {
       const { remote, user } = usePullRequestStore.getState()
-      if (!remote || !user) return
+      if (!remote || !user) return false
       const key = sessionKeyOf(remote, user.login)
       // Whatever a read returns now could predate the write in progress.
-      if (get().isSaving && get().sessionKey === key) return
+      if (get().isSaving && get().sessionKey === key) return false
       const generation = ++loadGeneration
       set((state) =>
         state.sessionKey === key
           ? { isLoading: true, loadError: null }
           : { sessionKey: key, data: null, isLoading: true, loadError: null, fieldError: null }
       )
-      try {
-        const data = await window.api.github.getRepositoryCollaborators(remote.host, remote.owner, remote.repo)
-        if (generation === loadGeneration) set({ data })
-      } catch (err) {
-        if (generation !== loadGeneration) return
-        if (get().data) usePullRequestStore.setState({ error: describeError(err) })
-        else set({ loadError: describeError(err) })
-      } finally {
-        if (generation === loadGeneration) set({ isLoading: false })
+      // Overtaken by a newer read (two tools in one turn), the answer is that one's, if it read this repository.
+      // Overtaken by a write, the list it read may predate it.
+      const overtaken = async (): Promise<boolean> => {
+        const newer = newestRead
+        return newer !== null && newer.generation > generation && (await newer.read) && get().sessionKey === key
       }
+      const read = (async (): Promise<boolean> => {
+        try {
+          const data = await window.api.github.getRepositoryCollaborators(remote.host, remote.owner, remote.repo)
+          if (generation !== loadGeneration) return overtaken()
+          set({ data })
+          return true
+        } catch (err) {
+          if (generation !== loadGeneration) return overtaken()
+          if (get().data) usePullRequestStore.setState({ error: describeError(err) })
+          else set({ loadError: describeError(err) })
+          return false
+        } finally {
+          if (generation === loadGeneration) set({ isLoading: false })
+        }
+      })()
+      newestRead = { generation, read }
+      return read
     },
 
     add: async (input, role) => {
       const t = getT().collaborators
-      const login = normalizeGitHubUsername(input)
-      if (!login) {
-        set({ fieldError: input.trim().replace(/^@/, '').includes('@') ? t.emailNotAccepted : t.invalidUsername })
+      const checked = checkNewCollaborator(input, get().data)
+      if ('error' in checked) {
+        set({ fieldError: checked.error })
         return false
       }
-      // Adding someone already here is a role change on GitHub's side, and the
-      // default role would quietly demote an admin.
-      const { data } = get()
-      if (data?.collaborators.some((c) => c.direct && sameLogin(c.login, login))) {
-        set({ fieldError: t.alreadyCollaborator(login) })
-        return false
-      }
-      if (data?.invitations.some((i) => !i.expired && sameLogin(i.login, login))) {
-        set({ fieldError: t.alreadyInvited(login) })
-        return false
-      }
+      const { login } = checked
 
       set({ fieldError: null })
       return save(async ({ remote, patch, reportSuccess }) => {

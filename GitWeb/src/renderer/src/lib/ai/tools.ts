@@ -9,7 +9,17 @@ import { directPushBlock } from '../branchProtection'
 import { describeFindings, SensitiveBlockedError, withheldForAi } from '../sensitive'
 import { useAppSettingsStore } from '../../store/appSettingsStore'
 import { DEFAULT_APP_SETTINGS, isProtectedBranch, type ColorSchemePreference } from '../../../../shared/settings'
-import { parseForkTarget, sanitizeRepositoryName, type PullRequest, type ReceivedInvitation } from '../../../../shared/github'
+import {
+  parseForkTarget,
+  REPOSITORY_ROLES,
+  sanitizeRepositoryName,
+  userSearchQuery,
+  type PullRequest,
+  type ReceivedInvitation,
+  type RepositoryRole,
+  type RepositorySearchSort
+} from '../../../../shared/github'
+import { checkNewCollaborator, sessionKeyOf, useCollaboratorStore } from '../../store/collaboratorStore'
 import type { InboxStoreState as InboxState } from '../../store/inboxStore'
 import { searchTerms } from '../../../../shared/historySearch'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
@@ -63,7 +73,9 @@ const DANGER_TOOLS = new Set([
   'push_tag',
   'publish_repository',
   // Grants access to someone's repository, which they see; a declined one is gone.
-  'answer_invitation'
+  'answer_invitation',
+  // Grants access to this repository, and GitHub emails the person the invitation.
+  'add_collaborator'
 ])
 const WRITE_TOOLS = new Set([
   'commit',
@@ -420,6 +432,18 @@ function requireGitHubRemote(): { host: string; owner: string; repo: string } {
     throw new Error(getT().tools.noGithubRemote)
   }
   return { host: pr.remote.host, owner: pr.remote.owner, repo: pr.remote.repo }
+}
+
+function remoteKey(remote: { host: string; owner: string; repo: string }): string {
+  return `${remote.host}/${remote.owner}/${remote.repo}`
+}
+
+/** Refuses when the GitHub repository open now is not `approved` (a remoteKey), the one shown on the card. */
+function requireApprovedRemote(approved: string | undefined): void {
+  const { remote } = usePullRequestStore.getState()
+  if (!approved || !remote || remoteKey(remote).toLowerCase() !== approved.toLowerCase()) {
+    throw new Error(getT().tools.collabRemoteChanged(approved ?? ''))
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1233,6 +1257,40 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           warning: accept ? t.inviteAcceptWarning : t.inviteDeclineWarning
         },
         resolvedArgs: { invitation_id: String(invitation.id), answer: a.answer }
+      }
+    }
+
+    case 'add_collaborator': {
+      const c = getT().collaborators
+      const { host, owner, repo } = requireGitHubRemote()
+      // The same list and rules as the Colaboradores screen, so the card only appears for an invitation that can go out.
+      // Read now, not an older copy: someone added since would be quietly demoted by the default role.
+      const fresh = await useCollaboratorStore.getState().load()
+      const { data, loadError } = useCollaboratorStore.getState()
+      if (!fresh || !data) throw new Error(t.collabListStale(loadError ?? usePullRequestStore.getState().error ?? t.noGithubRemote))
+      if (!data.canAdminister) throw new Error(c.readOnly)
+      const checked = checkNewCollaborator(a.username ?? '', data)
+      if ('error' in checked) throw new Error(checked.error)
+      const { login } = checked
+      if (a.role && !(REPOSITORY_ROLES as readonly string[]).includes(a.role)) throw new Error(t.collabRoleArg)
+      // A personal repository has no roles, and GitHub refuses one there.
+      const role = data.ownerKind === 'org' ? (a.role as RepositoryRole | undefined) : undefined
+      // A login that doesn't exist would only fail after approval; a mistyped one that does is shown with its name.
+      const person = await window.api.github.getUser(host, login)
+      if (!person) throw new Error(t.collabUserNotFound(login))
+      return {
+        preview: {
+          headline: t.collabHeadline,
+          fields: [
+            { label: t.fieldRemote, value: `${owner}/${repo}` },
+            { label: t.collabPerson, value: person.name ? `@${person.login} (${person.name})` : `@${person.login}` },
+            ...(data.ownerKind === 'org' ? [{ label: c.roleLabel, value: c.roles[role ?? 'write'] }] : [])
+          ],
+          // An empty list of invitations that could not be read says nothing about whether one is already out.
+          warning: data.invitationsError ? `${t.collabWarning} ${t.collabInvitesUnknown}` : t.collabWarning
+        },
+        // The repository on the card, so the invitation can't go to one opened after it.
+        resolvedArgs: { username: person.login, role: role ?? '', remote: remoteKey({ host, owner, repo }) }
       }
     }
 
@@ -2271,6 +2329,86 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const failed = useInboxStore.getState().error
       if (failed) throw new Error(failed)
       return a.answer === 'accept' ? getT().inbox.accepted(invitation.repoFullName) : getT().inbox.declined(invitation.repoFullName)
+    }
+
+    case 'search_github_repositories': {
+      const query = (a.query ?? '').trim()
+      if (!query) throw new Error(t.paramRequired('query'))
+      const sorts: RepositorySearchSort[] = ['stars', 'forks', 'updated']
+      const sort = sorts.find((s) => s === a.sort) ?? 'best-match'
+      const found = await window.api.github.searchRepositories('github.com', query, sort, Number(a.limit) || 10)
+      if (found.items.length === 0) return t.repoSearchNone(query)
+      const lines = [t.repoSearchHits(found.items.length, found.total)]
+      for (const r of found.items) {
+        lines.push(t.repoSearchLine(r.fullName, r.stars, r.forks, r.language ?? null, r.updatedAt?.slice(0, 10) ?? null, Boolean(r.archived), Boolean(r.fork)))
+        if (r.description) lines.push(`  ${truncate(r.description, 200)}`)
+        lines.push(`  ${r.htmlUrl}`)
+      }
+      return lines.join('\n')
+    }
+
+    case 'find_github_user': {
+      const query = userSearchQuery(a.query ?? '')
+      if (!query) throw new Error(t.paramRequired('query'))
+      // One snapshot of the open repository for the whole answer: the access read below and its label.
+      // Only on github.com, where the search runs: a login on another host is another account.
+      const { remote, user } = usePullRequestStore.getState()
+      const onGithub = remote?.host === 'github.com' && user ? { remote, user } : null
+      // The search and the access read don't depend on each other.
+      const [{ users: people, total }, accessRead] = await Promise.all([
+        window.api.github.searchUsers('github.com', query),
+        onGithub ? useCollaboratorStore.getState().load() : Promise.resolve(false)
+      ])
+      if (people.length === 0) return t.userSearchNone(query)
+      const same = (a: string | null | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase()
+      const lines = [t.userSearchHits(people.length, total)]
+      // Each person's access to the open repository, as the Colaboradores screen sees it, so the answer
+      // doesn't offer to invite someone already there.
+      let accessOf: ((login: string) => string) | null = null
+      if (onGithub) {
+        const repoName = `${onGithub.remote.owner}/${onGithub.remote.repo}`
+        const { data, loadError, sessionKey } = useCollaboratorStore.getState()
+        // The user may have opened another repository meanwhile: that list is not this one's.
+        const current = accessRead && sessionKey === sessionKeyOf(onGithub.remote, onGithub.user.login)
+        if (current && data?.canView) {
+          const { roleLabel } = await inboxModule()
+          accessOf = (login) => {
+            if (same(data.ownerLogin, login)) return t.accessOwner
+            const collaborator = data.collaborators.find((c) => same(c.login, login))
+            if (collaborator) return t.accessCollaborator(roleLabel(collaborator.role), collaborator.direct)
+            const invitation = data.invitations.find((i) => !i.expired && same(i.login, login))
+            if (invitation) return t.accessInvited(roleLabel(invitation.role))
+            // GitHub shows pending invitations to admins only: for anyone else an empty list says nothing.
+            return data.invitationsError || !data.canAdminister ? t.accessInvitesUnknown : t.accessNone
+          }
+          lines.push(t.accessHeader(repoName))
+        } else {
+          lines.push(t.accessUnknown(repoName, current && data ? t.accessHidden : (loadError ?? usePullRequestStore.getState().error ?? '')))
+        }
+      }
+      for (const p of people) {
+        const who = `@${p.login}${p.name ? ` (${p.name})` : ''}${same(onGithub?.user.login, p.login) ? t.userIsYou : ''}`
+        lines.push(`- ${who} — https://github.com/${p.login}${accessOf ? ` — ${accessOf(p.login)}` : ''}`)
+      }
+      return lines.join('\n')
+    }
+
+    case 'add_collaborator': {
+      const collaborators = useCollaboratorStore.getState()
+      // load() and the write both use the repository open when they start: it must still be the one on the card,
+      // before the read and after it, since nothing runs between the read's end and the write's start.
+      requireApprovedRemote(a.remote)
+      // The card may have waited: someone added meanwhile is caught by add()'s check on this fresh list, not demoted.
+      const fresh = await collaborators.load()
+      requireApprovedRemote(a.remote)
+      if (!fresh) {
+        throw new Error(t.collabListStale(useCollaboratorStore.getState().loadError ?? usePullRequestStore.getState().error ?? t.collabFailed))
+      }
+      if (!(await collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined))) {
+        // The store keeps a refusal for the screen's field and a failure for the shell's banner instead of throwing them.
+        throw new Error(useCollaboratorStore.getState().fieldError ?? usePullRequestStore.getState().error ?? t.collabFailed)
+      }
+      return usePullRequestStore.getState().successMessage ?? getT().collaborators.invited(a.username)
     }
 
     case 'clone_repository': {

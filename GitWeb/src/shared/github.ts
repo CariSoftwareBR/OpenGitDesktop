@@ -23,6 +23,14 @@ export interface GitHubRepoSummary {
   archived?: boolean
 }
 
+export type RepositorySearchSort = 'best-match' | 'stars' | 'forks' | 'updated'
+
+/** A GitHub-wide repository search: how many matched, and the page that came back. */
+export interface RepositorySearchResult {
+  total: number
+  items: (GitHubRepoSummary & { stars: number; forks: number; htmlUrl: string })[]
+}
+
 export type PullRequestState = 'open' | 'closed' | 'all'
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase'
@@ -255,6 +263,12 @@ export interface GitHubUserSuggestion {
   /** The profile name, when the person set one. It is what tells two similar logins apart. */
   name: string | null
   avatarUrl: string
+}
+
+/** A people search: how many accounts matched, and the few best of them that came back. */
+export interface GitHubUserSearchResult {
+  total: number
+  users: GitHubUserSuggestion[]
 }
 
 /** What to look up for the text in the field: the login in a pasted `@octocat` or URL, otherwise the words as typed. */

@@ -100,7 +100,15 @@ import { startDeviceFlow, pollDeviceFlow, cancelDeviceFlow, getOAuthAppInfo } fr
 import * as githubApi from './githubApi'
 import { reposNeedingFetch } from './remoteTips'
 import { isAppOrigin } from './security'
-import type { CreatePullRequestInput, ForkInput, MergeMethod, PublishRepositoryInput, PullRequestState, RepositoryRole } from '../shared/github'
+import type {
+  CreatePullRequestInput,
+  ForkInput,
+  MergeMethod,
+  PublishRepositoryInput,
+  PullRequestState,
+  RepositoryRole,
+  RepositorySearchSort
+} from '../shared/github'
 import { openDirectoryDialog } from './dialogs'
 import {
   addRecentRepositories,
@@ -460,6 +468,10 @@ export function registerIpcHandlers(): void {
   handle('github:markAllNotificationsRead', (_e, host: string, lastReadAt: string) => githubApi.markAllNotificationsRead(host, lastReadAt))
   handle('github:getRecentStars', (_e, host: string) => githubApi.getRecentStars(host))
   handle('github:searchUsers', (_e, host: string, query: string) => githubApi.searchUsers(host, query))
+  handle('github:getUser', (_e, host: string, login: string) => githubApi.getUser(host, login))
+  handle('github:searchRepositories', (_e, host: string, query: string, sort: RepositorySearchSort, limit: number) =>
+    githubApi.searchRepositories(host, query, sort, limit)
+  )
   handle('github:addCollaborator', (_e, host: string, owner: string, repo: string, username: string, role?: RepositoryRole) =>
     githubApi.addCollaborator(host, owner, repo, username, role)
   )
