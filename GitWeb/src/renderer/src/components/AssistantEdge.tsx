@@ -9,6 +9,8 @@ import { GitinFace, useGitinLife, useGitinMood, useGitinStatus } from './Gitin'
 const DRAG_START = 4
 
 const SPRING = 'cubic-bezier(0.32, 0.72, 0, 1)'
+/** The glide after a drop: .edge-orb[data-gliding]'s transform transition in global.css. */
+const GLIDE_MS = 560
 const EXPO = 'cubic-bezier(0.16, 1, 0.3, 1)'
 
 function lastReplyId(messages: ChatUiMessage[]): string | null {
@@ -79,6 +81,15 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   const [dragging, setDragging] = useState(false)
   // Let go: it glides to where it was dropped. Otherwise (a window resize) it follows at once.
   const [gliding, setGliding] = useState(false)
+  // Ends the glide on time, not on transitionend: that never comes when the transition is cut
+  // short (the chat opens and hides the orb mid-glide).
+  const glideTimer = useRef<number | undefined>(undefined)
+  function glide(on: boolean): void {
+    window.clearTimeout(glideTimer.current)
+    setGliding(on)
+    if (on) glideTimer.current = window.setTimeout(() => setGliding(false), GLIDE_MS)
+  }
+  useLayoutEffect(() => () => window.clearTimeout(glideTimer.current), [])
   const [areaWidth, setAreaWidth] = useState(0)
   const [closing, setClosing] = useState(false)
   const [shownOpen, setShownOpen] = useState(open)
@@ -175,7 +186,7 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
       if (Math.hypot(dx, dy) < DRAG_START) return
       d.moved = true
       setDragging(true)
-      setGliding(false)
+      glide(false)
     }
     const next = { right: d.from.right - dx, bottom: d.from.bottom - dy }
     d.last = d.measured ? clampOrb(next, d.measured.area, d.measured.orb) : next
@@ -201,7 +212,7 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
     // The element and the state say the same from here on, so the style prop below takes over cleanly.
     place(e.currentTarget, placed)
     // A glide only when it has somewhere to go: with no move, no transitionend would ever end it.
-    if (target.right !== d.last.right || target.bottom !== d.last.bottom) setGliding(true)
+    if (target.right !== d.last.right || target.bottom !== d.last.bottom) glide(true)
     setPosition(placed)
     if (dropped) saveOrbPosition(placed)
   }
@@ -214,9 +225,6 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
         className="edge-orb"
         data-dragging={dragging || undefined}
         data-gliding={gliding || undefined}
-        onTransitionEnd={(e) => {
-          if (e.propertyName === 'transform') setGliding(false)
-        }}
         // In the left half, the typing bubble goes on its right, inside the area.
         data-side={position && areaWidth > 0 && position.right > areaWidth / 2 ? 'left' : undefined}
         data-hidden={panelOpen || closing || undefined}
