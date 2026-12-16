@@ -36,6 +36,8 @@ import RepoPickerModal from '../components/RepoPickerModal'
 import CloneModal from '../components/CloneModal'
 import ConfirmDialog from '../components/ConfirmDialog'
 import RepoGroupSection, { REPO_DRAG_TYPE } from '../components/RepoGroupSection'
+import SegmentThumb from '../components/SegmentThumb'
+import { groupByOwner, loadRepoGrouping, remoteOwner, saveRepoGrouping, type RepoGrouping } from '../lib/repoOwners'
 import { useClickOutside } from '../lib/useClickOutside'
 import { useDragAutoScroll } from '../lib/useDragAutoScroll'
 import type {
@@ -294,6 +296,10 @@ function InitialView(): JSX.Element {
   const [moveTarget, setMoveTarget] = useState<string | null>(null)
   const [draggingPath, setDraggingPath] = useState<string | null>(null)
   const [ungroupedCollapsed, setUngroupedCollapsed] = useState(false)
+  const [grouping, setGrouping] = useState<RepoGrouping>(loadRepoGrouping)
+  // Owner of each repository's origin, read once per path for the automatic grouping.
+  const [owners, setOwners] = useState<Record<string, string | null>>({})
+  const [collapsedOwners, setCollapsedOwners] = useState<Set<string>>(() => new Set())
 
   // The page itself is the scroll container; without this a card at the bottom
   // cannot be dragged to a folder scrolled off the top.
@@ -303,6 +309,20 @@ function InitialView(): JSX.Element {
   useEffect(() => {
     loadRecentRepos()
   }, [loadRecentRepos])
+
+  const unreadOwnerPaths = grouping === 'auto' ? recentRepos.filter((r) => !(r.path in owners)).map((r) => r.path) : []
+  const unreadOwnersKey = unreadOwnerPaths.join('\n')
+  useEffect(() => {
+    if (!unreadOwnersKey) return
+    let live = true
+    const paths = unreadOwnersKey.split('\n')
+    void Promise.all(paths.map((path) => window.api.git.remoteUrl(path).then(remoteOwner, () => null))).then((found) => {
+      if (live) setOwners((known) => ({ ...known, ...Object.fromEntries(paths.map((path, i) => [path, found[i]])) }))
+    })
+    return () => {
+      live = false
+    }
+  }, [unreadOwnersKey])
 
   // Keep the bench honest while it sits open: files edited in another program,
   // a commit from the terminal, a pull in another tool. Local state (git status
@@ -465,7 +485,8 @@ function InitialView(): JSX.Element {
       // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
       <li
         key={repo.path}
-        draggable
+        // Only the user's own folders take a dragged repository.
+        draggable={grouping === 'manual'}
         onDragStart={(e) => {
           e.dataTransfer.setData(REPO_DRAG_TYPE, repo.path)
           e.dataTransfer.effectAllowed = 'move'
@@ -848,10 +869,31 @@ function InitialView(): JSX.Element {
                   className="field h-[34px] w-full py-0 pl-9"
                 />
               </label>
-              <button type="button" onClick={() => void handleCreateGroup()} disabled={isBusy} className="btn-ghost h-[34px] gap-1.5 px-2.5 text-caption">
-                <FolderPlus size={14} aria-hidden />
-                {t.newFolder}
-              </button>
+              <div className="clone-segmented w-auto" role="radiogroup" aria-label={t.groupingAria}>
+                <SegmentThumb activeKey={grouping} />
+                {(['manual', 'auto'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={grouping === value}
+                    title={value === 'auto' ? t.groupingAutoHint : undefined}
+                    onClick={() => {
+                      setGrouping(value)
+                      saveRepoGrouping(value)
+                    }}
+                    className="clone-segment px-3"
+                  >
+                    {value === 'manual' ? t.groupingManual : t.groupingAuto}
+                  </button>
+                ))}
+              </div>
+              {grouping === 'manual' && (
+                <button type="button" onClick={() => void handleCreateGroup()} disabled={isBusy} className="btn-ghost h-[34px] gap-1.5 px-2.5 text-caption">
+                  <FolderPlus size={14} aria-hidden />
+                  {t.newFolder}
+                </button>
+              )}
               {updatablePaths.length > 0 && (
                 <button
                   type="button"
@@ -894,6 +936,31 @@ function InitialView(): JSX.Element {
             ) : (
               <ul className="flex flex-col gap-0.5">{filtered.map(renderRepoCard)}</ul>
             )
+          ) : grouping === 'auto' ? (
+            <div className="-mx-2 flex flex-col gap-1">
+              {groupByOwner(recentRepos, owners).map(({ owner, repos }) => {
+                const key = owner?.toLowerCase() ?? ''
+                return (
+                  <RepoGroupSection
+                    key={key}
+                    id={null}
+                    name={owner ?? t.noRemoteOwner}
+                    count={repos.length}
+                    collapsed={collapsedOwners.has(key)}
+                    icon={owner ? Github : CloudOff}
+                    onToggleCollapsed={() =>
+                      setCollapsedOwners((open) => {
+                        const next = new Set(open)
+                        if (!next.delete(key)) next.add(key)
+                        return next
+                      })
+                    }
+                  >
+                    <ul className="flex flex-col gap-0.5">{repos.map(renderRepoCard)}</ul>
+                  </RepoGroupSection>
+                )
+              })}
+            </div>
           ) : (
             <div className="-mx-2 flex flex-col gap-1">
               {repoGroups.map((group) => (
