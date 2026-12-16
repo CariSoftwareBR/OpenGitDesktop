@@ -4,7 +4,15 @@ import { looksLikeToolCall, parseTextualToolCall } from '../src/shared/aiChat'
 
 const onDisk = new Set<string>()
 const api = {
-  github: { mergePullRequest: vi.fn(async () => undefined), listPullRequests: vi.fn(), getPullRequest: vi.fn() },
+  github: {
+    mergePullRequest: vi.fn(async () => undefined),
+    listPullRequests: vi.fn(),
+    getPullRequest: vi.fn(),
+    getRepositoryCollaborators: vi.fn(),
+    searchUsers: vi.fn(async (): Promise<{ login: string; name: string | null; avatarUrl: string }[]> => []),
+    addCollaborator: vi.fn(),
+    searchRepositories: vi.fn()
+  },
   git: {
     remoteUrl: vi.fn(async (_path?: string): Promise<string> => 'https://github.com/acme/site.git'),
     branches: vi.fn(async () => []),
@@ -363,5 +371,76 @@ describe('clone_repository', () => {
       /^Repositório clonado em .*site e aberto no app\.$/
     )
     expect(cloneRepository).toHaveBeenCalledWith('https://github.com/acme/site.git', 'C:\\Git\\site')
+  })
+})
+
+describe('add_collaborator', () => {
+  const people = { ownerLogin: 'acme', canView: true, canAdminister: true, collaborators: [{ login: 'ana', avatarUrl: '', role: 'admin', direct: true }], invitations: [], invitationsError: null }
+  const prepare = async (args: Record<string, string>) => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    return prepareToolCall({ id: 'c', name: 'add_collaborator', arguments: args })
+  }
+  beforeEach(() => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' }, error: null, successMessage: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'org' })
+    api.github.searchUsers.mockResolvedValue([
+      { login: 'PauloC', name: 'Paulo C', avatarUrl: '' },
+      { login: 'pauloc2', name: null, avatarUrl: '' }
+    ])
+  })
+
+  it('shows the exact account and its role on a danger card', async () => {
+    const { toolSeverity } = await import('../src/renderer/src/lib/ai/tools')
+    expect(toolSeverity('add_collaborator')).toBe('danger')
+    const prepared = await prepare({ username: '@pauloc', role: 'maintain' })
+    expect(prepared.resolvedArgs).toEqual({ username: 'PauloC', role: 'maintain' })
+    expect(prepared.preview.fields.map((f) => f.value)).toEqual(['acme/site', '@PauloC (Paulo C)', 'Manutenção'])
+  })
+
+  it('leaves the role out on a personal repository', async () => {
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'user' })
+    const prepared = await prepare({ username: 'pauloc', role: 'admin' })
+    expect(prepared.resolvedArgs).toEqual({ username: 'PauloC', role: '' })
+    expect(prepared.preview.fields).toHaveLength(2)
+  })
+
+  it('refuses before the card what GitHub would refuse after it', async () => {
+    await expect(prepare({ username: 'ghost' })).rejects.toThrow(/Não achei a conta @ghost/)
+    await expect(prepare({ username: 'ana' })).rejects.toThrow(/já tem acesso direto/)
+    await expect(prepare({ username: 'pauloc', role: 'owner' })).rejects.toThrow(/Use role/)
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'org', canAdminister: false })
+    await expect(prepare({ username: 'pauloc' })).rejects.toThrow(/Só administradores/)
+  })
+
+  it('invites through the Colaboradores screen and reports what GitHub did', async () => {
+    api.github.addCollaborator.mockResolvedValue({
+      kind: 'invited',
+      invitation: { id: 1, login: 'PauloC', avatarUrl: null, role: 'write', createdAt: '', expired: false }
+    })
+    const result = await executeToolCall({ id: 'c', name: 'add_collaborator', arguments: { username: 'PauloC', role: '' } })
+    expect(api.github.addCollaborator).toHaveBeenCalledWith('github.com', 'acme', 'site', 'PauloC', undefined)
+    expect(result).toMatch(/PauloC/)
+  })
+})
+
+describe('GitHub-wide searches', () => {
+  it('lists repositories with stars and links, sorted as asked', async () => {
+    api.github.searchRepositories.mockResolvedValue({
+      total: 42,
+      items: [
+        { fullName: 'acme/nfe', stars: 900, forks: 300, language: 'C#', updatedAt: '2026-12-01T00:00:00Z', archived: false, fork: false, description: 'NF-e', htmlUrl: 'https://github.com/acme/nfe' }
+      ]
+    })
+    const result = await executeToolCall({ id: 'c', name: 'search_github_repositories', arguments: { query: 'nfe language:C#', sort: 'stars', limit: '5' } })
+    expect(api.github.searchRepositories).toHaveBeenCalledWith('github.com', 'nfe language:C#', 'stars', 5)
+    expect(result).toContain('acme/nfe — 900 estrelas, 300 forks, C#, último push 2026-12-01')
+    expect(result).toContain('https://github.com/acme/nfe')
+  })
+
+  it('finds people by a pasted profile address', async () => {
+    api.github.searchUsers.mockResolvedValue([{ login: 'octocat', name: 'The Octocat', avatarUrl: '' }])
+    const result = await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'https://github.com/octocat' } })
+    expect(api.github.searchUsers).toHaveBeenCalledWith('github.com', 'octocat')
+    expect(result).toContain('@octocat (The Octocat)')
   })
 })

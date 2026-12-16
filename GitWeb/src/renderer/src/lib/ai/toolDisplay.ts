@@ -1,5 +1,8 @@
 import {
   CaseSensitive,
+  Contact,
+  Telescope,
+  UserPlus,
   SunMedium,
   SunMoon,
   ArrowDownToLine,
@@ -84,6 +87,9 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   search_pull_requests: ScanSearch,
   mark_messages_read: MailCheck,
   answer_invitation: MailPlus,
+  search_github_repositories: Telescope,
+  find_github_user: Contact,
+  add_collaborator: UserPlus,
   list_all_repos: FolderGit2,
   list_branches: GitBranch,
   list_branches_all_repos: GitBranch,

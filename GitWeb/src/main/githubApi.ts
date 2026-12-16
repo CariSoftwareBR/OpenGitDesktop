@@ -30,6 +30,8 @@ import type {
   RepositoryInvitation,
   RepositoryOwner,
   RepositoryRole,
+  RepositorySearchResult,
+  RepositorySearchSort,
   RepositoryStar,
   ReviewDecision
 } from '../shared/github'
@@ -325,6 +327,33 @@ export async function listUserReposWithToken(host: string, token: string): Promi
   assertTypedHost(host)
   const repos = await requestAll<ApiRepo>(host, '/user/repos?per_page=100&sort=updated', token.trim())
   return repos.map(toRepo)
+}
+
+const REPO_SEARCH_MAX = 30
+
+/**
+ * Public repositories anywhere on the host, for questions that are not about
+ * the user's own. The query keeps GitHub's search qualifiers (language:,
+ * stars:>, topic:) on purpose: they are how a search gets narrowed.
+ */
+export async function searchRepositories(
+  host: string,
+  query: string,
+  sort: RepositorySearchSort,
+  limit: number
+): Promise<RepositorySearchResult> {
+  const token = await requireToken(host)
+  const params = new URLSearchParams({ q: query, per_page: String(Math.min(Math.max(1, limit), REPO_SEARCH_MAX)) })
+  if (sort !== 'best-match') params.set('sort', sort)
+  const found = await request<{ total_count: number; items: (ApiRepo & { stargazers_count: number; forks_count: number; html_url: string })[] }>(
+    host,
+    `/search/repositories?${params}`,
+    token
+  )
+  return {
+    total: found.total_count,
+    items: found.items.map((repo) => ({ ...toRepo(repo), stars: repo.stargazers_count, forks: repo.forks_count, htmlUrl: repo.html_url }))
+  }
 }
 
 // --- pull requests ---

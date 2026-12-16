@@ -781,6 +781,10 @@ function installBrowserApiStub(): void {
           { login: 'anabeatriz', name: null, avatarUrl: '' }
         ].filter((u) => u.login.includes(q) || u.name?.toLowerCase().includes(q))
       },
+      searchRepositories: async () => {
+        if (!demoGithub()) throw new Error(GITHUB_UNAVAILABLE)
+        return { total: 0, items: [] }
+      },
       addCollaborator: async (_host, _owner, _repo, username, role) => {
         if (!demoGithub()) throw new Error(GITHUB_UNAVAILABLE)
         if (username.toLowerCase() === 'ghost-user') throw new Error(`O GitHub não encontrou ${username}, ou sua conta não pode gerenciar este repositório.`)

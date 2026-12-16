@@ -52,6 +52,18 @@ function byLogin(a: RepositoryCollaborator, b: RepositoryCollaborator): number {
   return a.login.localeCompare(b.login, undefined, { sensitivity: 'base' })
 }
 
+/** The login to invite from what was typed, or why this person can't be invited to `data`'s repository. */
+export function checkNewCollaborator(input: string, data: RepositoryCollaborators | null): { login: string } | { error: string } {
+  const t = getT().collaborators
+  const login = normalizeGitHubUsername(input)
+  if (!login) return { error: input.trim().replace(/^@/, '').includes('@') ? t.emailNotAccepted : t.invalidUsername }
+  // Adding someone already here is a role change on GitHub's side, and the
+  // default role would quietly demote an admin.
+  if (data?.collaborators.some((c) => c.direct && sameLogin(c.login, login))) return { error: t.alreadyCollaborator(login) }
+  if (data?.invitations.some((i) => !i.expired && sameLogin(i.login, login))) return { error: t.alreadyInvited(login) }
+  return { login }
+}
+
 function currentSessionKey(): string | null {
   const { remote, user } = usePullRequestStore.getState()
   return remote && user ? sessionKeyOf(remote, user.login) : null
@@ -128,22 +140,12 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
 
     add: async (input, role) => {
       const t = getT().collaborators
-      const login = normalizeGitHubUsername(input)
-      if (!login) {
-        set({ fieldError: input.trim().replace(/^@/, '').includes('@') ? t.emailNotAccepted : t.invalidUsername })
+      const checked = checkNewCollaborator(input, get().data)
+      if ('error' in checked) {
+        set({ fieldError: checked.error })
         return false
       }
-      // Adding someone already here is a role change on GitHub's side, and the
-      // default role would quietly demote an admin.
-      const { data } = get()
-      if (data?.collaborators.some((c) => c.direct && sameLogin(c.login, login))) {
-        set({ fieldError: t.alreadyCollaborator(login) })
-        return false
-      }
-      if (data?.invitations.some((i) => !i.expired && sameLogin(i.login, login))) {
-        set({ fieldError: t.alreadyInvited(login) })
-        return false
-      }
+      const { login } = checked
 
       set({ fieldError: null })
       return save(async ({ remote, patch, reportSuccess }) => {

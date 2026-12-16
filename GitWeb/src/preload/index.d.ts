@@ -75,6 +75,8 @@ import type {
   RepositoryCollaborators,
   RepositoryOwner,
   RepositoryRole,
+  RepositorySearchResult,
+  RepositorySearchSort,
   RepositoryStar
 } from '../shared/github'
 import type { UpdateStatus } from '../shared/updates'
@@ -268,6 +270,8 @@ export interface Api {
     getRecentStars: (host: string) => Promise<RepositoryStar[] | null>
     /** Accounts matching a login or profile name, for suggesting who to invite. */
     searchUsers: (host: string, query: string) => Promise<GitHubUserSuggestion[]>
+    /** Public repositories anywhere on the host; the query takes GitHub's search qualifiers. */
+    searchRepositories: (host: string, query: string, sort: RepositorySearchSort, limit: number) => Promise<RepositorySearchResult>
     /** Invites a person, or changes the role of one already there. */
     addCollaborator: (host: string, owner: string, repo: string, username: string, role?: RepositoryRole) => Promise<AddCollaboratorResult>
     removeCollaborator: (host: string, owner: string, repo: string, username: string) => Promise<void>

@@ -23,6 +23,14 @@ export interface GitHubRepoSummary {
   archived?: boolean
 }
 
+export type RepositorySearchSort = 'best-match' | 'stars' | 'forks' | 'updated'
+
+/** A GitHub-wide repository search: how many matched, and the page that came back. */
+export interface RepositorySearchResult {
+  total: number
+  items: (GitHubRepoSummary & { stars: number; forks: number; htmlUrl: string })[]
+}
+
 export type PullRequestState = 'open' | 'closed' | 'all'
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase'
