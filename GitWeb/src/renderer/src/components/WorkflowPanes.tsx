@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { CircleCheck, CircleX, ExternalLink, FileCode2, Loader2, Pause, Pencil, Play, Plus, RefreshCw, Undo2 } from 'lucide-react'
 import type { Workflow, WorkflowCheck, WorkflowDispatchForm } from '../../../shared/github'
 import { useActionsStore, WORKFLOWS_DIR, type WorkflowEntry } from '../store/actionsStore'
@@ -6,6 +6,7 @@ import { usePullRequestStore } from '../store/pullRequestStore'
 import { useRepoStore } from '../store/repoStore'
 import { isAiConfigured, useAiStore } from '../store/aiStore'
 import { useWorkflowDraftStore } from '../store/workflowDraftStore'
+import { changedLineNumbers } from '../../../shared/patch'
 import { useT } from '../lib/i18n'
 import { WORKFLOW_TEMPLATES, workflowFileName, type WorkflowTemplateId } from '../lib/workflowTemplates'
 import { draftWorkflow } from '../lib/ai/workflowDraft'
@@ -21,6 +22,8 @@ const TEMPLATE_IDS: WorkflowTemplateId[] = ['node', 'manual', 'schedule', 'blank
 /** How long typing pauses before the file is checked again. */
 const CHECK_DELAY_MS = 350
 const EDITOR_LINE_HEIGHT = 20
+/** The text area's top padding (py-2), where line 1 starts. */
+const EDITOR_PAD_Y = 8
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -341,9 +344,25 @@ export function WorkflowDetail({ entry, onEdit }: { entry: WorkflowEntry; onEdit
   )
 }
 
-/** A plain text area with line numbers: enough for a YAML file, and Tab indents instead of leaving the field. */
-function CodeArea({ value, onChange, errorLine, label }: { value: string; onChange: (value: string) => void; errorLine: number | null; label: string }): JSX.Element {
+/**
+ * A plain text area with line numbers: enough for a YAML file, and Tab indents instead of leaving the field.
+ * `marked` lines (the ones Gitin changed) get a tinted number and a band behind the text.
+ */
+function CodeArea({
+  value,
+  onChange,
+  errorLine,
+  marked,
+  label
+}: {
+  value: string
+  onChange: (value: string) => void
+  errorLine: number | null
+  marked: ReadonlySet<number>
+  label: string
+}): JSX.Element {
   const gutterRef = useRef<HTMLDivElement>(null)
+  const bandsRef = useRef<HTMLDivElement>(null)
   const lineCount = value.split('\n').length
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-default-border bg-midnight-base font-mono text-[12.5px] focus-within:border-command-blue">
@@ -351,18 +370,39 @@ function CodeArea({ value, onChange, errorLine, label }: { value: string; onChan
         {Array.from({ length: lineCount }, (_, i) => (
           <div
             key={i}
-            className={`px-3 ${i + 1 === errorLine ? 'bg-danger-red-soft text-danger-red' : 'text-[var(--color-diff-gutter-ink)]'}`}
+            className={`px-3 ${
+              i + 1 === errorLine
+                ? 'bg-danger-red-soft text-danger-red'
+                : marked.has(i + 1)
+                  ? 'bg-command-blue-soft text-command-blue'
+                  : 'text-[var(--color-diff-gutter-ink)]'
+            }`}
             style={{ height: EDITOR_LINE_HEIGHT, lineHeight: `${EDITOR_LINE_HEIGHT}px` }}
           >
             {i + 1}
           </div>
         ))}
       </div>
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+      {/* Behind the text: a textarea cannot colour single lines, so the bands are drawn under it and scroll with it. */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+        <div ref={bandsRef}>
+          {[...marked].map((line) => (
+            <div
+              key={line}
+              className="absolute inset-x-0 border-l-2 border-command-blue bg-command-blue-soft"
+              style={{ top: EDITOR_PAD_Y + (line - 1) * EDITOR_LINE_HEIGHT, height: EDITOR_LINE_HEIGHT }}
+            />
+          ))}
+        </div>
+      </div>
       <textarea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onScroll={(e) => {
-          if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop
+          const top = e.currentTarget.scrollTop
+          if (gutterRef.current) gutterRef.current.scrollTop = top
+          if (bandsRef.current) bandsRef.current.style.transform = `translateY(${-top}px)`
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Tab' || e.shiftKey) return
@@ -375,9 +415,10 @@ function CodeArea({ value, onChange, errorLine, label }: { value: string; onChan
         spellCheck={false}
         wrap="off"
         aria-label={label}
-        className="min-h-0 flex-1 resize-none bg-transparent py-2 pr-3 text-primary-text outline-none"
+        className="relative min-h-0 min-w-0 flex-1 resize-none bg-transparent py-2 pr-3 text-primary-text outline-none"
         style={{ lineHeight: `${EDITOR_LINE_HEIGHT}px` }}
       />
+      </div>
     </div>
   )
 }
@@ -411,7 +452,9 @@ export function WorkflowEditor({
   const setPanelOpen = useAiStore((s) => s.setPanelOpen)
   // The text lives in a store Gitin shares, so it can read and change it from the chat.
   const text = useWorkflowDraftStore((s) => s.draft?.text ?? '')
-  const gitinChanged = useWorkflowDraftStore((s) => s.beforeGitin !== null)
+  const beforeGitin = useWorkflowDraftStore((s) => s.beforeGitin)
+  const gitinChanged = beforeGitin !== null
+  const gitinLines = useMemo(() => new Set(beforeGitin === null ? [] : changedLineNumbers(beforeGitin, text)), [beforeGitin, text])
   const updateDraft = useWorkflowDraftStore((s) => s.update)
   const undoGitin = useWorkflowDraftStore((s) => s.undoGitin)
   const [original, setOriginal] = useState<string | null>(isNew ? null : '')
@@ -598,16 +641,22 @@ export function WorkflowEditor({
             <Loader2 size={13} className="animate-spin" aria-hidden />
           </p>
         ) : (
-          <CodeArea value={text} onChange={edit} errorLine={check && !check.ok ? check.line : null} label={targetPath || t.newWorkflow} />
+          <CodeArea value={text} onChange={edit} errorLine={check && !check.ok ? check.line : null} marked={gitinLines} label={targetPath || t.newWorkflow} />
         )}
       </div>
 
       {/* Right padding keeps the buttons clear of Gitin, who sits in the bottom-right corner (.edge-orb). */}
       <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-default-border py-3 pl-5 pr-[88px]">
         {gitinChanged && (
-          <button type="button" onClick={undoGitin} className="btn-ghost h-8 shrink-0 gap-1.5 px-2.5 text-caption">
-            <Undo2 size={14} aria-hidden /> {t.undoGitin}
-          </button>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-caption text-command-blue">
+              <span className="inline-block h-3 w-[3px] rounded-full bg-command-blue" aria-hidden />
+              {t.gitinChangedLines(gitinLines.size)}
+            </span>
+            <button type="button" onClick={undoGitin} className="btn-ghost h-8 gap-1.5 px-2.5 text-caption">
+              <Undo2 size={14} aria-hidden /> {t.undoGitin}
+            </button>
+          </span>
         )}
         {saved && savedPath ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 text-caption text-success-green">

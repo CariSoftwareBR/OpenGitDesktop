@@ -218,6 +218,18 @@ export function unifiedPreview(path: string, before: string, after: string): str
   return formatUnified(path, edits)
 }
 
+/** 1-based numbers of the lines in `after` that are new or changed since `before`. */
+export function changedLineNumbers(before: string, after: string): number[] {
+  const numbers: number[] = []
+  let line = 0
+  for (const edit of diffLines(splitLines(before), splitLines(after))) {
+    if (edit.kind === 'del') continue
+    line++
+    if (edit.kind === 'add') numbers.push(line)
+  }
+  return numbers
+}
+
 function diffLines(a: string[], b: string[]): LineEdit[] {
   let start = 0
   while (start < a.length && start < b.length && a[start] === b[start]) start++

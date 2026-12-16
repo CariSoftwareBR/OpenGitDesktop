@@ -584,13 +584,13 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'read_workflow_draft',
     description:
-      'Lê o workflow do GitHub Actions que o usuário está editando agora na aba Actions: o nome do arquivo, se há alterações não salvas, se o arquivo está válido (com a linha do erro, se houver) e o texto com as linhas numeradas. Use antes de explicar ou mudar o workflow, e de novo depois que o usuário mexer nele. Só funciona com o editor aberto.',
+      'Lê o workflow do GitHub Actions que o usuário está editando agora na aba Actions: o nome do arquivo, se há alterações não salvas, se o arquivo está válido (com a linha do erro, se houver) e o texto com as linhas numeradas. O texto atual também vai no contexto de cada mensagem; use esta ferramenta para ver a validação ou quando o arquivo for grande demais para ir no contexto. Só funciona com o editor aberto.',
     parameters: { type: 'object', properties: {}, required: [] }
   },
   {
     name: 'edit_workflow_draft',
     description:
-      'Troca o texto do workflow que está aberto no editor da aba Actions pelo conteúdo completo que você mandar. O usuário vê a mudança na hora, pode desfazer e só ele salva no repositório. Mande o arquivo inteiro (não um trecho), mantendo o que não precisava mudar. A resposta diz se o arquivo ficou válido; se não, corrija e mande de novo. Leia antes com read_workflow_draft. Roda sem cartão de aprovação: é só o rascunho na tela, nada é gravado.',
+      'Troca o texto do workflow que está aberto no editor da aba Actions pelo conteúdo completo que você mandar. O usuário vê a mudança na hora, pode desfazer e só ele salva no repositório. Mande o arquivo inteiro (não um trecho), mantendo o que não precisava mudar. A resposta diz se o arquivo ficou válido; se não, corrija e mande de novo. Parta do texto atual do editor, não de uma versão anterior da conversa. Roda sem cartão de aprovação: é só o rascunho na tela, nada é gravado.',
     parameters: {
       type: 'object',
       properties: {

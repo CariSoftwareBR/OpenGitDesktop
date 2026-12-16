@@ -47,19 +47,36 @@ export interface RepoContextInput {
   /** Settings › Ações da IA: branches the assistant may not commit to, push or rewrite. */
   protectedBranches?: string[]
   /** The workflow file open in the Actions editor, if any. */
-  workflowDraft?: { path: string; dirty: boolean } | null
+  workflowDraft?: WorkflowDraftContext | null
 }
 
-function formatWorkflowDraft(language: AiLanguage, draft: { path: string; dirty: boolean } | null | undefined): string[] {
+/** Past this, the draft is not copied into every request: the model reads it with read_workflow_draft. */
+export const WORKFLOW_DRAFT_CONTEXT_CHARS = 12_000
+
+export interface WorkflowDraftContext {
+  path: string
+  dirty: boolean
+  text: string
+}
+
+/**
+ * The open workflow editor, with its text as it is on screen right now. Sent
+ * on every request, because the user changes, undoes and discards the draft
+ * between messages, and the chat history alone would let the model claim a
+ * change that is no longer there.
+ */
+function formatWorkflowDraft(language: AiLanguage, draft: WorkflowDraftContext | null | undefined): string[] {
   if (!draft) return []
   const file = draft.path || pick(language, { 'pt-BR': 'um arquivo novo, ainda sem nome', en: 'a new file, not named yet', es: 'un archivo nuevo, todavía sin nombre' })
-  return [
-    pick(language, {
-      'pt-BR': `- O usuário está com o editor de workflow do GitHub Actions aberto (aba Actions) em ${file}${draft.dirty ? ', com alterações não salvas' : ''}. Para ajudar com ele, leia o que está no editor com read_workflow_draft e mude com edit_workflow_draft; o usuário vê a mudança na hora e salva quando quiser.`,
-      en: `- The user has the GitHub Actions workflow editor open (Actions tab) on ${file}${draft.dirty ? ', with unsaved changes' : ''}. To help with it, read what is in the editor with read_workflow_draft and change it with edit_workflow_draft; the user sees the change right away and saves when ready.`,
-      es: `- El usuario tiene abierto el editor de workflows de GitHub Actions (pestaña Actions) en ${file}${draft.dirty ? ', con cambios sin guardar' : ''}. Para ayudar, lee lo que hay en el editor con read_workflow_draft y cámbialo con edit_workflow_draft; el usuario ve el cambio al momento y guarda cuando quiera.`
-    })
-  ]
+  const shown = draft.text.length <= WORKFLOW_DRAFT_CONTEXT_CHARS
+  const intro = pick(language, {
+    'pt-BR': `- O usuário está com o editor de workflow do GitHub Actions aberto (aba Actions) em ${file}${draft.dirty ? ', com alterações não salvas' : ''}. Para mudar o arquivo, use edit_workflow_draft: o usuário vê a mudança na hora. Você não salva nem faz commit desse arquivo, e não ofereça: quem salva é o usuário, no botão Salvar no repositório. O usuário pode ter mudado, desfeito ou descartado o texto desde as mensagens anteriores: o que vale é o texto atual${shown ? ' abaixo' : ', que você lê com read_workflow_draft'}, nunca o que você lembra da conversa. Antes de dizer que algo já está feito, confira nesse texto; se não estiver, faça.`,
+    en: `- The user has the GitHub Actions workflow editor open (Actions tab) on ${file}${draft.dirty ? ', with unsaved changes' : ''}. To change the file, use edit_workflow_draft: the user sees the change right away. You do not save or commit this file, and do not offer to: the user saves it with the Save to repository button. The user may have changed, undone or discarded the text since earlier messages: what counts is the current text${shown ? ' below' : ', which you read with read_workflow_draft'}, never what you remember from the conversation. Before saying something is already done, check that text; if it is not, do it.`,
+    es: `- El usuario tiene abierto el editor de workflows de GitHub Actions (pestaña Actions) en ${file}${draft.dirty ? ', con cambios sin guardar' : ''}. Para cambiar el archivo, usa edit_workflow_draft: el usuario ve el cambio al momento. Tú no guardas ni haces commit de ese archivo, y no lo ofrezcas: quien guarda es el usuario, con el botón Guardar en el repositorio. El usuario puede haber cambiado, deshecho o descartado el texto desde los mensajes anteriores: lo que vale es el texto actual${shown ? ' de abajo' : ', que lees con read_workflow_draft'}, nunca lo que recuerdas de la conversación. Antes de decir que algo ya está hecho, compruébalo en ese texto; si no está, hazlo.`
+  })
+  if (!shown) return [intro]
+  const label = pick(language, { 'pt-BR': 'Texto no editor agora:', en: 'Text in the editor now:', es: 'Texto en el editor ahora:' })
+  return [intro, label, '```yaml', draft.text.replace(/\n$/, ''), '```']
 }
 
 function formatProtectedBranches(language: AiLanguage, branches: string[]): string[] {
