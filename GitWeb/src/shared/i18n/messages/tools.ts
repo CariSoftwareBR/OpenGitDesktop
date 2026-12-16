@@ -591,6 +591,9 @@ const ptBR = {
   prSearchByText: 'no título ou descrição',
   prSearchByCommits: (list: string) => `commits: ${list}`,
   prSearchTextFailed: (error: string) => `A busca no título e na descrição falhou: ${error}`,
+  prSearchHistoryFailed: (error: string) => `A busca nos commits deste repositório falhou: ${error}`,
+  prSearchLookupFailed: (failed: number, total: number, error: string) =>
+    `Não deu para saber de qual PR vieram ${failed} de ${total} commits (${error}): a lista pode estar incompleta.`,
   historyTerms: (terms: string) => `Termos: ${terms}`,
   historyPaths: (count: string, list: string) => `Pastas e arquivos com esses nomes (${count}): ${list}`,
   historyNoPaths: 'Nenhuma pasta ou arquivo com esses nomes: a busca foi só nas mensagens.',
@@ -1173,6 +1176,9 @@ const en: M = {
   prSearchByText: 'in the title or description',
   prSearchByCommits: (list) => `commits: ${list}`,
   prSearchTextFailed: (error) => `The title and description search failed: ${error}`,
+  prSearchHistoryFailed: (error) => `The search in this repository's commits failed: ${error}`,
+  prSearchLookupFailed: (failed, total, error) =>
+    `Couldn't tell which PR ${failed} of ${total} commits came through (${error}): the list may be incomplete.`,
   historyTerms: (terms) => `Terms: ${terms}`,
   historyPaths: (count, list) => `Folders and files with these names (${count}): ${list}`,
   historyNoPaths: 'No folder or file has these names: only the messages were searched.',
@@ -1763,6 +1769,9 @@ const es: M = {
   prSearchByText: 'en el título o la descripción',
   prSearchByCommits: (list) => `commits: ${list}`,
   prSearchTextFailed: (error) => `La búsqueda en el título y la descripción falló: ${error}`,
+  prSearchHistoryFailed: (error) => `La búsqueda en los commits de este repositorio falló: ${error}`,
+  prSearchLookupFailed: (failed, total, error) =>
+    `No se pudo saber de qué PR vinieron ${failed} de ${total} commits (${error}): la lista puede estar incompleta.`,
   historyTerms: (terms) => `Términos: ${terms}`,
   historyPaths: (count, list) => `Carpetas y archivos con esos nombres (${count}): ${list}`,
   historyNoPaths: 'Ninguna carpeta ni archivo tiene esos nombres: la búsqueda fue solo en los mensajes.',

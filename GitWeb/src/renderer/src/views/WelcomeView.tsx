@@ -67,6 +67,8 @@ export default function WelcomeView(): JSX.Element {
   // Folder
   const [folder, setFolder] = useState<string | null>(settings.lastCloneBaseFolder)
   const [check, setCheck] = useState<BaseFolderCheck | null>(null)
+  // Shown only while the folder it was about is still the one chosen.
+  const [folderError, setFolderError] = useState<{ folder: string; message: string } | null>(null)
   useEffect(() => {
     if (folder === null) void window.api.baseFolder.suggest().then(setFolder)
   }, [folder])
@@ -105,18 +107,25 @@ export default function WelcomeView(): JSX.Element {
     })()
   }, [])
 
-  async function testAi(provider: AiProvider): Promise<void> {
+  /**
+   * The test reads the saved settings and key, so the choice is saved first. One
+   * that doesn't work is undone (`undoKey` puts the key back first), so a closed
+   * app never keeps a half-set AI that looks ready.
+   */
+  async function testAi(provider: AiProvider, undoKey?: () => Promise<void>): Promise<void> {
     const base = useAiStore.getState().settings ?? original
     if (!base) return
     setAiTest({ state: 'testing' })
+    let ready = false
     try {
       await useAiStore.getState().saveSettings({ ...base, activeProvider: provider })
       await useAiStore.getState().testConnection()
       const { testResult: result, settings, apiKey } = useAiStore.getState()
       // Ready means Gitin can use it: a provider with no model (OpenRouter) answers the test but not the chat.
+      ready = Boolean(result?.ok) && isAiConfigured(settings, apiKey)
       setAiTest(
         result?.ok
-          ? isAiConfigured(settings, apiKey)
+          ? ready
             ? { state: 'ok' }
             : { state: 'failed', message: t.needsModel }
           : {
@@ -130,6 +139,9 @@ export default function WelcomeView(): JSX.Element {
         message: err instanceof Error ? err.message : String(err)
       })
     }
+    if (ready) return
+    await undoKey?.()
+    if (original) await useAiStore.getState().saveSettings(original)
   }
 
   function pickHarness(id: AiProvider): void {
@@ -138,8 +150,10 @@ export default function WelcomeView(): JSX.Element {
   }
 
   async function testKey(): Promise<void> {
-    await window.api.secrets.save(credentialKey(keyProvider), keyDraft.trim())
-    await testAi(keyProvider)
+    const key = credentialKey(keyProvider)
+    const previous = await window.api.secrets.get(key)
+    await window.api.secrets.save(key, keyDraft.trim())
+    await testAi(keyProvider, () => (previous ? window.api.secrets.save(key, previous) : window.api.secrets.delete(key)))
   }
 
   async function leaveAiForLater(): Promise<void> {
@@ -157,9 +171,14 @@ export default function WelcomeView(): JSX.Element {
   async function next(): Promise<void> {
     if (step === 'language' && settings.language === 'system') await updateSettings({ language: locale })
     if (step === 'folder' && check && folder) {
-      if (!check.exists) await window.api.baseFolder.create(check.path)
-      await updateSettings(rememberCloneBaseFolder(check.path, settings.cloneBaseFolders))
-      if (check.repositories.length > 0) await addRecentRepositories(check.repositories)
+      try {
+        if (!check.exists) await window.api.baseFolder.create(check.path)
+        await updateSettings(rememberCloneBaseFolder(check.path, settings.cloneBaseFolders))
+        if (check.repositories.length > 0) await addRecentRepositories(check.repositories)
+      } catch (err) {
+        setFolderError({ folder, message: err instanceof Error ? err.message : String(err) })
+        return
+      }
     }
     go(1)
   }
@@ -267,6 +286,7 @@ export default function WelcomeView(): JSX.Element {
                     {check.repositories.length > 0 ? t.found(check.repositories.length) : t.empty}
                   </CheckLine>
                 ) : null}
+                {folderError?.folder === folder && <CheckLine tone="bad">{folderError.message}</CheckLine>}
               </>
             )}
           </div>

@@ -149,6 +149,9 @@ export default function ReorganizeReposDialog({ open, onClose }: { open: boolean
     // Progress is played back at a readable pace: the main process is never held up,
     // only the list, and a folder still shows as moving for as long as its rename really takes.
     const step = Math.min(STEP_MS.max, Math.max(STEP_MS.min, STEP_MS.total / Math.max(1, plan.moves.length)))
+    // The floor makes a long list outrun the total: once the renames are done and
+    // the total has passed, what is left shows at once instead of keeping the dialog shut.
+    const startedAt = performance.now()
     const pending: RepoMoveProgress[] = []
     let finished = false
     const signal: { wake: (() => void) | null } = { wake: null }
@@ -163,7 +166,7 @@ export default function ReorganizeReposDialog({ open, onClose }: { open: boolean
           setStates((prev) => ({ ...prev, [next.from]: next.state }))
           if (next.state === 'moving') {
             setCurrent(next.from)
-            await sleep(step)
+            if (!finished || performance.now() - startedAt < STEP_MS.total) await sleep(step)
           }
           continue
         }

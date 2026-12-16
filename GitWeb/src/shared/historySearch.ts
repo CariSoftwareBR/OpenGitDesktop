@@ -35,9 +35,31 @@ export function searchTerms(text: string): string[] {
   return [...new Set(terms)].slice(0, MAX_TERMS)
 }
 
-/** Words of any text, camelCase and snake_case split: "Gitin's AiChatView" → ['gitin', 's', 'ai', 'chat', 'view']. */
+/** The text without accents, case kept: "Histórico" → "Historico". A term typed either way finds the other. */
+export function foldAccents(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}+/gu, '')
+}
+
+const ACCENTED: Record<string, string> = { a: 'áàâãäå', e: 'éèêë', i: 'íìîï', o: 'óòôõö', u: 'úùûü', c: 'ç', n: 'ñ' }
+
+/**
+ * An extended regular expression for git's --grep that finds the term with or
+ * without accents: "histórico" → "hist(o|ó|ò|…)rico". Alternation, not a
+ * bracket: git's regex reads bytes, and an accented letter is two.
+ */
+export function accentInsensitivePattern(term: string): string {
+  return [...foldAccents(term)]
+    .map((char) => {
+      const variants = ACCENTED[char.toLowerCase()]
+      if (!variants) return char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return `(${[char.toLowerCase(), ...variants, ...variants.toUpperCase()].join('|')})`
+    })
+    .join('')
+}
+
+/** Words of any text, camelCase and snake_case split, accents off: "Gitin's AiChatView" → ['gitin', 's', 'ai', 'chat', 'view']. */
 export function textWords(text: string): string[] {
-  return text
+  return foldAccents(text)
     .replace(/(\p{Ll}|\p{N})(\p{Lu})/gu, '$1 $2')
     .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, '$1 $2')
     .split(/[^\p{L}\p{N}]+/u)
@@ -69,7 +91,7 @@ export function messageMentions(message: string, terms: string[]): boolean {
 }
 
 function compact(text: string): string {
-  return text.toLowerCase().replace(/[\s._-]+/g, '')
+  return foldAccents(text).toLowerCase().replace(/[\s._-]+/g, '')
 }
 
 /** A term names a segment when its words are there in a row ("model picker" in ModelPicker), or it is the whole name. */

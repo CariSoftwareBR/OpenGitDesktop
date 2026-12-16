@@ -1842,18 +1842,29 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const repoPath = await requireCurrentRepo()
       const { host, owner, repo: repoName } = requireGitHubRemote()
       // Both sides at once: GitHub's text search, and the local commits that touched the matching paths.
+      // Either may fail alone; the other side still answers, and the failure is said.
+      const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
       const [byText, history] = await Promise.all([
         window.api.github.searchPullRequests(host, owner, repoName, terms).then(
           (found) => ({ found, error: null }),
-          (err: unknown) => ({ found: [], error: err instanceof Error ? err.message : String(err) })
+          (err: unknown) => ({ found: [], error: errorText(err) })
         ),
-        window.api.git.searchHistory(repoPath, terms.join(','), 20)
+        window.api.git.searchHistory(repoPath, terms.join(','), 20).then(
+          (found) => ({ ...found, error: null }),
+          (err: unknown) => ({ terms, paths: [], pathsCut: false, hits: [], error: errorText(err) })
+        )
       ])
-      // Which PR each commit came through. A commit pushed straight to the branch has none.
+      if (byText.error && history.error) throw new Error(byText.error)
+      // Which PR each commit came through. A commit pushed straight to the branch, or only local, has none;
+      // a lookup that failed is counted apart, so it doesn't read as "no PR".
+      const lookupErrors: string[] = []
       const viaCommits = await Promise.all(
         history.hits.map(async (hit) => ({
           hit,
-          prs: await window.api.github.pullRequestsForCommit(host, owner, repoName, hit.commit.hash).catch(() => [])
+          prs: await window.api.github.pullRequestsForCommit(host, owner, repoName, hit.commit.hash).catch((err: unknown) => {
+            lookupErrors.push(errorText(err))
+            return []
+          })
         }))
       )
       const found = new Map<number, { pr: PrLineFields; byText: boolean; commits: string[] }>()
@@ -1868,6 +1879,8 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const lines = [t.historyTerms(terms.join(', '))]
       if (history.paths.length > 0) lines.push(t.historyPaths(`${history.paths.length}${history.pathsCut ? '+' : ''}`, more(history.paths, 12)))
       if (byText.error) lines.push(t.prSearchTextFailed(byText.error))
+      if (history.error) lines.push(t.prSearchHistoryFailed(history.error))
+      if (lookupErrors.length > 0) lines.push(t.prSearchLookupFailed(lookupErrors.length, history.hits.length, lookupErrors[0]))
       if (found.size === 0) {
         lines.push(t.prSearchNone)
         return lines.join('\n')
