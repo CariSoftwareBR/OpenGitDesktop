@@ -1,12 +1,20 @@
 import { randomUUID } from 'crypto'
 import { existsSync, statSync } from 'fs'
-import { mkdir, readFile, readdir, rename, rmdir } from 'fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, rmdir } from 'fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path'
-import { getRemoteUrl } from './gitProcess'
+import { firstErrorLine, getRemoteUrl, readGit } from './gitProcess'
 import { listRecentRepositories, moveRecentRepositories } from './recentRepositories'
 import { scanForRepositories } from './repoScan'
 import { ownerFolders, parseRemoteUrl } from '../shared/remoteOwner'
-import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveFailure } from '../shared/repoOrganize'
+import { sleep } from '../shared/sleep'
+import type {
+  ReorganizePlan,
+  ReorganizeResult,
+  RepoCheckProblem,
+  RepoMove,
+  RepoMoveFailure,
+  RepoMoveProgress
+} from '../shared/repoOrganize'
 
 const RENAME_ATTEMPTS = 5
 const RENAME_RETRY_MS = 300
@@ -76,35 +84,19 @@ async function hasModuleWorktrees(gitDir: string): Promise<boolean> {
   return false
 }
 
-/** Worktrees also belong to nested repositories and submodules, not just the root. */
+/**
+ * Only the repository's own .git is read (submodules included, under .git/modules):
+ * walking the whole working tree took minutes on folders with large dependency trees.
+ */
 async function hasLinkedWorktrees(path: string): Promise<boolean> {
-  const pending = [path]
-  while (pending.length > 0) {
-    const dir = pending.pop()!
-    const entries = await readdir(dir, { withFileTypes: true })
-    for (const entry of entries) {
-      const child = join(dir, entry.name)
-      if (entry.name === '.git') {
-        let gitDir = child
-        if (!entry.isDirectory()) {
-          const match = /^gitdir:\s*(.+)$/m.exec(await readFile(child, 'utf8'))
-          if (!match) continue
-          gitDir = resolve(dir, match[1].trim())
-        }
-        // A linked checkout inside the folder has an absolute backlink too.
-        if (
-          existsSync(join(gitDir, 'commondir')) ||
-          await hasWorktreeRegistrations(gitDir) ||
-          await hasModuleWorktrees(gitDir)
-        ) return true
-      } else if (entry.isDirectory()) {
-        // Don't follow symlinks/junctions: moving the link doesn't move its target.
-        // Hidden/vendor folders still matter when checking what a rename carries.
-        pending.push(child)
-      }
-    }
+  let gitDir = join(path, '.git')
+  if (!statSync(gitDir).isDirectory()) {
+    const match = /^gitdir:\s*(.+)$/m.exec(await readFile(gitDir, 'utf8'))
+    if (!match) return false
+    gitDir = resolve(path, match[1].trim())
   }
-  return false
+  // The folder itself may be a linked checkout, with an absolute backlink.
+  return existsSync(join(gitDir, 'commondir')) || await hasWorktreeRegistrations(gitDir) || await hasModuleWorktrees(gitDir)
 }
 
 /** Folders above the target that are themselves repositories (the repository's own folder aside). */
@@ -185,10 +177,6 @@ export async function planReorganization(rootPath: string): Promise<ReorganizePl
   return plan
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((done) => setTimeout(done, ms))
-}
-
 function isLockError(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException)?.code
   return code === 'EBUSY' || code === 'EPERM' || code === 'EACCES'
@@ -249,22 +237,70 @@ async function moveRepository(move: RepoMove, root: string): Promise<void> {
   await removeEmptyFolders(dirname(move.from), root)
 }
 
+/** What Git sees in a repository, taken before the move and compared after it. */
+interface RepoSnapshot {
+  head: string | null
+  origin: string | null
+  /** Null when `git status` works; otherwise its first line of error. */
+  statusError: string | null
+}
+
+async function snapshot(path: string): Promise<RepoSnapshot> {
+  const [head, origin, status] = await Promise.all([
+    readGit(['rev-parse', '--verify', '--quiet', 'HEAD'], path),
+    getRemoteUrl(path).catch(() => null),
+    readGit(['status', '--porcelain', '--untracked-files=no'], path)
+  ])
+  return {
+    head: head.exitCode === 0 ? head.stdout.trim() : null,
+    origin,
+    statusError: status.exitCode === 0 ? null : firstErrorLine(status.stderr, `exit ${status.exitCode}`)
+  }
+}
+
+/** Looks at the repository in its new folder: the first thing that isn't as it was, or null when it all checks out. */
+async function checkMoved(move: RepoMove, before: RepoSnapshot | null): Promise<{ problem: RepoCheckProblem; detail?: string } | null> {
+  // After root/acme → root/acme/acme the old path is the account folder, so only a repository there counts.
+  if (existsSync(join(move.from, '.git'))) return { problem: 'leftBehind' }
+  try {
+    const top = await readGit(['rev-parse', '--show-toplevel'], move.to)
+    if (top.exitCode !== 0) return { problem: 'notRepository', detail: firstErrorLine(top.stderr, '') || undefined }
+    // Git reports the physical path: under a symlinked root (macOS /var → /private/var) only the real one matches.
+    const found = resolve(top.stdout.trim())
+    if (!samePath(found, move.to) && !samePath(found, await realpath(move.to))) {
+      return { problem: 'notRepository', detail: top.stdout.trim() }
+    }
+    if (!before) return null
+    const after = await snapshot(move.to)
+    if (after.head !== before.head) return { problem: 'headChanged' }
+    if (after.origin !== before.origin) return { problem: 'remoteChanged' }
+    // A status that already failed before the move isn't the move's doing.
+    if (after.statusError && !before.statusError) return { problem: 'statusFails', detail: after.statusError }
+    return null
+  } catch (err) {
+    return { problem: 'notRepository', detail: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 /**
  * Moves what the user confirmed. The plan is worked out again here rather than
  * trusted from the renderer, and a repository that no longer fits it stays put.
  * One failure never stops the rest; renames are atomic, so each repository is
- * either fully in the old place or fully in the new one.
+ * either fully in the old place or fully in the new one. Each moved repository
+ * is then checked in its new folder; one that doesn't check out is reported, not moved back.
  */
 export async function applyReorganization(
   rootPath: string,
-  confirmedMoves: RepoMove[]
-): Promise<Pick<ReorganizeResult, 'moved' | 'failed'>> {
+  confirmedMoves: RepoMove[],
+  onProgress: (progress: RepoMoveProgress) => void = () => {}
+): Promise<Pick<ReorganizeResult, 'moved' | 'failed' | 'suspect'>> {
   const plan = await planReorganization(rootPath)
   const planned = new Map(plan.moves.map((move) => [pathKey(move.from), move]))
-  const result: Pick<ReorganizeResult, 'moved' | 'failed'> = { moved: [], failed: [] }
+  const result: Pick<ReorganizeResult, 'moved' | 'failed' | 'suspect'> = { moved: [], failed: [], suspect: [] }
 
   const fail = (move: RepoMove, reason: RepoMoveFailure, detail?: string): void => {
     result.failed.push({ ...move, reason, detail })
+    onProgress({ from: move.from, state: 'failed' })
   }
 
   const confirmed = new Set<string>()
@@ -278,25 +314,39 @@ export async function applyReorganization(
   for (const move of plan.moves) {
     if (!confirmed.has(pathKey(move.from))) continue
     // Earlier moves may have failed: what looked clear in the plan may not be.
+    const inTheWay = repositoriesAboveTarget(plan.root, move)
     if (existsSync(move.to)) fail(move, 'targetExists')
-    else if (repositoriesAboveTarget(plan.root, move).length > 0) fail(move, 'ownerFolderIsRepo')
+    // Names the repository holding the account folder: it couldn't be moved out of the way.
+    else if (inTheWay.length > 0) fail(move, 'ownerFolderIsRepo', inTheWay[0])
     else {
+      onProgress({ from: move.from, state: 'moving' })
+      // Without a picture of before, the check still confirms Git finds the repository where it went.
+      const before = await snapshot(move.from).catch(() => null)
       try {
         await moveRepository(move, plan.root)
-        result.moved.push(move)
       } catch (err) {
         if (err instanceof StrandedRepositoryError) fail(move, 'stranded', err.location)
         else if (isLockError(err)) fail(move, 'inUse')
         else fail(move, 'other', err instanceof Error ? err.message : String(err))
+        continue
       }
+      result.moved.push(move)
+      onProgress({ from: move.from, state: 'checking' })
+      const issue = await checkMoved(move, before)
+      if (issue) result.suspect.push({ ...move, ...issue })
+      onProgress({ from: move.from, state: issue ? 'suspect' : 'moved' })
     }
   }
   return result
 }
 
 /** The folders have already changed when the recents are written, so that failing can't hide what moved. */
-export async function reorganizeRepositories(rootPath: string, confirmedMoves: RepoMove[]): Promise<ReorganizeResult> {
-  const result = await applyReorganization(rootPath, confirmedMoves)
+export async function reorganizeRepositories(
+  rootPath: string,
+  confirmedMoves: RepoMove[],
+  onProgress?: (progress: RepoMoveProgress) => void
+): Promise<ReorganizeResult> {
+  const result = await applyReorganization(rootPath, confirmedMoves, onProgress)
   try {
     return { ...result, recent: await moveRecentRepositories(result.moved) }
   } catch (err) {

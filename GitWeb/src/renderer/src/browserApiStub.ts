@@ -846,7 +846,8 @@ function installBrowserApiStub(): void {
     },
     repoOrganize: {
       plan: async (root) => ({ root, rootIsRepository: false, moves: [], alreadyOrganized: 0, skipped: [] }),
-      apply: async () => ({ moved: [], failed: [], recent: recentData() })
+      apply: async () => ({ moved: [], failed: [], suspect: [], recent: recentData() }),
+      onProgress: () => () => undefined
     },
     recentRepos: {
       list: async () => recentData(),

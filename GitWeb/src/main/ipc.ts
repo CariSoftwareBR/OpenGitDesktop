@@ -540,8 +540,11 @@ export function registerIpcHandlers(): void {
   )
 
   handle('repoOrganize:plan', (_e, rootPath: string) => planReorganization(rootPath))
-  handle('repoOrganize:apply', (_e, rootPath: string, confirmedMoves: RepoMove[]) =>
-    reorganizeRepositories(rootPath, confirmedMoves)
+  // Like the clone, progress goes only to the frame that asked for the moves.
+  handle('repoOrganize:apply', (event, rootPath: string, confirmedMoves: RepoMove[]) =>
+    reorganizeRepositories(rootPath, confirmedMoves, (progress) => {
+      if (!event.sender.isDestroyed()) event.sender.send('repoOrganize:progress', progress)
+    })
   )
   handle('recentRepos:list', () => listRecentRepositories())
   handle('recentRepos:add', (_e, path: string) => addRecentRepository(path))
