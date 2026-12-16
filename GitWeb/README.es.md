@@ -122,9 +122,9 @@ Cerrar sesión borra el token de esta máquina, pero la autorización del OAuth 
 
 El tool-calling nativo se trata de forma unificada: schema compatible con OpenAI para OpenAI/OpenRouter/Ollama/LM Studio/local y Anthropic Messages API para Claude. Para los providers que rechazan `tools`, la app recurre a un fallback textual: las herramientas van descritas en el prompt y la llamada se lee de la respuesta.
 
-### Harness local (Claude Code, Codex, opencode)
+### Harness local (Claude Code, Codex, opencode, Cursor, GitHub Copilot, Antigravity)
 
-Si uno de estos CLIs está instalado y con sesión iniciada, la app lo encuentra (PATH y las carpetas de instalación habituales, incluidos los shims de npm en Windows) y aparece como proveedor "(instalado)", sin clave de API ni URL. Cada pedido ejecuta el CLI una vez en modo no interactivo (`claude -p`, `codex exec`, `opencode run`), con el prompt por la entrada estándar y la respuesta leída del JSON que imprime (`GitWeb/src/main/harness.ts`).
+Si uno de estos CLIs está instalado y con sesión iniciada, la app lo encuentra (PATH y las carpetas de instalación habituales, incluidos los shims de npm en Windows) y aparece como proveedor "(instalado)", sin clave de API ni URL. Cada pedido ejecuta el CLI una vez en modo no interactivo (`claude -p`, `codex exec`, `opencode run`, `cursor-agent -p`, `copilot`, `agy -p`), con el prompt por la entrada estándar y la respuesta leída del JSON que imprime (`GitWeb/src/main/harness.ts`).
 
 Las herramientas propias del harness quedan desactivadas: lo que toca el repositorio sigue pasando por las herramientas de la app y sus tarjetas de aprobación, siempre por el fallback textual. En Codex, algunos modelos insisten en sus herramientas internas e ignoran ese protocolo; si el chat dice que la herramienta no está disponible, cambia de modelo.
 

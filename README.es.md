@@ -74,7 +74,7 @@ curl -fsSL https://raw.githubusercontent.com/CariSoftwareBR/OpenGitDesktop/main/
 
 <h3 align="center">Usa tu IA — o ninguna</h3>
 
-<img src="docs/readme/providers-es.svg" alt="Funciona con OpenAI, Claude, OpenRouter, Ollama o cualquier endpoint compatible con OpenAI, o sin clave de API con Claude Code, Codex u opencode instalado en tu equipo" width="100%">
+<img src="docs/readme/providers-es.svg" alt="Funciona con OpenAI, Claude, OpenRouter, Ollama o cualquier endpoint compatible con OpenAI, o sin clave de API con Claude Code, Codex, opencode, Cursor, GitHub Copilot o Antigravity instalado en tu equipo" width="100%">
 
 <br>
 <br>
@@ -84,5 +84,7 @@ curl -fsSL https://raw.githubusercontent.com/CariSoftwareBR/OpenGitDesktop/main/
 **Abre el repo. Pide el siguiente paso. Aprueba. Envía.**
 
 <sub>[Guía de instalación](INSTALL.md) · [Compilar desde el código](GitWeb/README.es.md) · [Cómo contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) · [Licencia GPLv2](LICENSE) · Hecho por [CariSoftwareBR](https://github.com/CariSoftwareBR)</sub>
+
+<sub>Los nombres y logos de terceros aparecen solo para ilustrar con qué herramientas funciona la app y pertenecen a sus respectivas empresas: OpenAI y Codex (OpenAI), Claude y Claude Code (Anthropic), GitHub Copilot (GitHub/Microsoft), Antigravity (Google), Cursor (Anysphere), OpenRouter (OpenRouter), Ollama (Ollama) y opencode (sus mantenedores). Todos los derechos sobre estas marcas son de sus dueños. OpenGitDesktop es un proyecto independiente, sin vínculo, patrocinio ni respaldo de ninguna de ellas.</sub>
 
 </div>
