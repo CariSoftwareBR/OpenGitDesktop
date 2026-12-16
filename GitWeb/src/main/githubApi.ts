@@ -1154,8 +1154,8 @@ export async function setIssueState(
 
 // A cancelled check also leaves the commit red, and saying nothing failed would hide it.
 const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled'])
-/** The log's end is where the error is; a bigger log is cut down to it before it is read line by line. */
-const LOG_TAIL_CHARS = 2_000_000
+/** The log's end is where the error is; of a bigger log only this much of the end is downloaded into memory. */
+const LOG_TAIL_BYTES = 2_000_000
 /** Pages of check runs read for one commit: past that, the report says it saw only part. */
 const MAX_CHECK_RUN_PAGES = 5
 /** Logs are read for the first few failures only: each one is a download. */
@@ -1171,17 +1171,17 @@ async function readJobLog(host: string, owner: string, repo: string, jobId: numb
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }
   })
   const location = response.headers.get('location')
-  if (response.status >= 300 && response.status < 400 && location) response = await httpFetch(location)
+  // Only the end is kept as it downloads: that is where the error is, and a log can be hundreds of MB.
+  if (response.status >= 300 && response.status < 400 && location) response = await httpFetch(location, undefined, { keepLastBytes: LOG_TAIL_BYTES })
   if (!response.ok) {
     throw new GitHubApiError(response.status === 404 || response.status === 410 ? tMain().github.ciLogGone : tMain().github.requestRejected(response.status), response.status)
   }
-  const log = await response.text()
-  return log.length > LOG_TAIL_CHARS ? log.slice(log.length - LOG_TAIL_CHARS) : log
+  return response.text()
 }
 
 async function describeFailedRun(host: string, owner: string, repo: string, run: ApiCheckRun, token: string, withDetails: boolean): Promise<CheckFailure> {
   const summary = [run.output?.title, run.output?.summary].filter(Boolean).join(' — ') || null
-  const failure: CheckFailure = { name: run.name, url: run.html_url, summary, failedSteps: [], annotations: [], logExcerpt: null, logError: null }
+  const failure: CheckFailure = { name: run.name, url: run.html_url, summary, failedSteps: [], annotations: [], annotationsLeftOut: 0, logExcerpt: null, logError: null }
   if (!withDetails) return failure
   const base = repositoryPath(owner, repo)
   const isActions = run.app?.slug === 'github-actions'
@@ -1200,10 +1200,11 @@ async function describeFailedRun(host: string, owner: string, repo: string, run:
     isActions ? readJobLog(host, owner, repo, run.id, token) : Promise.resolve(null)
   ])
   if (annotations.status === 'fulfilled') {
-    failure.annotations = annotations.value
-      .filter((a) => a.annotation_level === 'failure' && !isExitCodeNotice(a.message))
-      .slice(0, MAX_ANNOTATIONS)
-      .map((a) => `${a.path}${a.start_line ? `:${a.start_line}` : ''} ${a.message}`)
+    const failing = annotations.value.filter((a) => a.annotation_level === 'failure' && !isExitCodeNotice(a.message))
+    failure.annotations = failing.slice(0, MAX_ANNOTATIONS).map((a) => `${a.path}${a.start_line ? `:${a.start_line}` : ''} ${a.message}`)
+    // Failures past those shown, and any annotation not read at all (whose level is unknown).
+    const unread = Math.max(0, (run.output?.annotations_count ?? 0) - annotations.value.length)
+    failure.annotationsLeftOut = failing.length - failure.annotations.length + unread
   }
   if (job.status === 'fulfilled' && job.value) {
     failure.failedSteps = (job.value.steps ?? []).filter((step) => step.conclusion === 'failure').map((step) => step.name)
@@ -1242,7 +1243,7 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
   const failures = await Promise.all(failedRuns.map((r, i) => describeFailedRun(host, owner, repo, r, token, i < MAX_FAILURE_DETAILS)))
   for (const s of statuses.statuses) {
     if (s.state !== 'failure' && s.state !== 'error') continue
-    failures.push({ name: s.context, url: s.target_url, summary: s.description ?? null, failedSteps: [], annotations: [], logExcerpt: null, logError: null })
+    failures.push({ name: s.context, url: s.target_url, summary: s.description ?? null, failedSteps: [], annotations: [], annotationsLeftOut: 0, logExcerpt: null, logError: null })
   }
   return {
     sha: statuses.sha || latest[0]?.head_sha || ref,

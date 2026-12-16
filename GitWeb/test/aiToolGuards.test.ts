@@ -762,6 +762,7 @@ describe('read_ci_failure', () => {
           summary: null,
           failedSteps: ['Run tests'],
           annotations: ['src/a.ts:3 expected 2 to be 3'],
+          annotationsLeftOut: 4,
           logExcerpt: '##[error]AssertionError',
           logError: null
         }
@@ -772,6 +773,7 @@ describe('read_ci_failure', () => {
     expect(result).toContain('Checks de PR #9 (feature), commit abc1234')
     expect(result).toContain('Passos que falharam: Run tests')
     expect(result).toContain('- src/a.ts:3 expected 2 to be 3')
+    expect(result).toContain('até mais 4 anotações não mostradas')
     expect(result).toContain('```\n##[error]AssertionError\n```')
     expect(result).toContain('Ainda rodando: lint')
     expect(result).not.toContain('não foram lidos')

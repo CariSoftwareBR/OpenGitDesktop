@@ -2773,6 +2773,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         if (f.summary) lines.push(truncate(f.summary.trim(), 800))
         if (f.failedSteps.length > 0) lines.push(t.ciFailedSteps(f.failedSteps.join(', ')))
         if (f.annotations.length > 0) lines.push(t.ciAnnotations, ...f.annotations.map((n) => `- ${n}`))
+        if (f.annotationsLeftOut > 0) lines.push(t.ciAnnotationsLeftOut(f.annotationsLeftOut))
         if (f.logExcerpt) lines.push(t.ciLogHeader, '```', f.logExcerpt, '```')
         else if (f.logError) lines.push(t.ciLogError(f.logError))
         else if (!f.summary && f.annotations.length === 0) lines.push(t.ciNoDetails)

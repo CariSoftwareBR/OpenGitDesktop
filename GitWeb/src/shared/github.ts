@@ -134,6 +134,8 @@ export interface CheckFailure {
   failedSteps: string[]
   /** Errors the run pinned to files ("path:line message"). */
   annotations: string[]
+  /** Up to how many more annotations there are than those listed (not read, or past the ones shown). */
+  annotationsLeftOut: number
   /** The part of the job's log around the error (GitHub Actions only). */
   logExcerpt: string | null
   /** Why the log could not be read, when it was looked for. */

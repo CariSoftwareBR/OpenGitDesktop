@@ -127,3 +127,18 @@ describe('httpFetch retries on the other stack', () => {
     expect(chromium).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('httpFetch keepLastBytes', () => {
+  it('keeps only the end of a long body as it streams in', async () => {
+    const base = await serve((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      // Many chunks, so the older ones are dropped along the way.
+      for (let i = 0; i < 200; i++) res.write(`line ${String(i).padStart(3, '0')} ${'x'.repeat(1000)}\n`)
+      res.end('##[error]the end\n')
+    })
+    const text = await (await httpFetch(`${base}/log`, undefined, { keepLastBytes: 3000 })).text()
+    expect(text.length).toBe(3000)
+    expect(text.endsWith('##[error]the end\n')).toBe(true)
+    expect(text).not.toContain('line 000')
+  })
+})
