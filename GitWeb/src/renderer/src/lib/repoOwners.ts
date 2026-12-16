@@ -25,7 +25,11 @@ export function loadCollapsedOwners(): Set<string> {
 }
 
 export function saveCollapsedOwners(keys: Set<string>): void {
-  localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...keys]))
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...keys]))
+  } catch {
+    // Storage full or refused: the fold still works, it is just not remembered.
+  }
 }
 
 /**

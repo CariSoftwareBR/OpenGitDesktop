@@ -334,7 +334,13 @@ function InitialView(): JSX.Element {
       fresh,
       async (repo) => {
         // A folder that is gone has no remote to read.
-        const owner = repo.missing ? null : await window.api.git.remoteUrl(repo.path).then(remoteOwner, () => null)
+        const owner = repo.missing
+          ? null
+          : await window.api.git.remoteUrl(repo.path).then(remoteOwner, () => {
+              // A failed read (a drive not mounted yet) is asked again the next time the list changes.
+              ownersAsked.current.delete(repo.path)
+              return null
+            })
         if (mounted.current) setOwners((known) => ({ ...known, [repo.path]: owner }))
       },
       OWNER_READ_CONCURRENCY
@@ -974,14 +980,12 @@ function InitialView(): JSX.Element {
                     count={repos.length}
                     collapsed={collapsedOwners.has(key)}
                     icon={owner === null ? CloudOff : isGitHubOwner(owner) ? Github : Server}
-                    onToggleCollapsed={() =>
-                      setCollapsedOwners((open) => {
-                        const next = new Set(open)
-                        if (!next.delete(key)) next.add(key)
-                        saveCollapsedOwners(next)
-                        return next
-                      })
-                    }
+                    onToggleCollapsed={() => {
+                      const next = new Set(collapsedOwners)
+                      if (!next.delete(key)) next.add(key)
+                      setCollapsedOwners(next)
+                      saveCollapsedOwners(next)
+                    }}
                   >
                     <ul className="flex flex-col gap-0.5">{repos.map(renderRepoCard)}</ul>
                   </RepoGroupSection>
