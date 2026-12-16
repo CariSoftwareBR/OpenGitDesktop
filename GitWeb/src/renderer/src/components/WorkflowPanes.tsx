@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { CircleCheck, CircleX, ExternalLink, FileCode2, Loader2, Pause, Pencil, Play, Plus, RefreshCw } from 'lucide-react'
+import { CircleCheck, CircleX, ExternalLink, FileCode2, Loader2, Pause, Pencil, Play, Plus, RefreshCw, Undo2 } from 'lucide-react'
 import type { Workflow, WorkflowCheck, WorkflowDispatchForm } from '../../../shared/github'
 import { useActionsStore, WORKFLOWS_DIR, type WorkflowEntry } from '../store/actionsStore'
 import { usePullRequestStore } from '../store/pullRequestStore'
 import { useRepoStore } from '../store/repoStore'
 import { isAiConfigured, useAiStore } from '../store/aiStore'
+import { useWorkflowDraftStore } from '../store/workflowDraftStore'
 import { useT } from '../lib/i18n'
 import { WORKFLOW_TEMPLATES, workflowFileName, type WorkflowTemplateId } from '../lib/workflowTemplates'
 import { draftWorkflow } from '../lib/ai/workflowDraft'
@@ -407,7 +408,12 @@ export function WorkflowEditor({
   const isNew = path === null
   const [name, setName] = useState('')
   const [template, setTemplate] = useState<WorkflowTemplateId>('node')
-  const [text, setText] = useState(isNew ? WORKFLOW_TEMPLATES.node : '')
+  const setPanelOpen = useAiStore((s) => s.setPanelOpen)
+  // The text lives in a store Gitin shares, so it can read and change it from the chat.
+  const text = useWorkflowDraftStore((s) => s.draft?.text ?? '')
+  const gitinChanged = useWorkflowDraftStore((s) => s.beforeGitin !== null)
+  const updateDraft = useWorkflowDraftStore((s) => s.update)
+  const undoGitin = useWorkflowDraftStore((s) => s.undoGitin)
   const [original, setOriginal] = useState<string | null>(isNew ? null : '')
   const [loaded, setLoaded] = useState(isNew)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -421,12 +427,21 @@ export function WorkflowEditor({
 
   const fileName = isNew ? workflowFileName(name) : (path ?? '').slice(WORKFLOWS_DIR.length + 1)
   const targetPath = isNew ? (fileName ? `${WORKFLOWS_DIR}/${fileName}` : '') : (path ?? '')
-  const taken = isNew && !savedPath && !!targetPath && (workflows ?? []).some((w) => w.path.toLowerCase() === targetPath.toLowerCase())
+  const taken = isNew && savedPath !== targetPath && !!targetPath && (workflows ?? []).some((w) => w.path.toLowerCase() === targetPath.toLowerCase())
   const dirty = original === null ? true : text !== original
+  // Saved, and nothing changed since (by the user or by Gitin).
+  const saved = savedPath !== null && !dirty
 
   useEffect(() => {
-    onDirtyChange(dirty && !savedPath)
-  }, [dirty, savedPath, onDirtyChange])
+    const { open, close } = useWorkflowDraftStore.getState()
+    open({ path: '', text: isNew ? WORKFLOW_TEMPLATES.node : '', dirty: isNew })
+    return close
+  }, [isNew])
+
+  useEffect(() => {
+    onDirtyChange(dirty)
+    updateDraft({ path: targetPath, dirty })
+  }, [dirty, targetPath, onDirtyChange, updateDraft])
 
   useEffect(() => {
     if (isNew || !repoPath || !path) return
@@ -435,7 +450,7 @@ export function WorkflowEditor({
       .readRepoFile(repoPath, path)
       .then((content) => {
         if (!live) return
-        setText(content)
+        updateDraft({ text: content })
         setOriginal(content)
         setLoaded(true)
       })
@@ -443,7 +458,7 @@ export function WorkflowEditor({
     return () => {
       live = false
     }
-  }, [isNew, repoPath, path])
+  }, [isNew, repoPath, path, updateDraft])
 
   useEffect(() => {
     let live = true
@@ -457,8 +472,7 @@ export function WorkflowEditor({
   }, [text])
 
   function edit(next: string): void {
-    setText(next)
-    setSavedPath(null)
+    updateDraft({ text: next })
     setSaveError(null)
   }
 
@@ -493,12 +507,19 @@ export function WorkflowEditor({
     }
   }
 
-  const canSave = loaded && !!repoPath && !!targetPath && !taken && dirty && check?.ok === true && !saving && !savedPath
+  const canSave = loaded && !!repoPath && !!targetPath && !taken && dirty && check?.ok === true && !saving
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <header className="flex shrink-0 flex-col gap-3 border-b border-default-border px-5 py-4">
-        <h2 className="text-headline font-semibold leading-tight text-primary-text">{isNew ? t.newWorkflow : t.editTitle(fileName)}</h2>
+        <div className="flex items-center gap-3">
+          <h2 className="min-w-0 flex-1 text-headline font-semibold leading-tight text-primary-text">{isNew ? t.newWorkflow : t.editTitle(fileName)}</h2>
+          {isAiConfigured(aiSettings, aiKey) && (
+            <button type="button" onClick={() => setPanelOpen(true)} title={t.askGitinEditorHint} className="btn-ghost h-8 shrink-0 gap-2 px-3 text-caption">
+              <GitinFace size={20} /> {t.askGitinEditor}
+            </button>
+          )}
+        </div>
         {isNew && (
           <>
             <div className="flex flex-col gap-1.5">
@@ -508,10 +529,7 @@ export function WorkflowEditor({
               <input
                 id={`${baseId}-name`}
                 value={name}
-                onChange={(e) => {
-                  setName(e.target.value)
-                  setSavedPath(null)
-                }}
+                onChange={(e) => setName(e.target.value)}
                 placeholder={t.fileNamePlaceholder}
                 className="field max-w-md"
               />
@@ -586,7 +604,12 @@ export function WorkflowEditor({
 
       {/* Right padding keeps the buttons clear of Gitin, who sits in the bottom-right corner (.edge-orb). */}
       <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-default-border py-3 pl-5 pr-[88px]">
-        {savedPath ? (
+        {gitinChanged && (
+          <button type="button" onClick={undoGitin} className="btn-ghost h-8 shrink-0 gap-1.5 px-2.5 text-caption">
+            <Undo2 size={14} aria-hidden /> {t.undoGitin}
+          </button>
+        )}
+        {saved && savedPath ? (
           <span className="flex min-w-0 flex-1 items-center gap-2 text-caption text-success-green">
             <CircleCheck size={14} className="shrink-0" aria-hidden />
             <span className="min-w-0">{t.savedHint(savedPath)}</span>
@@ -607,7 +630,7 @@ export function WorkflowEditor({
         ) : (
           <span className="flex-1" />
         )}
-        {savedPath ? (
+        {saved ? (
           <>
             <button type="button" onClick={onClose} className="btn-secondary">
               {t.close}

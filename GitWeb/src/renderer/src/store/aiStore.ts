@@ -53,6 +53,7 @@ import {
 import { listModels, sendToolAwareChatRequest, sendChatRequest, abortChatRequest, type ChatMessage } from '../lib/ai/providers'
 import { AiRuleBlockedError, prepareToolCall, executeToolCall, toolSeverity, type ToolPreview } from '../lib/ai/tools'
 import { useAppSettingsStore } from './appSettingsStore'
+import { useWorkflowDraftStore } from './workflowDraftStore'
 import type { AiActionDecision, AiActionOutcome } from '../../../shared/aiActionLog'
 import { toToolOutput, type ToolVisual } from '../lib/ai/toolVisuals'
 import { useRepoStore } from './repoStore'
@@ -285,7 +286,8 @@ function buildRepoContext(language: AiLanguage): string {
     statusLines,
     lastCommits,
     caseCollisions: repo.status?.caseCollisions,
-    protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? []
+    protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? [],
+    workflowDraft: useWorkflowDraftStore.getState().draft
   })
 }
 

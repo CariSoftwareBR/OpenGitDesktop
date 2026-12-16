@@ -46,6 +46,20 @@ export interface RepoContextInput {
   caseCollisions?: CaseCollision[]
   /** Settings › Ações da IA: branches the assistant may not commit to, push or rewrite. */
   protectedBranches?: string[]
+  /** The workflow file open in the Actions editor, if any. */
+  workflowDraft?: { path: string; dirty: boolean } | null
+}
+
+function formatWorkflowDraft(language: AiLanguage, draft: { path: string; dirty: boolean } | null | undefined): string[] {
+  if (!draft) return []
+  const file = draft.path || pick(language, { 'pt-BR': 'um arquivo novo, ainda sem nome', en: 'a new file, not named yet', es: 'un archivo nuevo, todavía sin nombre' })
+  return [
+    pick(language, {
+      'pt-BR': `- O usuário está com o editor de workflow do GitHub Actions aberto (aba Actions) em ${file}${draft.dirty ? ', com alterações não salvas' : ''}. Para ajudar com ele, leia o que está no editor com read_workflow_draft e mude com edit_workflow_draft; o usuário vê a mudança na hora e salva quando quiser.`,
+      en: `- The user has the GitHub Actions workflow editor open (Actions tab) on ${file}${draft.dirty ? ', with unsaved changes' : ''}. To help with it, read what is in the editor with read_workflow_draft and change it with edit_workflow_draft; the user sees the change right away and saves when ready.`,
+      es: `- El usuario tiene abierto el editor de workflows de GitHub Actions (pestaña Actions) en ${file}${draft.dirty ? ', con cambios sin guardar' : ''}. Para ayudar, lee lo que hay en el editor con read_workflow_draft y cámbialo con edit_workflow_draft; el usuario ve el cambio al momento y guarda cuando quiera.`
+    })
+  ]
 }
 
 function formatProtectedBranches(language: AiLanguage, branches: string[]): string[] {
@@ -160,6 +174,7 @@ export function formatRepoContext(language: AiLanguage, repo: RepoContextInput):
     `- ${labels.branch}: ${repo.branch}`,
     `- ${labels.upstream}: ${upstreamInfo}`,
     ...formatProtectedBranches(language, repo.protectedBranches ?? []),
+    ...formatWorkflowDraft(language, repo.workflowDraft),
     '',
     labels.status,
     repo.statusLines || labels.clean,

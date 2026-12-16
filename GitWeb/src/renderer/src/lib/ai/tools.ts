@@ -1,6 +1,7 @@
 import { useRepoStore } from '../../store/repoStore'
 import { validateBranchName } from '../branchName'
 import { usePullRequestStore } from '../../store/pullRequestStore'
+import { useWorkflowDraftStore, type WorkflowDraft } from '../../store/workflowDraftStore'
 import { chatToolAiConfig, getActiveAiConfig } from '../../store/aiStore'
 import { generateCommitMessage } from './commitMessage'
 import { decisionsToChoices, generateConflictResolution } from './conflictResolution'
@@ -469,6 +470,25 @@ function assertManageable(person: RepositoryCollaborator, data: RepositoryCollab
   const lock = collaboratorLock(person, { canAdminister: data.canAdminister, owner: data.ownerLogin, viewer })
   if (lock === 'notAdmin') throw new Error(getT().collaborators.readOnly)
   if (lock) throw new Error(getT().tools.collabLocked[lock](person.login))
+}
+
+/** Lines prefixed with their number ("12 | text"), the way the model reads files. */
+function numberLines(lines: string[], first = 1): string {
+  const width = String(first + lines.length - 1).length
+  return lines.map((line, i) => `${String(first + i).padStart(width)} | ${line}`).join('\n')
+}
+
+/** The workflow open in the Actions editor; refuses when none is. */
+function requireWorkflowDraft(): WorkflowDraft {
+  const draft = useWorkflowDraftStore.getState().draft
+  if (!draft) throw new Error(getT().tools.workflowDraftClosed)
+  return draft
+}
+
+async function describeWorkflowCheck(text: string): Promise<string> {
+  const t = getT().tools
+  const check = await window.api.github.checkWorkflowFile(text)
+  return check.ok ? t.workflowDraftValid : t.workflowDraftInvalid(check.line ? t.workflowDraftLine(check.line) : '', check.message)
 }
 
 /** Logins compare without case, as GitHub does. */
@@ -1305,6 +1325,22 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'get_theme':
       return { preview: { headline: t.themeCurrentHeadline, fields: [] }, resolvedArgs: a }
+
+    case 'read_workflow_draft':
+      requireWorkflowDraft()
+      return { preview: { headline: t.workflowDraftReadHeadline, fields: [] }, resolvedArgs: a }
+
+    // Not in WRITE_TOOLS: it changes only the unsaved text on screen, which the
+    // user sees, can undo, and alone can save.
+    case 'edit_workflow_draft': {
+      const draft = requireWorkflowDraft()
+      const content = typeof a.content === 'string' ? a.content : ''
+      if (!content.trim()) throw new Error(t.workflowDraftEmpty)
+      return {
+        preview: { headline: t.workflowDraftEditHeadline, fields: [{ label: t.workflowDraftFile, value: draft.path || t.workflowDraftNew }] },
+        resolvedArgs: { content }
+      }
+    }
 
     // Not in WRITE_TOOLS: a display preference, not the repository, so it runs
     // without an approval card.
@@ -2496,6 +2532,24 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       ].join('\n')
     }
 
+    case 'read_workflow_draft': {
+      const draft = requireWorkflowDraft()
+      return [
+        t.workflowDraftHeader(draft.path || t.workflowDraftNew, draft.dirty),
+        await describeWorkflowCheck(draft.text),
+        '```yaml',
+        numberLines(draft.text.split('\n')),
+        '```'
+      ].join('\n')
+    }
+
+    case 'edit_workflow_draft': {
+      const content = String(a.content).replace(/\r\n/g, '\n')
+      const text = content.endsWith('\n') ? content : `${content}\n`
+      if (!useWorkflowDraftStore.getState().setByGitin(text)) throw new Error(t.workflowDraftClosed)
+      return t.workflowDraftEdited(await describeWorkflowCheck(text))
+    }
+
     case 'get_theme': {
       const chosen = (useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS).colorScheme
       const shown = resolveTheme(chosen)
@@ -2861,9 +2915,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         throw new Error(t.invalidRange(end, start))
       }
 
-      const slice = allLines.slice(start - 1, end)
-      const width = String(end).length
-      const numbered = slice.map((line, i) => `${String(start + i).padStart(width)} | ${line}`).join('\n')
+      const numbered = numberLines(allLines.slice(start - 1, end), start)
 
       const body = truncate(numbered, settings.maxDiffChars)
       const lines = [t.fileLines(a.path, start, end, total), '```', body, '```']

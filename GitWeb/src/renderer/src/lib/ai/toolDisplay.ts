@@ -1,5 +1,6 @@
 import {
   BookOpenText,
+  FilePenLine,
   Bug,
   CaseSensitive,
   CircleCheckBig,
@@ -107,6 +108,8 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   comment_issue: MessageSquarePlus,
   set_issue_state: CircleCheckBig,
   read_ci_failure: Bug,
+  read_workflow_draft: FileSearch,
+  edit_workflow_draft: FilePenLine,
   list_all_repos: FolderGit2,
   list_branches: GitBranch,
   list_branches_all_repos: GitBranch,
