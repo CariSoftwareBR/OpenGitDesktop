@@ -423,6 +423,30 @@ describe('add_collaborator', () => {
     expect(api.github.addCollaborator).toHaveBeenCalledWith('github.com', 'acme', 'site', 'PauloC', undefined)
     expect(result).toMatch(/PauloC/)
   })
+
+  it('reads the list again before inviting, so someone added meanwhile is not demoted', async () => {
+    api.github.addCollaborator.mockClear()
+    // Between the card and the approval, PauloC became an admin.
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ...people,
+      ownerKind: 'org',
+      collaborators: [...people.collaborators, { login: 'PauloC', avatarUrl: '', role: 'admin', direct: true }]
+    })
+    await expect(executeToolCall({ id: 'c', name: 'add_collaborator', arguments: { username: 'PauloC', role: '' } })).rejects.toThrow(/já tem acesso direto/)
+    expect(api.github.addCollaborator).not.toHaveBeenCalled()
+  })
+
+  it('refuses rather than trust an old list it could not refresh', async () => {
+    await prepare({ username: 'pauloc' })
+    api.github.getRepositoryCollaborators.mockRejectedValue(new Error('rede fora'))
+    await expect(prepare({ username: 'pauloc' })).rejects.toThrow(/lista atual de colaboradores.*rede fora/)
+  })
+
+  it('warns on the card when the pending invitations could not be read', async () => {
+    api.github.getRepositoryCollaborators.mockResolvedValue({ ...people, ownerKind: 'org', invitationsError: 'Forbidden' })
+    const prepared = await prepare({ username: 'pauloc' })
+    expect(prepared.preview.warning).toMatch(/convites pendentes/)
+  })
 })
 
 describe('GitHub-wide searches', () => {
@@ -470,5 +494,22 @@ describe('GitHub-wide searches', () => {
     expect(result).toMatch(/@ana .* — já é colaboradora, papel Leitura \(vem da organização/)
     expect(result).toMatch(/@bia .* — já tem convite pendente, papel Escrita$/m)
     expect(result).toMatch(/@caio .* — sem acesso a este repositório$/m)
+  })
+
+  it('does not say "no access" when the pending invitations could not be read', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ownerLogin: 'acme', ownerKind: 'org', canView: true, canAdminister: true, collaborators: [], invitations: [], invitationsError: 'Forbidden'
+    })
+    api.github.searchUsers.mockResolvedValue([{ login: 'caio', name: null, avatarUrl: '' }])
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'caio' } }))
+    expect(result).toMatch(/@caio .* — sem acesso direto; não deu para ler os convites pendentes/)
+  })
+
+  it('marks the signed-in account only for a repository on github.com, where the search runs', async () => {
+    usePullRequestStore.setState({ remote: { host: 'ghe.acme.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.searchUsers.mockResolvedValue([{ login: 'paulo', name: null, avatarUrl: '' }])
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'paulo' } }))
+    expect(result).not.toContain('conta conectada')
   })
 })

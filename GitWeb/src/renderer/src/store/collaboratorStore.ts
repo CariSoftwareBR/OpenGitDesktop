@@ -20,7 +20,8 @@ interface CollaboratorStoreState {
   /** Why the username in the form can't be invited; shown next to the field. */
   fieldError: string | null
 
-  load: () => Promise<void>
+  /** true when it read the list of the repository on screen now; false when it could not (or another read took over). */
+  load: () => Promise<boolean>
   /** Resolves true when the person was invited or added, so the view can clear the field. */
   add: (input: string, role?: RepositoryRole) => Promise<boolean>
   remove: (login: string) => Promise<void>
@@ -116,10 +117,10 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
 
     load: async () => {
       const { remote, user } = usePullRequestStore.getState()
-      if (!remote || !user) return
+      if (!remote || !user) return false
       const key = sessionKeyOf(remote, user.login)
       // Whatever a read returns now could predate the write in progress.
-      if (get().isSaving && get().sessionKey === key) return
+      if (get().isSaving && get().sessionKey === key) return false
       const generation = ++loadGeneration
       set((state) =>
         state.sessionKey === key
@@ -128,11 +129,14 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
       )
       try {
         const data = await window.api.github.getRepositoryCollaborators(remote.host, remote.owner, remote.repo)
-        if (generation === loadGeneration) set({ data })
+        if (generation !== loadGeneration) return false
+        set({ data })
+        return true
       } catch (err) {
-        if (generation !== loadGeneration) return
+        if (generation !== loadGeneration) return false
         if (get().data) usePullRequestStore.setState({ error: describeError(err) })
         else set({ loadError: describeError(err) })
+        return false
       } finally {
         if (generation === loadGeneration) set({ isLoading: false })
       }

@@ -19,7 +19,7 @@ import {
   type RepositoryRole,
   type RepositorySearchSort
 } from '../../../../shared/github'
-import { checkNewCollaborator, useCollaboratorStore } from '../../store/collaboratorStore'
+import { checkNewCollaborator, sessionKeyOf, useCollaboratorStore } from '../../store/collaboratorStore'
 import type { InboxStoreState as InboxState } from '../../store/inboxStore'
 import { searchTerms } from '../../../../shared/historySearch'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
@@ -1252,9 +1252,10 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const c = getT().collaborators
       const { host, owner, repo } = requireGitHubRemote()
       // The same list and rules as the Colaboradores screen, so the card only appears for an invitation that can go out.
-      await useCollaboratorStore.getState().load()
+      // Read now, not an older copy: someone added since would be quietly demoted by the default role.
+      const fresh = await useCollaboratorStore.getState().load()
       const { data, loadError } = useCollaboratorStore.getState()
-      if (!data) throw new Error(loadError ?? usePullRequestStore.getState().error ?? t.noGithubRemote)
+      if (!fresh || !data) throw new Error(t.collabListStale(loadError ?? usePullRequestStore.getState().error ?? t.noGithubRemote))
       if (!data.canAdminister) throw new Error(c.readOnly)
       const checked = checkNewCollaborator(a.username ?? '', data)
       if ('error' in checked) throw new Error(checked.error)
@@ -1273,7 +1274,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
             { label: t.collabPerson, value: person.name ? `@${person.login} (${person.name})` : `@${person.login}` },
             ...(data.ownerKind === 'org' ? [{ label: c.roleLabel, value: c.roles[role ?? 'write'] }] : [])
           ],
-          warning: t.collabWarning
+          // An empty list of invitations that could not be read says nothing about whether one is already out.
+          warning: data.invitationsError ? `${t.collabWarning} ${t.collabInvitesUnknown}` : t.collabWarning
         },
         resolvedArgs: { username: person.login, role: role ?? '' }
       }
@@ -2335,33 +2337,43 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'find_github_user': {
       const query = userSearchQuery(a.query ?? '')
       if (!query) throw new Error(t.paramRequired('query'))
-      const people = await window.api.github.searchUsers('github.com', query)
+      // One snapshot of the open repository for the whole answer: the access read below and its label.
+      // Only on github.com, where the search runs: a login on another host is another account.
+      const { remote, user } = usePullRequestStore.getState()
+      const onGithub = remote?.host === 'github.com' && user ? { remote, user } : null
+      // The search and the access read don't depend on each other.
+      const [people, accessRead] = await Promise.all([
+        window.api.github.searchUsers('github.com', query),
+        onGithub ? useCollaboratorStore.getState().load() : Promise.resolve(false)
+      ])
       if (people.length === 0) return t.userSearchNone(query)
       const same = (a: string | null | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase()
       const lines = [t.userSearchHits(people.length)]
       // Each person's access to the open repository, as the Colaboradores screen sees it, so the answer
-      // doesn't offer to invite someone already there. Only on github.com: a login on another host is another account.
+      // doesn't offer to invite someone already there.
       let accessOf: ((login: string) => string) | null = null
-      if (pr.remote && pr.user && pr.remote.host === 'github.com') {
-        const repoName = `${pr.remote.owner}/${pr.remote.repo}`
-        await useCollaboratorStore.getState().load()
-        const { data, loadError } = useCollaboratorStore.getState()
-        if (data?.canView) {
+      if (onGithub) {
+        const repoName = `${onGithub.remote.owner}/${onGithub.remote.repo}`
+        const { data, loadError, sessionKey } = useCollaboratorStore.getState()
+        // The user may have opened another repository meanwhile: that list is not this one's.
+        const current = accessRead && sessionKey === sessionKeyOf(onGithub.remote, onGithub.user.login)
+        if (current && data?.canView) {
           const { roleLabel } = await inboxModule()
           accessOf = (login) => {
             if (same(data.ownerLogin, login)) return t.accessOwner
             const collaborator = data.collaborators.find((c) => same(c.login, login))
             if (collaborator) return t.accessCollaborator(roleLabel(collaborator.role), collaborator.direct)
             const invitation = data.invitations.find((i) => !i.expired && same(i.login, login))
-            return invitation ? t.accessInvited(roleLabel(invitation.role)) : t.accessNone
+            if (invitation) return t.accessInvited(roleLabel(invitation.role))
+            return data.invitationsError ? t.accessInvitesUnknown : t.accessNone
           }
           lines.push(t.accessHeader(repoName))
         } else {
-          lines.push(t.accessUnknown(repoName, data ? t.accessHidden : (loadError ?? usePullRequestStore.getState().error ?? '')))
+          lines.push(t.accessUnknown(repoName, current && data ? t.accessHidden : (loadError ?? usePullRequestStore.getState().error ?? '')))
         }
       }
       for (const p of people) {
-        const who = `@${p.login}${p.name ? ` (${p.name})` : ''}${same(pr.user?.login, p.login) ? t.userIsYou : ''}`
+        const who = `@${p.login}${p.name ? ` (${p.name})` : ''}${same(onGithub?.user.login, p.login) ? t.userIsYou : ''}`
         lines.push(`- ${who} — https://github.com/${p.login}${accessOf ? ` — ${accessOf(p.login)}` : ''}`)
       }
       return lines.join('\n')
@@ -2369,6 +2381,10 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'add_collaborator': {
       const collaborators = useCollaboratorStore.getState()
+      // The card may have waited: someone added meanwhile is caught by add()'s check on this fresh list, not demoted.
+      if (!(await collaborators.load())) {
+        throw new Error(t.collabListStale(useCollaboratorStore.getState().loadError ?? usePullRequestStore.getState().error ?? t.collabFailed))
+      }
       if (!(await collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined))) {
         // The store keeps a refusal for the screen's field and a failure for the shell's banner instead of throwing them.
         throw new Error(useCollaboratorStore.getState().fieldError ?? usePullRequestStore.getState().error ?? t.collabFailed)
