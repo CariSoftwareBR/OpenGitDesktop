@@ -20,7 +20,14 @@ const api = {
     listIssues: vi.fn(),
     getIssue: vi.fn(),
     setIssueState: vi.fn(async () => undefined),
-    getCiFailures: vi.fn()
+    getCiFailures: vi.fn(),
+    getActionVersions: vi.fn(async (_host: string, action: string) => {
+      if (action === 'acme/gone') throw new Error('Not Found')
+      return { action, latest: 'v7.0.1', majors: ['v7', 'v6', 'v5', 'v4', 'v3', 'v2', 'v1'] }
+    }),
+    checkWorkflowFile: vi.fn(async (text: string) =>
+      text.includes('[') ? { ok: false, line: 2, message: 'O YAML não está válido: x' } : { ok: true }
+    )
   },
   git: {
     remoteUrl: vi.fn(async (_path?: string): Promise<string> => 'https://github.com/acme/site.git'),
@@ -815,5 +822,77 @@ describe('read_ci_failure', () => {
     expect(partial).toContain('Nenhum dos checks lidos falhou')
     expect(partial).toContain('Não deu para ler os statuses desse commit, só os check runs: Forbidden')
     await expect(executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { pull_request_number: '7.5' } })).rejects.toThrow(/pull_request_number/)
+  })
+})
+
+describe('workflow draft tools', () => {
+  it('refuse while no workflow editor is open', async () => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    const { useWorkflowDraftStore } = await import('../src/renderer/src/store/workflowDraftStore')
+    useWorkflowDraftStore.getState().close()
+    await expect(prepareToolCall({ id: 'c', name: 'read_workflow_draft', arguments: {} })).rejects.toThrow(/editor de workflow não está aberto/)
+    await expect(executeToolCall({ id: 'c', name: 'edit_workflow_draft', arguments: { content: 'name: x' } })).rejects.toThrow(
+      /editor de workflow não está aberto/
+    )
+  })
+
+  it('read the open text with numbered lines and change it in place, without an approval card', async () => {
+    const { prepareToolCall, toolSeverity } = await import('../src/renderer/src/lib/ai/tools')
+    const { useWorkflowDraftStore } = await import('../src/renderer/src/store/workflowDraftStore')
+    const store = useWorkflowDraftStore.getState()
+    store.open({ path: '.github/workflows/ci.yml', text: 'name: CI\non: push\n', dirty: false })
+
+    expect(toolSeverity('edit_workflow_draft')).toBe('read')
+    const read = await executeToolCall({ id: 'c', name: 'read_workflow_draft', arguments: {} })
+    expect(read).toContain('Workflow no editor: .github/workflows/ci.yml (igual ao que está salvo)')
+    expect(read).toContain('Validação: o arquivo está válido.')
+    expect(read).toContain('1 | name: CI\n2 | on: push')
+
+    await expect(prepareToolCall({ id: 'c', name: 'edit_workflow_draft', arguments: { content: '  ' } })).rejects.toThrow(/YAML completo/)
+    const changed = await executeToolCall({ id: 'c', name: 'edit_workflow_draft', arguments: { content: 'name: CI\r\non: [push' } })
+    expect(changed).toContain('inválido na linha 2')
+    expect(useWorkflowDraftStore.getState().draft).toEqual({ path: '.github/workflows/ci.yml', text: 'name: CI\non: [push\n', dirty: true })
+
+    // A second change still undoes back to the user's own text.
+    await executeToolCall({ id: 'c', name: 'edit_workflow_draft', arguments: { content: 'name: CI 2\n' } })
+    useWorkflowDraftStore.getState().undoGitin()
+    expect(useWorkflowDraftStore.getState().draft?.text).toBe('name: CI\non: push\n')
+    expect(useWorkflowDraftStore.getState().beforeGitin).toBeNull()
+
+    // The user's undo (or typing) is text Gitin has not seen: its next change is refused, not laid over it.
+    await expect(executeToolCall({ id: 'c', name: 'edit_workflow_draft', arguments: { content: 'name: CI 3\n' } })).rejects.toThrow(/read_workflow_draft/)
+    expect(useWorkflowDraftStore.getState().draft?.text).toBe('name: CI\non: push\n')
+    store.close()
+  })
+
+  it("ends Gitin's undo once the user types", async () => {
+    const { useWorkflowDraftStore } = await import('../src/renderer/src/store/workflowDraftStore')
+    const store = useWorkflowDraftStore.getState()
+    store.open({ path: '', text: 'a\n', dirty: true })
+    store.markSeenByGitin()
+    store.setByGitin('b\n')
+    store.update({ dirty: true })
+    expect(useWorkflowDraftStore.getState().beforeGitin).toBe('a\n')
+    store.update({ text: 'c\n' })
+    expect(useWorkflowDraftStore.getState().beforeGitin).toBeNull()
+    store.close()
+  })
+})
+
+describe('check_action_versions', () => {
+  it('looks every action up on github.com, once each, and says which could not be read', async () => {
+    const result = await executeToolCall({
+      id: 'c',
+      name: 'check_action_versions',
+      arguments: { actions: 'actions/checkout@v4, actions/checkout, acme/gone, ./local' }
+    })
+    expect(result).toBe(
+      'actions/checkout: release mais recente v7.0.1; versões principais: v7, v6, v5, v4, v3, v2\nacme/gone: não deu para consultar (Not Found)'
+    )
+    expect(api.github.getActionVersions).toHaveBeenCalledWith('github.com', 'actions/checkout')
+  })
+
+  it('refuses when no action is named', async () => {
+    await expect(executeToolCall({ id: 'c', name: 'check_action_versions', arguments: { actions: './local' } })).rejects.toThrow(/dono\/repositório/)
   })
 })

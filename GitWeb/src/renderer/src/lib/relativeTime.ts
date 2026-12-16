@@ -26,6 +26,17 @@ export function relativeTime(locale: Locale, iso: string, now = Date.now()): str
   return rtf.format(0, 'minute')
 }
 
+/** How long from `startIso` to `endIso` (or to now): "45s", "3m 12s", "1h 4m". */
+export function elapsed(startIso: string, endIso: string | null, now = Date.now()): string {
+  const total = Math.max(0, Math.round(((endIso ? Date.parse(endIso) : now) - Date.parse(startIso)) / 1000))
+  if (!Number.isFinite(total)) return ''
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (h > 0) return `${h}h ${m}m`
+  return m > 0 ? `${m}m ${s}s` : `${s}s`
+}
+
 /** 0 for the newest commit of a set, 1 for the oldest — drives blame's age tint. */
 export function ageRatio(iso: string, newest: number, oldest: number): number {
   if (newest <= oldest) return 0

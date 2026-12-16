@@ -582,6 +582,36 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     }
   },
   {
+    name: 'check_action_versions',
+    description:
+      'Consulta no GitHub, agora, as versões que existem de actions usadas em workflows (o que vem no uses:, como actions/checkout ou actions/setup-node@v4): a release mais recente e as versões principais (v4, v5…). O que você sabe sobre versões de actions pode estar desatualizado: use antes de dizer que uma versão não existe, está velha ou deveria mudar, e antes de escolher a versão num workflow novo.',
+    parameters: {
+      type: 'object',
+      properties: {
+        actions: { type: 'string', description: 'As actions, separadas por vírgula, ex.: "actions/checkout, actions/setup-node@v4". Até 10.' }
+      },
+      required: ['actions']
+    }
+  },
+  {
+    name: 'read_workflow_draft',
+    description:
+      'Lê o workflow do GitHub Actions que o usuário está editando agora na aba Actions: o nome do arquivo, se há alterações não salvas, se o arquivo está válido (com a linha do erro, se houver) e o texto com as linhas numeradas. O texto atual também vai no contexto de cada mensagem; use esta ferramenta para ver a validação ou quando o arquivo for grande demais para ir no contexto. Só funciona com o editor aberto.',
+    parameters: { type: 'object', properties: {}, required: [] }
+  },
+  {
+    name: 'edit_workflow_draft',
+    description:
+      'Troca o texto do workflow que está aberto no editor da aba Actions pelo conteúdo completo que você mandar. O usuário vê a mudança na hora, pode desfazer e só ele salva no repositório. Mande o arquivo inteiro (não um trecho), mantendo o que não precisava mudar. A resposta diz se o arquivo ficou válido; se não, corrija e mande de novo. Parta do texto atual do editor, não de uma versão anterior da conversa. Roda sem cartão de aprovação: é só o rascunho na tela, nada é gravado.',
+    parameters: {
+      type: 'object',
+      properties: {
+        content: { type: 'string', description: 'O YAML completo do workflow.' }
+      },
+      required: ['content']
+    }
+  },
+  {
     name: 'list_files',
     description:
       'Lista os arquivos do repositório aberto que podem ser lidos (versionados no git, mais os novos ainda não commitados). Arquivos ignorados pelo .gitignore nunca aparecem. Use um padrão para filtrar — sem ele a lista pode ter milhares de arquivos.',

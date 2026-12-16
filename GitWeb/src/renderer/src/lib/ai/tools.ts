@@ -1,6 +1,7 @@
 import { useRepoStore } from '../../store/repoStore'
 import { validateBranchName } from '../branchName'
 import { usePullRequestStore } from '../../store/pullRequestStore'
+import { useWorkflowDraftStore, type WorkflowDraft } from '../../store/workflowDraftStore'
 import { chatToolAiConfig, getActiveAiConfig } from '../../store/aiStore'
 import { generateCommitMessage } from './commitMessage'
 import { decisionsToChoices, generateConflictResolution } from './conflictResolution'
@@ -16,6 +17,7 @@ import {
   parseForkTarget,
   REPOSITORY_ROLES,
   sanitizeRepositoryName,
+  actionRepository,
   userSearchQuery,
   type Issue,
   type IssueCloseReason,
@@ -469,6 +471,29 @@ function assertManageable(person: RepositoryCollaborator, data: RepositoryCollab
   const lock = collaboratorLock(person, { canAdminister: data.canAdminister, owner: data.ownerLogin, viewer })
   if (lock === 'notAdmin') throw new Error(getT().collaborators.readOnly)
   if (lock) throw new Error(getT().tools.collabLocked[lock](person.login))
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** Lines prefixed with their number ("12 | text"), the way the model reads files. */
+function numberLines(lines: string[], first = 1): string {
+  const width = String(first + lines.length - 1).length
+  return lines.map((line, i) => `${String(first + i).padStart(width)} | ${line}`).join('\n')
+}
+
+/** The workflow open in the Actions editor; refuses when none is. */
+function requireWorkflowDraft(): WorkflowDraft {
+  const draft = useWorkflowDraftStore.getState().draft
+  if (!draft) throw new Error(getT().tools.workflowDraftClosed)
+  return draft
+}
+
+async function describeWorkflowCheck(text: string): Promise<string> {
+  const t = getT().tools
+  const check = await window.api.github.checkWorkflowFile(text)
+  return check.ok ? t.workflowDraftValid : t.workflowDraftInvalid(check.line ? t.workflowDraftLine(check.line) : '', check.message)
 }
 
 /** Logins compare without case, as GitHub does. */
@@ -1305,6 +1330,22 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'get_theme':
       return { preview: { headline: t.themeCurrentHeadline, fields: [] }, resolvedArgs: a }
+
+    case 'read_workflow_draft':
+      requireWorkflowDraft()
+      return { preview: { headline: t.workflowDraftReadHeadline, fields: [] }, resolvedArgs: a }
+
+    // Not in WRITE_TOOLS: it changes only the unsaved text on screen, which the
+    // user sees, can undo, and alone can save.
+    case 'edit_workflow_draft': {
+      const draft = requireWorkflowDraft()
+      const content = typeof a.content === 'string' ? a.content : ''
+      if (!content.trim()) throw new Error(t.workflowDraftEmpty)
+      return {
+        preview: { headline: t.workflowDraftEditHeadline, fields: [{ label: t.workflowDraftFile, value: draft.path || t.workflowDraftNew }] },
+        resolvedArgs: { content }
+      }
+    }
 
     // Not in WRITE_TOOLS: a display preference, not the repository, so it runs
     // without an approval card.
@@ -2160,7 +2201,6 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { host, owner, repo: repoName } = requireGitHubRemote()
       // Both sides at once: GitHub's text search, and the local commits that touched the matching paths.
       // Either may fail alone; the other side still answers, and the failure is said.
-      const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
       const [byText, history] = await Promise.all([
         window.api.github.searchPullRequests(host, owner, repoName, terms).then(
           (found) => ({ found, error: null }),
@@ -2494,6 +2534,43 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         t.identityLine('Local', identity.local.name ?? t.notConfigured, identity.local.email ?? t.notConfigured),
         t.identityLine('Global', identity.global.name ?? t.notConfigured, identity.global.email ?? t.notConfigured)
       ].join('\n')
+    }
+
+    case 'check_action_versions': {
+      const actions = [...new Set(String(a.actions ?? '').split(',').map(actionRepository).filter((x): x is string => x !== null))].slice(0, 10)
+      if (actions.length === 0) throw new Error(t.actionVersionsNone)
+      const lines = await Promise.all(
+        actions.map((action) =>
+          window.api.github.getActionVersions('github.com', action).then(
+            (v) => t.actionVersionsLine(v.action, v.latest, v.majors.slice(0, 6).join(', ')),
+            (err) => t.actionVersionsFailed(action, errorText(err))
+          )
+        )
+      )
+      return lines.join('\n')
+    }
+
+    case 'read_workflow_draft': {
+      const draft = requireWorkflowDraft()
+      useWorkflowDraftStore.getState().markSeenByGitin()
+      // The same ceiling as read_file: the result stays in the conversation and goes back on every turn.
+      const { settings } = await getActiveAiConfig()
+      return [
+        t.workflowDraftHeader(draft.path || t.workflowDraftNew, draft.dirty),
+        await describeWorkflowCheck(draft.text),
+        '```yaml',
+        truncate(numberLines(draft.text.split('\n')), settings.maxDiffChars),
+        '```'
+      ].join('\n')
+    }
+
+    case 'edit_workflow_draft': {
+      const content = String(a.content).replace(/\r\n/g, '\n')
+      const text = content.endsWith('\n') ? content : `${content}\n`
+      const outcome = useWorkflowDraftStore.getState().setByGitin(text)
+      if (outcome === 'closed') throw new Error(t.workflowDraftClosed)
+      if (outcome === 'changed') throw new Error(t.workflowDraftChanged)
+      return t.workflowDraftEdited(await describeWorkflowCheck(text))
     }
 
     case 'get_theme': {
@@ -2861,9 +2938,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         throw new Error(t.invalidRange(end, start))
       }
 
-      const slice = allLines.slice(start - 1, end)
-      const width = String(end).length
-      const numbered = slice.map((line, i) => `${String(start + i).padStart(width)} | ${line}`).join('\n')
+      const numbered = numberLines(allLines.slice(start - 1, end), start)
 
       const body = truncate(numbered, settings.maxDiffChars)
       const lines = [t.fileLines(a.path, start, end, total), '```', body, '```']

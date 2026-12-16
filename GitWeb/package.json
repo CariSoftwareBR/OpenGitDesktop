@@ -30,7 +30,8 @@
     "release:major": "node scripts/tag-release.mjs major"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "js-yaml": "^4.3.3"
   },
   "overrides": {
     "@electron/get": {

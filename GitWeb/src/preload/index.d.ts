@@ -52,6 +52,14 @@ import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../sha
 import type {
   BranchRules,
   CiFailureReport,
+  Workflow,
+  WorkflowCheck,
+  ActionVersions,
+  WorkflowDispatchForm,
+  WorkflowJob,
+  WorkflowRunFilter,
+  WorkflowRun,
+  WorkflowRunPage,
   CreateIssueInput,
   CreatePullRequestInput,
   ForkInput,
@@ -303,6 +311,19 @@ export interface Api {
     setIssueState: (host: string, owner: string, repo: string, number: number, state: IssueState, reason?: IssueCloseReason) => Promise<void>
     /** What failed on a commit or branch and why, with the log around the error for GitHub Actions. */
     getCiFailures: (host: string, owner: string, repo: string, ref: string) => Promise<CiFailureReport>
+    listWorkflowRuns: (host: string, owner: string, repo: string, filter: WorkflowRunFilter, branch: string | null, page: number) => Promise<WorkflowRunPage>
+    getWorkflowRun: (host: string, owner: string, repo: string, runId: number) => Promise<WorkflowRun>
+    listWorkflowJobs: (host: string, owner: string, repo: string, runId: number) => Promise<WorkflowJob[]>
+    getJobLog: (host: string, owner: string, repo: string, jobId: number) => Promise<string>
+    rerunWorkflowRun: (host: string, owner: string, repo: string, runId: number, onlyFailed: boolean) => Promise<void>
+    cancelWorkflowRun: (host: string, owner: string, repo: string, runId: number) => Promise<void>
+    listWorkflows: (host: string, owner: string, repo: string) => Promise<Workflow[]>
+    getWorkflowDispatch: (host: string, owner: string, repo: string, path: string, ref: string) => Promise<WorkflowDispatchForm>
+    dispatchWorkflow: (host: string, owner: string, repo: string, workflowId: number, ref: string, inputs: Record<string, string>) => Promise<void>
+    setWorkflowEnabled: (host: string, owner: string, repo: string, workflowId: number, enabled: boolean) => Promise<void>
+    /** Whether a workflow file would load on GitHub; checked in main, where the YAML parser lives. */
+    checkWorkflowFile: (text: string) => Promise<WorkflowCheck>
+    getActionVersions: (host: string, action: string) => Promise<ActionVersions>
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>

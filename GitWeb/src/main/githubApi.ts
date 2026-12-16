@@ -42,10 +42,18 @@ import type {
   RepositorySearchResult,
   RepositorySearchSort,
   RepositoryStar,
-  ReviewDecision
+  ReviewDecision,
+  ActionVersions,
+  Workflow,
+  WorkflowDispatchForm,
+  WorkflowJob,
+  WorkflowRun,
+  WorkflowRunFilter,
+  WorkflowRunPage
 } from '../shared/github'
-import { isGitHubLogin } from '../shared/github'
-import { ciLogExcerpt, isExitCodeNotice } from '../shared/ciLog'
+import { isGitHubLogin, WORKFLOW_RUNS_PER_PAGE } from '../shared/github'
+import { ciLogExcerpt, ciLogText, isExitCodeNotice } from '../shared/ciLog'
+import { parseWorkflowDispatch } from './workflowFile'
 
 // Every GitHub REST call runs here, in main, so the access token never crosses
 // the IPC boundary. The renderer names a host (plus owner/repo) and gets back
@@ -170,6 +178,23 @@ async function requestAll<T>(host: string, path: string, token: string, maxPages
     url = next && isSameOrigin(next, base) ? next : null
   }
   return items
+}
+
+/**
+ * A list GitHub wraps in an object with its total (check runs, jobs, runs), a
+ * page of 100 at a time up to `maxPages`.
+ */
+async function requestCounted<T>(host: string, path: string, key: string, token: string, maxPages: number): Promise<{ items: T[]; total: number }> {
+  const items: T[] = []
+  let total = 0
+  for (let page = 1; page <= maxPages; page++) {
+    const found = await request<Record<string, unknown> & { total_count: number }>(host, `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, token)
+    const list = (found[key] as T[] | undefined) ?? []
+    total = found.total_count
+    items.push(...list)
+    if (list.length < 100 || items.length >= total) break
+  }
+  return { items, total }
 }
 
 // --- shapes as GitHub returns them, mapped to shared/github.ts below ---
@@ -1249,28 +1274,17 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
   const token = await requireToken(host)
   const base = repositoryPath(owner, repo)
   const path = encodeURIComponent(ref)
-  const readRuns = async (): Promise<{ runs: ApiCheckRun[]; total: number }> => {
-    const runs: ApiCheckRun[] = []
-    let total = 0
-    for (let page = 1; page <= MAX_CHECK_RUN_PAGES; page++) {
-      const found = await request<{ total_count: number; check_runs: ApiCheckRun[] }>(host, `${base}/commits/${path}/check-runs?per_page=100&page=${page}`, token)
-      total = found.total_count
-      runs.push(...found.check_runs)
-      if (found.check_runs.length < 100 || runs.length >= total) break
-    }
-    return { runs, total }
-  }
   // Each list is allowed to fail on its own (a token without Checks access still reads statuses): the report says which.
   const [checksRead, statusesRead] = await Promise.allSettled([
-    readRuns(),
+    requestCounted<ApiCheckRun>(host, `${base}/commits/${path}/check-runs?filter=latest`, 'check_runs', token, MAX_CHECK_RUN_PAGES),
     request<{ sha: string; total_count: number; statuses: ApiCommitStatus[] }>(host, `${base}/commits/${path}/status?per_page=100`, token)
   ])
   if (checksRead.status === 'rejected' && statusesRead.status === 'rejected') throw checksRead.reason
   const reason = (read: PromiseSettledResult<unknown>): string | null =>
     read.status === 'rejected' ? (read.reason instanceof Error ? read.reason.message : String(read.reason)) : null
-  const checks = checksRead.status === 'fulfilled' ? checksRead.value : { runs: [], total: 0 }
+  const checks = checksRead.status === 'fulfilled' ? checksRead.value : { items: [], total: 0 }
   const statuses = statusesRead.status === 'fulfilled' ? statusesRead.value : { sha: '', total_count: 0, statuses: [] }
-  const latest = latestCheckRuns(checks.runs)
+  const latest = latestCheckRuns(checks.items)
   const failedRuns = latest.filter((r) => r.status === 'completed' && r.conclusion !== null && FAILED_CONCLUSIONS.has(r.conclusion))
   const failures = await Promise.all(failedRuns.map((r, i) => describeFailedRun(host, owner, repo, r, token, i < MAX_FAILURE_DETAILS)))
   for (const s of statuses.statuses) {
@@ -1294,10 +1308,227 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
       ...statuses.statuses.filter((s) => s.state === 'pending').map((s) => s.context)
     ],
     failures,
-    unread: Math.max(0, checks.total - checks.runs.length) + Math.max(0, (statuses.total_count ?? 0) - statuses.statuses.length),
+    unread: Math.max(0, checks.total - checks.items.length) + Math.max(0, (statuses.total_count ?? 0) - statuses.statuses.length),
     checksError: reason(checksRead),
     statusesError: reason(statusesRead)
   }
+}
+
+// --- Actions --------------------------------------------------------------------
+
+interface ApiWorkflowRun {
+  id: number
+  name: string | null
+  display_title?: string | null
+  run_number: number
+  run_attempt?: number
+  event: string
+  status: string | null
+  conclusion: string | null
+  head_branch: string | null
+  head_sha: string
+  actor?: { login: string } | null
+  created_at: string
+  run_started_at?: string | null
+  updated_at: string
+  html_url: string
+}
+
+interface ApiWorkflowJob {
+  id: number
+  name: string
+  status: string
+  conclusion: string | null
+  started_at: string | null
+  completed_at: string | null
+  html_url: string | null
+  steps?: { number: number; name: string; status: string; conclusion: string | null; started_at?: string | null; completed_at?: string | null }[]
+}
+
+function toWorkflowRun(run: ApiWorkflowRun): WorkflowRun {
+  return {
+    id: run.id,
+    workflow: run.name ?? '',
+    title: run.display_title ?? '',
+    number: run.run_number,
+    attempt: run.run_attempt ?? 1,
+    event: run.event,
+    status: run.status ?? 'queued',
+    conclusion: run.conclusion,
+    branch: run.head_branch,
+    sha: run.head_sha,
+    actor: run.actor?.login ?? null,
+    createdAt: run.created_at,
+    startedAt: run.run_started_at ?? run.created_at,
+    updatedAt: run.updated_at,
+    url: run.html_url
+  }
+}
+
+/** The repository's workflow runs, newest first, a page at a time; `branch` narrows them to one branch. */
+export async function listWorkflowRuns(
+  host: string,
+  owner: string,
+  repo: string,
+  filter: WorkflowRunFilter,
+  branch: string | null,
+  page: number
+): Promise<WorkflowRunPage> {
+  const token = await requireToken(host)
+  /** Without a page: requestCounted adds its own. */
+  const query = (status: string | null, paging?: { perPage: number; page: number }): string => {
+    const params = new URLSearchParams()
+    if (status) params.set('status', status)
+    if (branch) params.set('branch', branch)
+    if (paging) {
+      params.set('per_page', String(paging.perPage))
+      params.set('page', String(paging.page))
+    }
+    return `${repositoryPath(owner, repo)}/actions/runs?${params}`
+  }
+  if (filter === 'all') {
+    const found = await request<{ total_count: number; workflow_runs: ApiWorkflowRun[] }>(host, query(null, { perPage: WORKFLOW_RUNS_PER_PAGE, page }), token)
+    return { total: found.total_count, runs: found.workflow_runs.map(toWorkflowRun) }
+  }
+  // GitHub filters one status at a time, and "still going" (or "failed") is several. Each list comes newest
+  // first, so the newest `needed` of all of them are among the newest `needed` of each: those are read and
+  // the page is cut here, so pages neither repeat nor skip a run, however long a list is.
+  const needed = page * WORKFLOW_RUNS_PER_PAGE
+  const lists = await Promise.all(
+    (filter === 'active' ? ACTIVE_STATUSES : FAILED_STATUSES).map((status) =>
+      requestCounted<ApiWorkflowRun>(host, query(status), 'workflow_runs', token, Math.ceil(needed / 100))
+    )
+  )
+  // A run that changed status between two of the reads can be in both.
+  const byId = new Map(lists.flatMap((l) => l.items).map((run) => [run.id, run]))
+  const runs = [...byId.values()].map(toWorkflowRun).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const start = (page - 1) * WORKFLOW_RUNS_PER_PAGE
+  return { total: lists.reduce((sum, l) => sum + l.total, 0), runs: runs.slice(start, start + WORKFLOW_RUNS_PER_PAGE) }
+}
+
+/** Every status of a run that has not finished; "requested" only lasts an instant before "queued". */
+const ACTIVE_STATUSES = ['in_progress', 'queued', 'waiting', 'pending']
+/** The conclusions the tab shows as failed (its FAILED set): "failure" alone leaves out the other two. */
+const FAILED_STATUSES = ['failure', 'timed_out', 'startup_failure']
+
+/** One run as it is now: the selected one, once it is no longer on the page listed. */
+export async function getWorkflowRun(host: string, owner: string, repo: string, runId: number): Promise<WorkflowRun> {
+  const token = await requireToken(host)
+  return toWorkflowRun(await request<ApiWorkflowRun>(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}`, token))
+}
+
+/** The jobs of a run's latest attempt, with their steps. */
+export async function listWorkflowJobs(host: string, owner: string, repo: string, runId: number): Promise<WorkflowJob[]> {
+  const token = await requireToken(host)
+  // A matrix can have hundreds of jobs; GitHub allows up to 256 in one run.
+  const { items: jobs } = await requestCounted<ApiWorkflowJob>(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/jobs?filter=latest`, 'jobs', token, 3)
+  return jobs.map((job) => ({
+    id: job.id,
+    name: job.name,
+    status: job.status,
+    conclusion: job.conclusion,
+    startedAt: job.started_at,
+    completedAt: job.completed_at,
+    url: job.html_url,
+    steps: (job.steps ?? []).map((step) => ({
+      number: step.number,
+      name: step.name,
+      status: step.status,
+      conclusion: step.conclusion,
+      startedAt: step.started_at ?? null,
+      completedAt: step.completed_at ?? null
+    }))
+  }))
+}
+
+/** A job's log, cleaned for reading. */
+export async function getJobLog(host: string, owner: string, repo: string, jobId: number): Promise<string> {
+  const token = await requireToken(host)
+  return ciLogText(await readJobLog(host, owner, repo, jobId, token))
+}
+
+/** Runs the workflow again: every job, or only those that failed. */
+export async function rerunWorkflowRun(host: string, owner: string, repo: string, runId: number, onlyFailed: boolean): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/${onlyFailed ? 'rerun-failed-jobs' : 'rerun'}`, token, { method: 'POST' })
+}
+
+export async function cancelWorkflowRun(host: string, owner: string, repo: string, runId: number): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/cancel`, token, { method: 'POST' })
+}
+
+interface ApiWorkflow {
+  id: number
+  name: string
+  path: string
+  state: string
+  html_url: string
+}
+
+/** The repository's workflows on GitHub, by name. */
+export async function listWorkflows(host: string, owner: string, repo: string): Promise<Workflow[]> {
+  const token = await requireToken(host)
+  const { items: workflows } = await requestCounted<ApiWorkflow>(host, `${repositoryPath(owner, repo)}/actions/workflows`, 'workflows', token, 5)
+  return workflows
+    .map((w) => ({ id: w.id, name: w.name, path: w.path, state: w.state, url: w.html_url }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+}
+
+/** What versions an action has now: the model's own knowledge of them goes stale. */
+export async function getActionVersions(host: string, action: string): Promise<ActionVersions> {
+  const token = await requireToken(host)
+  const [owner, repo] = action.split('/')
+  const base = repositoryPath(owner, repo)
+  const [release, tags] = await Promise.all([
+    // 404 when the action publishes no releases: its tags still say what exists. Any other failure is
+    // not "no releases", and is said as what it is.
+    request<{ tag_name: string }>(host, `${base}/releases/latest`, token).catch((err: unknown) => {
+      if (err instanceof GitHubApiError && err.status === 404) return null
+      throw err
+    }),
+    // Every v… tag, past the first page too: an action with many releases has its newest majors further on.
+    requestAll<{ ref: string }>(host, `${base}/git/matching-refs/tags/v?per_page=100`, token, 10)
+  ])
+  const majors = tags
+    .map((t) => t.ref.replace('refs/tags/', ''))
+    .filter((tag) => /^v\d+$/.test(tag))
+    .sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))
+  return { action: `${owner}/${repo}`, latest: release?.tag_name ?? null, majors }
+}
+
+/** Whether the workflow, as it is on `ref`, can be run by hand, and what it asks for. GitHub runs that version of the file. */
+export async function getWorkflowDispatch(host: string, owner: string, repo: string, path: string, ref: string): Promise<WorkflowDispatchForm> {
+  const token = await requireToken(host)
+  const filePath = path.split('/').map(encodeURIComponent).join('/')
+  const file = await request<{ content?: string; encoding?: string }>(
+    host,
+    `${repositoryPath(owner, repo)}/contents/${filePath}?ref=${encodeURIComponent(ref)}`,
+    token
+  )
+  if (file.encoding !== 'base64' || !file.content) return { dispatchable: false, inputs: [] }
+  return parseWorkflowDispatch(Buffer.from(file.content, 'base64').toString('utf-8'))
+}
+
+/** Runs a workflow by hand on a branch, with the values for its fields. */
+export async function dispatchWorkflow(
+  host: string,
+  owner: string,
+  repo: string,
+  workflowId: number,
+  ref: string,
+  inputs: Record<string, string>
+): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/workflows/${workflowId}/dispatches`, token, {
+    method: 'POST',
+    body: JSON.stringify({ ref, inputs })
+  })
+}
+
+export async function setWorkflowEnabled(host: string, owner: string, repo: string, workflowId: number, enabled: boolean): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/workflows/${workflowId}/${enabled ? 'enable' : 'disable'}`, token, { method: 'PUT' })
 }
 
 // --- Collaborators ------------------------------------------------------------

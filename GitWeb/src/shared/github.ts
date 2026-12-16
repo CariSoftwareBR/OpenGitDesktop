@@ -158,6 +158,111 @@ export interface CiFailureReport {
   statusesError: string | null
 }
 
+/** Which runs the Actions tab lists: all of them, the failed ones, or those queued or running. */
+export type WorkflowRunFilter = 'all' | 'failure' | 'active'
+
+export const WORKFLOW_RUNS_PER_PAGE = 20
+
+/** One run of a GitHub Actions workflow. */
+export interface WorkflowRun {
+  id: number
+  /** The workflow's name ("CI"). */
+  workflow: string
+  /** What the run is about: the commit message's first line, or the pull request's title. */
+  title: string
+  number: number
+  attempt: number
+  /** What started it: push, pull_request, schedule, workflow_dispatch… */
+  event: string
+  /** 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending'. */
+  status: string
+  /** 'success' | 'failure' | 'cancelled' | 'skipped' | 'timed_out' | 'action_required' | …; null until it finishes. */
+  conclusion: string | null
+  branch: string | null
+  sha: string
+  actor: string | null
+  createdAt: string
+  /** When this attempt started: later than createdAt after a re-run. */
+  startedAt: string
+  updatedAt: string
+  url: string
+}
+
+export interface WorkflowRunPage {
+  /** Runs matching the filter, across every page. */
+  total: number
+  runs: WorkflowRun[]
+}
+
+export interface WorkflowStep {
+  number: number
+  name: string
+  status: string
+  conclusion: string | null
+  startedAt: string | null
+  completedAt: string | null
+}
+
+/** One job of a run, with its steps. */
+export interface WorkflowJob {
+  id: number
+  name: string
+  status: string
+  conclusion: string | null
+  startedAt: string | null
+  completedAt: string | null
+  url: string | null
+  steps: WorkflowStep[]
+}
+
+/** A workflow file the repository has on GitHub. */
+export interface Workflow {
+  id: number
+  name: string
+  /** `.github/workflows/build.yml` */
+  path: string
+  /** 'active' | 'disabled_manually' | 'disabled_inactivity' | …; only 'active' runs. */
+  state: string
+  url: string
+}
+
+/** One field the workflow asks for when run by hand (`on.workflow_dispatch.inputs`). */
+export interface WorkflowDispatchInput {
+  name: string
+  description: string | null
+  required: boolean
+  /** 'string' | 'boolean' | 'choice' | 'number' | 'environment' */
+  type: string
+  default: string | null
+  options: string[]
+}
+
+/** Whether a workflow can be run by hand on a branch, and what it asks for. */
+export interface WorkflowDispatchForm {
+  dispatchable: boolean
+  inputs: WorkflowDispatchInput[]
+}
+
+/** Whether a workflow file is well formed; `line` is 1-based when known. */
+export type WorkflowCheck = { ok: true } | { ok: false; message: string; line: number | null }
+
+/** The versions of a GitHub Action (the `uses:` of a workflow step), as GitHub has them now. */
+export interface ActionVersions {
+  /** owner/repo. */
+  action: string
+  /** Tag of the latest release, or null when it has none. */
+  latest: string | null
+  /** Major tags ("v7", "v6"…), newest first. */
+  majors: string[]
+}
+
+/** "actions/checkout@v4" or "github/codeql-action/init@v3" → "actions/checkout", "github/codeql-action"; null when it is not one. */
+export function actionRepository(uses: string): string | null {
+  const [owner, repo] = uses.trim().split('@')[0].split('/')
+  // Owners are letters, digits and hyphens: "./local" and "docker://x" are not on GitHub.
+  return owner && repo && /^[a-z\d-]+$/i.test(owner) && /^[\w.-]+$/.test(repo) ? `${owner}/${repo}` : null
+}
+
 /** A check run or a commit status on the PR's head commit, in one shape. */
 export interface PullRequestCheck {
   name: string

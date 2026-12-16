@@ -40,6 +40,7 @@ import {
   selectScmSkills,
   type AiLanguage,
   type ScmSkillId,
+  type WorkflowDraftContext,
   userRequestLabel
 } from '../../../shared/aiPrompts'
 import {
@@ -53,6 +54,7 @@ import {
 import { listModels, sendToolAwareChatRequest, sendChatRequest, abortChatRequest, type ChatMessage } from '../lib/ai/providers'
 import { AiRuleBlockedError, prepareToolCall, executeToolCall, toolSeverity, type ToolPreview } from '../lib/ai/tools'
 import { useAppSettingsStore } from './appSettingsStore'
+import { useWorkflowDraftStore } from './workflowDraftStore'
 import type { AiActionDecision, AiActionOutcome } from '../../../shared/aiActionLog'
 import { toToolOutput, type ToolVisual } from '../lib/ai/toolVisuals'
 import { useRepoStore } from './repoStore'
@@ -267,6 +269,13 @@ export function chatToolAiConfig(settings: AiSettings): ResolvedAiConfig {
   return reasoningEffortUnsupported.has(configKey(config)) ? resolveActiveConfig(settings, 'off') : config
 }
 
+function workflowDraftContext(): WorkflowDraftContext | null {
+  // What Gitin is shown here is what an edit_workflow_draft it sends back was written against.
+  useWorkflowDraftStore.getState().markSeenByGitin()
+  const { draft, beforeGitin } = useWorkflowDraftStore.getState()
+  return draft ? { ...draft, gitinChanged: beforeGitin !== null } : null
+}
+
 function buildRepoContext(language: AiLanguage): string {
   const repo = useRepoStore.getState()
   const branch = repo.branches.find((b) => b.isCurrent)?.name ?? repo.status?.branch ?? '?'
@@ -285,7 +294,9 @@ function buildRepoContext(language: AiLanguage): string {
     statusLines,
     lastCommits,
     caseCollisions: repo.status?.caseCollisions,
-    protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? []
+    protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? [],
+    workflowDraft: workflowDraftContext(),
+    onActionsTab: repo.view === 'actions'
   })
 }
 

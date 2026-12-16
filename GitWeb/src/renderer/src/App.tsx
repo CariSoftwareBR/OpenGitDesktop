@@ -17,6 +17,7 @@ import RebasePlannerDialog from './components/RebasePlannerDialog'
 import StashesView from './views/StashesView'
 import PullRequestsView from './views/PullRequestsView'
 import CollaboratorsView from './views/CollaboratorsView'
+import ActionsView from './views/ActionsView'
 import DashboardView from './views/DashboardView'
 import MessagesView from './views/MessagesView'
 import AiChatView from './views/AiChatView'
@@ -383,6 +384,7 @@ function App(): JSX.Element {
           {view === 'history' && <HistoryView />}
           {view === 'stash' && <StashesView />}
           {view === 'pullRequests' && <PullRequestsView />}
+          {view === 'actions' && <ActionsView />}
           {view === 'collaborators' && <CollaboratorsView />}
           {view === 'dashboard' && <DashboardView />}
           {view === 'messages' && <MessagesView />}

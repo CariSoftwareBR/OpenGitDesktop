@@ -28,6 +28,10 @@ export function commitMessageLanguageInstruction(language: AiLanguage): string {
   return `Write summary and description in ${LANGUAGE_NAME[language]}.`
 }
 
+export function workflowCommentsLanguageInstruction(language: AiLanguage): string {
+  return `Write any comments in the YAML in ${LANGUAGE_NAME[language]}.`
+}
+
 export function conflictSummaryLanguageInstruction(language: AiLanguage): string {
   return `Write "summary" in ${LANGUAGE_NAME[language]}.`
 }
@@ -42,6 +46,71 @@ export interface RepoContextInput {
   caseCollisions?: CaseCollision[]
   /** Settings › Ações da IA: branches the assistant may not commit to, push or rewrite. */
   protectedBranches?: string[]
+  /** The workflow file open in the Actions editor, if any. */
+  workflowDraft?: WorkflowDraftContext | null
+  /** The user is on the Actions tab (runs, workflows or the workflow editor). */
+  onActionsTab?: boolean
+}
+
+/**
+ * On the Actions tab: what the model knows about action versions is frozen at
+ * its training. Told nothing, it called actions/checkout@v7 "a likely bug, v7
+ * does not exist" while the repository's own workflows ran green on it.
+ */
+function formatActionsTab(language: AiLanguage, onActionsTab: boolean | undefined): string[] {
+  if (!onActionsTab) return []
+  return [
+    pick(language, {
+      'pt-BR':
+        '- O usuário está na aba Actions. O que você sabe sobre versões de actions (actions/checkout, actions/setup-node…) pode estar desatualizado: novas versões saem depois do seu treino. Nunca diga que uma versão não existe ou está errada só pelo que lembra. As versões que os workflows deste repositório já usam e que rodam com sucesso existem. Para saber a mais recente, ou antes de sugerir mudar uma versão, consulte com check_action_versions.',
+      en: "- The user is on the Actions tab. What you know about action versions (actions/checkout, actions/setup-node…) may be out of date: new versions come out after your training. Never say a version does not exist or is wrong from memory alone. The versions this repository's workflows already use and run successfully exist. To know the latest, or before suggesting a version change, look it up with check_action_versions.",
+      es: '- El usuario está en la pestaña Actions. Lo que sabes de versiones de actions (actions/checkout, actions/setup-node…) puede estar desactualizado: salen versiones nuevas después de tu entrenamiento. Nunca digas que una versión no existe o está mal solo por lo que recuerdas. Las versiones que los workflows de este repositorio ya usan y que corren con éxito existen. Para saber la más reciente, o antes de sugerir cambiar una versión, consúltala con check_action_versions.'
+    })
+  ]
+}
+
+/** Past this, the draft is not copied into every request: the model reads it with read_workflow_draft. */
+export const WORKFLOW_DRAFT_CONTEXT_CHARS = 12_000
+
+export interface WorkflowDraftContext {
+  path: string
+  dirty: boolean
+  text: string
+  /** Gitin's last change is still on screen (not undone, discarded or edited over). */
+  gitinChanged: boolean
+}
+
+/**
+ * The open workflow editor, with its text as it is on screen right now. Sent
+ * on every request, because the user changes, undoes and discards the draft
+ * between messages, and the chat history alone would let the model claim a
+ * change that is no longer there.
+ */
+function formatWorkflowDraft(language: AiLanguage, draft: WorkflowDraftContext | null | undefined): string[] {
+  if (!draft) return []
+  const file = draft.path || pick(language, { 'pt-BR': 'um arquivo novo, ainda sem nome', en: 'a new file, not named yet', es: 'un archivo nuevo, todavía sin nombre' })
+  const shown = draft.text.length <= WORKFLOW_DRAFT_CONTEXT_CHARS
+  const intro = pick(language, {
+    'pt-BR': `- O usuário está com o editor de workflow do GitHub Actions aberto (aba Actions) em ${file}${draft.dirty ? ', com alterações não salvas' : ''}. Para mudar o arquivo, use edit_workflow_draft: o usuário vê a mudança na hora. Você não salva nem faz commit desse arquivo, e não ofereça: quem salva é o usuário, no botão Salvar no repositório. O usuário pode ter mudado, desfeito ou descartado o texto desde as mensagens anteriores: o que vale é o texto atual${shown ? ' abaixo' : ', que você lê com read_workflow_draft'}, nunca o que você lembra da conversa. Antes de dizer que algo já está feito, confira nesse texto; se não estiver, faça.`,
+    en: `- The user has the GitHub Actions workflow editor open (Actions tab) on ${file}${draft.dirty ? ', with unsaved changes' : ''}. To change the file, use edit_workflow_draft: the user sees the change right away. You do not save or commit this file, and do not offer to: the user saves it with the Save to repository button. The user may have changed, undone or discarded the text since earlier messages: what counts is the current text${shown ? ' below' : ', which you read with read_workflow_draft'}, never what you remember from the conversation. Before saying something is already done, check that text; if it is not, do it.`,
+    es: `- El usuario tiene abierto el editor de workflows de GitHub Actions (pestaña Actions) en ${file}${draft.dirty ? ', con cambios sin guardar' : ''}. Para cambiar el archivo, usa edit_workflow_draft: el usuario ve el cambio al momento. Tú no guardas ni haces commit de ese archivo, y no lo ofrezcas: quien guarda es el usuario, con el botón Guardar en el repositorio. El usuario puede haber cambiado, deshecho o descartado el texto desde los mensajes anteriores: lo que vale es el texto actual${shown ? ' de abajo' : ', que lees con read_workflow_draft'}, nunca lo que recuerdas de la conversación. Antes de decir que algo ya está hecho, compruébalo en ese texto; si no está, hazlo.`
+  })
+  // A fact, not advice: told only to "check", the model still answered from
+  // the chat that a change it made before (since discarded) was "already done".
+  const state = draft.gitinChanged
+    ? pick(language, {
+        'pt-BR': '- A sua última alteração está no editor agora (as linhas que você mudou aparecem marcadas para o usuário).',
+        en: '- Your last change is in the editor now (the lines you changed are marked for the user).',
+        es: '- Tu último cambio está en el editor ahora (las líneas que cambiaste aparecen marcadas para el usuario).'
+      })
+    : pick(language, {
+        'pt-BR': '- Nenhuma alteração sua está no editor agora: o texto é o do usuário. Se você mudou este arquivo antes nesta conversa, essa mudança foi desfeita ou descartada; para tê-la de novo, aplique outra vez com edit_workflow_draft.',
+        en: '- None of your changes is in the editor now: the text is the user\'s. If you changed this file earlier in this conversation, that change was undone or discarded; to have it again, apply it again with edit_workflow_draft.',
+        es: '- Ningún cambio tuyo está en el editor ahora: el texto es del usuario. Si cambiaste este archivo antes en esta conversación, ese cambio se deshizo o se descartó; para tenerlo otra vez, aplícalo de nuevo con edit_workflow_draft.'
+      })
+  if (!shown) return [intro, state]
+  const label = pick(language, { 'pt-BR': 'Texto no editor agora:', en: 'Text in the editor now:', es: 'Texto en el editor ahora:' })
+  return [intro, state, label, '```yaml', draft.text.replace(/\n$/, ''), '```']
 }
 
 function formatProtectedBranches(language: AiLanguage, branches: string[]): string[] {
@@ -156,6 +225,8 @@ export function formatRepoContext(language: AiLanguage, repo: RepoContextInput):
     `- ${labels.branch}: ${repo.branch}`,
     `- ${labels.upstream}: ${upstreamInfo}`,
     ...formatProtectedBranches(language, repo.protectedBranches ?? []),
+    ...formatActionsTab(language, repo.onActionsTab),
+    ...formatWorkflowDraft(language, repo.workflowDraft),
     '',
     labels.status,
     repo.statusLines || labels.clean,

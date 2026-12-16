@@ -16,6 +16,24 @@ const LINES_BEFORE = 120
 /** After a real error, what follows it (a stack trace, a test's output) until the runner's own exit line. */
 const LINES_AFTER = 40
 const DEFAULT_MAX_CHARS = 6000
+/** Enough for any job worth reading on screen; a longer log keeps its end, where it failed. */
+const MAX_LOG_CHARS = 400_000
+
+/** The log's lines without timestamps, colors or group closers; a step's group opens with "▸ ". */
+function ciLogLines(log: string): string[] {
+  const lines = log
+    .split(/\r?\n/)
+    .map((line) => line.replace(TIMESTAMP, '').replace(ANSI, '').replace(/^##\[group\]/, '▸ '))
+    .filter((line) => !line.startsWith('##[endgroup]'))
+  while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop()
+  return lines
+}
+
+/** The whole log, cleaned for reading; over `maxChars`, its end. */
+export function ciLogText(log: string, maxChars = MAX_LOG_CHARS): string {
+  const text = ciLogLines(log).join('\n')
+  return text.length > maxChars ? `…\n${text.slice(text.indexOf('\n', text.length - maxChars) + 1)}` : text
+}
 
 /**
  * The lines leading up to the job's last real error (not the runner's "exit
@@ -26,12 +44,7 @@ const DEFAULT_MAX_CHARS = 6000
  * the exit line.
  */
 export function ciLogExcerpt(log: string, maxChars = DEFAULT_MAX_CHARS): string {
-  const lines = log
-    .split(/\r?\n/)
-    .map((line) => line.replace(TIMESTAMP, '').replace(ANSI, '').replace(/^##\[group\]/, '▸ '))
-    .filter((line) => !line.startsWith('##[endgroup]'))
-  while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop()
-
+  const lines = ciLogLines(log)
   const errors = lines.flatMap((line, i) => (line.includes('##[error]') ? [i] : []))
   const real = errors.filter((i) => !isExitCodeNotice(lines[i]))
   const anchor = real.length > 0 ? real[real.length - 1] : (errors[errors.length - 1] ?? lines.length - 1)

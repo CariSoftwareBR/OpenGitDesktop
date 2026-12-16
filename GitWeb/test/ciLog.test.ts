@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ciLogExcerpt } from '../src/shared/ciLog'
+import { ciLogExcerpt, ciLogText } from '../src/shared/ciLog'
 
 const stamp = (line: string): string => `2026-12-16T13:00:00.1234567Z ${line}`
 
@@ -51,5 +51,15 @@ describe('ciLogExcerpt', () => {
     expect(long.startsWith('…\n')).toBe(true)
     expect(long.endsWith(`line 49 ${'x'.repeat(40)}`)).toBe(true)
     expect(long.length).toBeLessThanOrEqual(102)
+  })
+})
+
+describe('ciLogText', () => {
+  it('cleans the whole log for reading and keeps whole lines from the end when it is too long', () => {
+    expect(ciLogText([stamp('##[group]Run npm ci'), stamp('added 10 packages'), stamp('##[endgroup]'), ''].join('\n'))).toBe('▸ Run npm ci\nadded 10 packages')
+    const long = ciLogText(Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\n'), 30)
+    expect(long.startsWith('…\n')).toBe(true)
+    expect(long.endsWith('line 19')).toBe(true)
+    expect(long.split('\n').slice(1).every((line) => /^line \d+$/.test(line))).toBe(true)
   })
 })

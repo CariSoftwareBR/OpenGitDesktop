@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { splitPatchByFile, unifiedPreview } from '../src/shared/patch'
+import { changedLineNumbers, splitPatchByFile, unifiedPreview } from '../src/shared/patch'
 
 vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
@@ -76,5 +76,14 @@ describe('unifiedPreview', () => {
     writeFileSync(join(repo, 'fix.patch'), `${patch}\n`)
     // Throws on a corrupt or non-applying patch.
     git(repo, 'apply', '--check', 'fix.patch')
+  })
+})
+
+describe('changedLineNumbers', () => {
+  it('numbers the new and changed lines of the new text, not the removed ones', () => {
+    expect(changedLineNumbers('a\nb\nc\n', 'a\nB\nc\nd\n')).toEqual([2, 4])
+    expect(changedLineNumbers('a\nb\nc\n', 'a\nc\n')).toEqual([])
+    expect(changedLineNumbers('a\n', 'x\na\n')).toEqual([1])
+    expect(changedLineNumbers('same\n', 'same\n')).toEqual([])
   })
 })
