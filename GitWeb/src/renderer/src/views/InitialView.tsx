@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import CreateRepositoryDialog from '../components/CreateRepositoryDialog'
 import {
   AlertCircle,
@@ -15,6 +15,7 @@ import {
   GitCommitHorizontal,
   Pencil,
   CloudOff,
+  Server,
   DownloadCloud,
   FolderOpen,
   FolderPlus,
@@ -36,6 +37,9 @@ import RepoPickerModal from '../components/RepoPickerModal'
 import CloneModal from '../components/CloneModal'
 import ConfirmDialog from '../components/ConfirmDialog'
 import RepoGroupSection, { REPO_DRAG_TYPE } from '../components/RepoGroupSection'
+import SegmentThumb from '../components/SegmentThumb'
+import { groupByOwner, isGitHubOwner, loadCollapsedOwners, loadRepoGrouping, remoteOwner, saveCollapsedOwners, saveRepoGrouping, type RepoGrouping } from '../lib/repoOwners'
+import { runWithConcurrency } from '../lib/recentRepoScan'
 import { useClickOutside } from '../lib/useClickOutside'
 import { useDragAutoScroll } from '../lib/useDragAutoScroll'
 import type {
@@ -241,6 +245,11 @@ function MoveToGroupMenu({
   )
 }
 
+/** `git remote get-url` is a short local process: a few at a time, not one per repository at once. */
+const OWNER_READ_CONCURRENCY = 4
+/** Owners read within this long after the first answer go on screen together, so the groups don't reshuffle one by one. */
+const OWNER_FLUSH_MS = 250
+
 function InitialView(): JSX.Element {
   const pendingMessages = useInboxStore(pendingMessageCount)
   const messagesLabel = useT().inbox.title
@@ -294,6 +303,10 @@ function InitialView(): JSX.Element {
   const [moveTarget, setMoveTarget] = useState<string | null>(null)
   const [draggingPath, setDraggingPath] = useState<string | null>(null)
   const [ungroupedCollapsed, setUngroupedCollapsed] = useState(false)
+  const [grouping, setGrouping] = useState<RepoGrouping>(loadRepoGrouping)
+  // Owner of each repository's origin, read once per path while this screen is open, for the automatic grouping.
+  const [owners, setOwners] = useState<Record<string, string | null>>({})
+  const [collapsedOwners, setCollapsedOwners] = useState<Set<string>>(loadCollapsedOwners)
 
   // The page itself is the scroll container; without this a card at the bottom
   // cannot be dragged to a folder scrolled off the top.
@@ -303,6 +316,57 @@ function InitialView(): JSX.Element {
   useEffect(() => {
     loadRecentRepos()
   }, [loadRecentRepos])
+
+  // Each path is asked once while its folder is there (and again once a missing one is back). Answers go on
+  // screen in batches: together for a local list, a few at a time when one is slow (a network drive). Switching
+  // modes or adding a repository does not throw away what was read.
+  const ownersAsked = useRef(new Set<string>())
+  // A folder git could not read is asked again when the window comes back (a drive mounted meanwhile).
+  const ownersFailed = useRef(false)
+  const [ownersRetry, setOwnersRetry] = useState(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  useEffect(() => {
+    if (grouping !== 'auto') return
+    const askKey = (repo: (typeof recentRepos)[number]): string => (repo.missing ? `${repo.path}\0missing` : repo.path)
+    const fresh = recentRepos.filter((r) => !ownersAsked.current.has(askKey(r)))
+    if (fresh.length === 0) return
+    for (const repo of fresh) ownersAsked.current.add(askKey(repo))
+    let batch: Record<string, string | null> = {}
+    let timer: number | undefined
+    const flush = (): void => {
+      window.clearTimeout(timer)
+      timer = undefined
+      const answers = batch
+      batch = {}
+      if (mounted.current && Object.keys(answers).length > 0) setOwners((known) => ({ ...known, ...answers }))
+    }
+    void runWithConcurrency(
+      fresh,
+      async (repo) => {
+        // A folder that is gone has no remote to read; it is read once it is back.
+        const owner = repo.missing
+          ? null
+          : await window.api.git.remoteUrl(repo.path, 'origin', true).then(remoteOwner, () => {
+              // A folder git could not read (a drive not mounted yet) is not "no remote": asked again on the next focus.
+              ownersAsked.current.delete(askKey(repo))
+              ownersFailed.current = true
+              return null
+            })
+        batch[repo.path] = owner
+        timer ??= window.setTimeout(flush, OWNER_FLUSH_MS)
+      },
+      OWNER_READ_CONCURRENCY
+    ).then(flush)
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- ownersRetry is the trigger: the window came back with a folder that could not be read
+  }, [grouping, recentRepos, ownersRetry])
+  const ownerGroups = useMemo(() => (grouping === 'auto' ? groupByOwner(recentRepos, owners) : []), [grouping, recentRepos, owners])
+  const ownersPending = useMemo(() => (grouping === 'auto' ? recentRepos.filter((r) => owners[r.path] === undefined) : []), [grouping, recentRepos, owners])
 
   // Keep the bench honest while it sits open: files edited in another program,
   // a commit from the terminal, a pull in another tool. Local state (git status
@@ -321,6 +385,10 @@ function InitialView(): JSX.Element {
       if (fetch) lastFetch = now
       lastCheck = now
       void refreshRecentRepoChecks({ fetch })
+      if (event && ownersFailed.current) {
+        ownersFailed.current = false
+        setOwnersRetry((n) => n + 1)
+      }
     }
     const interval = window.setInterval(() => tick(), RECENT_LOCAL_INTERVAL_MS)
     window.addEventListener('focus', tick)
@@ -465,7 +533,8 @@ function InitialView(): JSX.Element {
       // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
       <li
         key={repo.path}
-        draggable
+        // Only the user's own folders take a dragged repository.
+        draggable={grouping === 'manual'}
         onDragStart={(e) => {
           e.dataTransfer.setData(REPO_DRAG_TYPE, repo.path)
           e.dataTransfer.effectAllowed = 'move'
@@ -573,17 +642,19 @@ function InitialView(): JSX.Element {
         )}
 
         <span className="workbench-row-actions pointer-events-none absolute right-8 top-1/2 flex -translate-y-1/2 items-center justify-end rounded-r-md py-1 pl-8 opacity-0 transition-opacity duration-100 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-          {/* Keyboard-reachable equivalent of dragging the row. */}
-          <button
-            type="button"
-            onClick={() => setMoveTarget(moveTarget === repo.path ? null : repo.path)}
-            className="btn-ghost shrink-0 px-1.5 text-caption"
-            title={t.moveToFolder}
-            aria-label={t.moveToFolderAria(repo.name)}
-            aria-expanded={moveTarget === repo.path}
-          >
-            <FolderInput size={14} />
-          </button>
+          {/* Keyboard-reachable equivalent of dragging the row; folders are only the manual mode's. */}
+          {grouping === 'manual' && (
+            <button
+              type="button"
+              onClick={() => setMoveTarget(moveTarget === repo.path ? null : repo.path)}
+              className="btn-ghost shrink-0 px-1.5 text-caption"
+              title={t.moveToFolder}
+              aria-label={t.moveToFolderAria(repo.name)}
+              aria-expanded={moveTarget === repo.path}
+            >
+              <FolderInput size={14} />
+            </button>
+          )}
           {!repo.missing && check && check.state !== 'checking' && !check.refreshing && check.state !== 'noRemote' && (
             <button
               type="button"
@@ -623,7 +694,7 @@ function InitialView(): JSX.Element {
           <FetchCheckBadge check={check} />
         </span>
 
-        {moveTarget === repo.path && (
+        {grouping === 'manual' && moveTarget === repo.path && (
           <MoveToGroupMenu
             groups={repoGroups}
             currentGroupId={repo.groupId}
@@ -848,10 +919,31 @@ function InitialView(): JSX.Element {
                   className="field h-[34px] w-full py-0 pl-9"
                 />
               </label>
-              <button type="button" onClick={() => void handleCreateGroup()} disabled={isBusy} className="btn-ghost h-[34px] gap-1.5 px-2.5 text-caption">
-                <FolderPlus size={14} aria-hidden />
-                {t.newFolder}
-              </button>
+              <div className="clone-segmented w-auto" role="radiogroup" aria-label={t.groupingAria}>
+                <SegmentThumb activeKey={grouping} />
+                {(['manual', 'auto'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={grouping === value}
+                    title={value === 'auto' ? t.groupingAutoHint : undefined}
+                    onClick={() => {
+                      setGrouping(value)
+                      saveRepoGrouping(value)
+                    }}
+                    className="clone-segment px-3"
+                  >
+                    {value === 'manual' ? t.groupingManual : t.groupingAuto}
+                  </button>
+                ))}
+              </div>
+              {grouping === 'manual' && (
+                <button type="button" onClick={() => void handleCreateGroup()} disabled={isBusy} className="btn-ghost h-[34px] gap-1.5 px-2.5 text-caption">
+                  <FolderPlus size={14} aria-hidden />
+                  {t.newFolder}
+                </button>
+              )}
               {updatablePaths.length > 0 && (
                 <button
                   type="button"
@@ -894,6 +986,39 @@ function InitialView(): JSX.Element {
             ) : (
               <ul className="flex flex-col gap-0.5">{filtered.map(renderRepoCard)}</ul>
             )
+          ) : grouping === 'auto' ? (
+            <div className="-mx-2 flex flex-col gap-1">
+              {ownerGroups.map(({ owner, repos }) => {
+                const key = owner?.toLowerCase() ?? ''
+                return (
+                  <RepoGroupSection
+                    key={key}
+                    id={null}
+                    name={owner ?? t.noRemoteOwner}
+                    count={repos.length}
+                    collapsed={collapsedOwners.has(key)}
+                    icon={owner === null ? CloudOff : isGitHubOwner(owner) ? Github : Server}
+                    onToggleCollapsed={() => {
+                      const next = new Set(collapsedOwners)
+                      if (!next.delete(key)) next.add(key)
+                      setCollapsedOwners(next)
+                      saveCollapsedOwners(next)
+                    }}
+                  >
+                    <ul className="flex flex-col gap-0.5">{repos.map(renderRepoCard)}</ul>
+                  </RepoGroupSection>
+                )
+              })}
+              {/* Still on screen while their owner is read, after the groups so those don't move under them. */}
+              {ownersPending.length > 0 && (
+                <div className="flex flex-col gap-0.5">
+                  <p className="flex items-center gap-2 px-2 py-1 text-caption text-tertiary-text" role="status">
+                    <Loader2 size={13} className="animate-spin" aria-hidden /> {t.readingOwners(ownersPending.length)}
+                  </p>
+                  <ul className="flex flex-col gap-0.5">{ownersPending.map(renderRepoCard)}</ul>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="-mx-2 flex flex-col gap-1">
               {repoGroups.map((group) => (

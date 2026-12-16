@@ -1344,9 +1344,15 @@ export async function getCommitDiff(hash: string, path: string, cwd: string): Pr
   return result.stdout
 }
 
-export async function getRemoteUrl(cwd: string, remoteName = 'origin'): Promise<string | null> {
+/**
+ * The remote's URL, or null. `strict` keeps null for a repository without that remote (git exits 2) and
+ * throws when the folder could not be read at all (128: not there, not a repository, refused), which a
+ * caller that remembers the answer must not take for "no remote".
+ */
+export async function getRemoteUrl(cwd: string, remoteName = 'origin', strict = false): Promise<string | null> {
   assertNotOption(remoteName, tMain().git.optionLabel.remoteName)
   const result = await readGit(['remote', 'get-url', remoteName], cwd)
+  if (strict && result.exitCode !== 0 && result.exitCode !== 2) throw new Error(result.stderr.trim() || `git remote get-url: ${result.exitCode}`)
   if (result.exitCode !== 0) return null
   return result.stdout.trim() || null
 }

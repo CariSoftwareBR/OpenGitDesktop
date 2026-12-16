@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type DragEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Folder, Pencil, Trash2 } from 'lucide-react'
 import { useT } from '../lib/i18n'
 
@@ -11,10 +11,13 @@ interface RepoGroupSectionProps {
   /** Start in edit mode — used right after "Nova pasta" creates one. */
   startEditing?: boolean
   onToggleCollapsed: () => void
+  /** Without it (and onDelete) the section cannot be renamed or deleted. */
   onRename?: (name: string) => void
   onDelete?: () => void
-  /** Called when a repo card is dropped anywhere on this section. */
-  onDropRepo: (path: string) => void
+  /** Called when a repo card is dropped anywhere on this section; without it the section takes no drops. */
+  onDropRepo?: (path: string) => void
+  /** The icon before the name; a folder by default. */
+  icon?: ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>
   children: ReactNode
 }
 
@@ -31,6 +34,7 @@ function RepoGroupSection({
   onRename,
   onDelete,
   onDropRepo,
+  icon: Icon = Folder,
   children
 }: RepoGroupSectionProps): JSX.Element {
   const t = useT().ui
@@ -64,7 +68,7 @@ function RepoGroupSection({
     e.preventDefault()
     setDragOver(false)
     const path = e.dataTransfer.getData(REPO_DRAG_TYPE)
-    if (path) onDropRepo(path)
+    if (path) onDropRepo?.(path)
   }
 
   // Without preventDefault on dragOver the browser never fires drop at all.
@@ -87,9 +91,9 @@ function RepoGroupSection({
 
   return (
     <section
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      onDragOver={onDropRepo ? handleDragOver : undefined}
+      onDragLeave={onDropRepo ? handleDragLeave : undefined}
+      onDrop={onDropRepo ? handleDrop : undefined}
       className={
         dragOver
           ? 'rounded-lg border border-dashed border-command-blue bg-command-blue-soft/20 p-2 transition-colors duration-100'
@@ -110,7 +114,7 @@ function RepoGroupSection({
           ) : (
             <ChevronDown size={14} className="shrink-0 text-tertiary-text" aria-hidden />
           )}
-          <Folder size={13} className="shrink-0 text-tertiary-text" aria-hidden />
+          <Icon size={13} className="shrink-0 text-tertiary-text" aria-hidden />
           {!editing && (
             <>
               <span className="truncate text-label uppercase tracking-wide text-secondary-text">{name}</span>
@@ -141,7 +145,7 @@ function RepoGroupSection({
           />
         )}
 
-        {id !== null && !editing && (
+        {id !== null && onRename && onDelete && !editing && (
           <span className="order-last flex items-center gap-0.5 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/header:opacity-100">
             <button
               type="button"
