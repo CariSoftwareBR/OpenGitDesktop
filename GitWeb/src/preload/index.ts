@@ -53,6 +53,9 @@ import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../sha
 import type {
   BranchRules,
   CiFailureReport,
+  Workflow,
+  WorkflowCheck,
+  WorkflowDispatchForm,
   WorkflowJob,
   WorkflowRunFilter,
   WorkflowRunPage,
@@ -397,6 +400,14 @@ const api = {
       invoke('github:rerunWorkflowRun', host, owner, repo, runId, onlyFailed),
     cancelWorkflowRun: (host: string, owner: string, repo: string, runId: number): Promise<void> =>
       invoke('github:cancelWorkflowRun', host, owner, repo, runId),
+    listWorkflows: (host: string, owner: string, repo: string): Promise<Workflow[]> => invoke('github:listWorkflows', host, owner, repo),
+    getWorkflowDispatch: (host: string, owner: string, repo: string, path: string, ref: string): Promise<WorkflowDispatchForm> =>
+      invoke('github:getWorkflowDispatch', host, owner, repo, path, ref),
+    dispatchWorkflow: (host: string, owner: string, repo: string, workflowId: number, ref: string, inputs: Record<string, string>): Promise<void> =>
+      invoke('github:dispatchWorkflow', host, owner, repo, workflowId, ref, inputs),
+    setWorkflowEnabled: (host: string, owner: string, repo: string, workflowId: number, enabled: boolean): Promise<void> =>
+      invoke('github:setWorkflowEnabled', host, owner, repo, workflowId, enabled),
+    checkWorkflowFile: (text: string): Promise<WorkflowCheck> => invoke('github:checkWorkflowFile', text),
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> =>
       invoke('github:pullRequestsForCommit', host, owner, repo, sha),
     getPullRequest: (host: string, owner: string, repo: string, number: number): Promise<PullRequest> =>

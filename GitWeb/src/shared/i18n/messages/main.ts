@@ -190,6 +190,10 @@ const ptBR = {
     checkRunsTruncated: (shown: number, total: number) => `só os primeiros ${shown} de ${total} check runs foram lidos`,
     issueIsPullRequest: (number: number) => `#${number} é um pull request, não uma issue. Use as ferramentas de pull request.`,
     ciLogGone: 'O log desse job não está mais disponível (o GitHub apaga logs antigos).',
+    workflowYamlError: (reason: string) => `O YAML não está válido: ${reason}.`,
+    workflowNotMapping: 'Isto não é um workflow: o arquivo precisa começar com chaves como name:, on: e jobs:.',
+    workflowNoTrigger: 'Falta dizer quando o workflow roda, na chave on: (por exemplo, push ou workflow_dispatch).',
+    workflowNoJobs: 'Falta dizer o que o workflow faz, na chave jobs:.',
     invitationGone: 'Esse convite não está mais disponível: ele pode ter sido cancelado ou ter expirado. Atualize a lista.',
     collaboratorNotFound: (username: string) =>
       `O GitHub não encontrou ${username}, ou sua conta não pode gerenciar este repositório.`,
@@ -405,6 +409,10 @@ const en: MainMessages = {
     checkRunsTruncated: (shown, total) => `only the first ${shown} of ${total} check runs were read`,
     issueIsPullRequest: (number) => `#${number} is a pull request, not an issue. Use the pull request tools.`,
     ciLogGone: 'The log of this job is no longer available (GitHub deletes old logs).',
+    workflowYamlError: (reason) => `The YAML is not valid: ${reason}.`,
+    workflowNotMapping: 'This is not a workflow: the file must start with keys such as name:, on: and jobs:.',
+    workflowNoTrigger: 'It does not say when the workflow runs, in the on: key (for example, push or workflow_dispatch).',
+    workflowNoJobs: 'It does not say what the workflow does, in the jobs: key.',
     invitationGone: 'This invitation is no longer available: it may have been cancelled or expired. Refresh the list.',
     collaboratorNotFound: (username) => `GitHub could not find ${username}, or your account cannot manage this repository.`,
     collaboratorsForbidden: (reason) =>
@@ -618,6 +626,10 @@ const es: MainMessages = {
     checkRunsTruncated: (shown, total) => `solo se leyeron los primeros ${shown} de ${total} check runs`,
     issueIsPullRequest: (number) => `#${number} es un pull request, no una issue. Usa las herramientas de pull request.`,
     ciLogGone: 'El log de ese job ya no está disponible (GitHub borra los logs antiguos).',
+    workflowYamlError: (reason) => `El YAML no es válido: ${reason}.`,
+    workflowNotMapping: 'Esto no es un workflow: el archivo debe empezar con claves como name:, on: y jobs:.',
+    workflowNoTrigger: 'Falta indicar cuándo se ejecuta el workflow, en la clave on: (por ejemplo, push o workflow_dispatch).',
+    workflowNoJobs: 'Falta indicar qué hace el workflow, en la clave jobs:.',
     invitationGone: 'Esta invitación ya no está disponible: puede haberse cancelado o caducado. Actualiza la lista.',
     collaboratorNotFound: (username) => `GitHub no encontró a ${username}, o tu cuenta no puede gestionar este repositorio.`,
     collaboratorsForbidden: (reason) =>

@@ -215,6 +215,37 @@ export interface WorkflowJob {
   steps: WorkflowStep[]
 }
 
+/** A workflow file the repository has on GitHub. */
+export interface Workflow {
+  id: number
+  name: string
+  /** `.github/workflows/build.yml` */
+  path: string
+  /** 'active' | 'disabled_manually' | 'disabled_inactivity' | …; only 'active' runs. */
+  state: string
+  url: string
+}
+
+/** One field the workflow asks for when run by hand (`on.workflow_dispatch.inputs`). */
+export interface WorkflowDispatchInput {
+  name: string
+  description: string | null
+  required: boolean
+  /** 'string' | 'boolean' | 'choice' | 'number' | 'environment' */
+  type: string
+  default: string | null
+  options: string[]
+}
+
+/** Whether a workflow can be run by hand on a branch, and what it asks for. */
+export interface WorkflowDispatchForm {
+  dispatchable: boolean
+  inputs: WorkflowDispatchInput[]
+}
+
+/** Whether a workflow file is well formed; `line` is 1-based when known. */
+export type WorkflowCheck = { ok: true } | { ok: false; message: string; line: number | null }
+
 /** A check run or a commit status on the PR's head commit, in one shape. */
 export interface PullRequestCheck {
   name: string

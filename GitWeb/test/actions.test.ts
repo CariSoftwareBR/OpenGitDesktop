@@ -5,7 +5,10 @@ vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 
 const { httpFetch } = await import('../src/main/httpFetch')
-const { listWorkflowRuns, rerunWorkflowRun, cancelWorkflowRun } = await import('../src/main/githubApi')
+const { listWorkflowRuns, rerunWorkflowRun, cancelWorkflowRun, listWorkflows, getWorkflowDispatch, dispatchWorkflow, setWorkflowEnabled } = await import(
+  '../src/main/githubApi'
+)
+const { workflowFileName } = await import('../src/renderer/src/lib/workflowTemplates')
 const { elapsed } = await import('../src/renderer/src/lib/relativeTime')
 
 function apiRun(id: number, created: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -38,6 +41,18 @@ beforeEach(() => {
     const url = new URL(String(input))
     calls.push({ url, method: init?.method ?? 'GET' })
     const status = url.searchParams.get('status')
+    if (url.pathname.endsWith('/actions/workflows')) {
+      return Response.json({
+        workflows: [
+          { id: 2, name: 'release', path: '.github/workflows/release.yml', state: 'disabled_manually', html_url: 'u2' },
+          { id: 1, name: 'Build', path: '.github/workflows/build.yml', state: 'active', html_url: 'u1' }
+        ]
+      })
+    }
+    if (url.pathname.includes('/contents/')) {
+      const yaml = 'on:\n  workflow_dispatch:\n    inputs:\n      level:\n        required: true\njobs: {}\n'
+      return Response.json({ encoding: 'base64', content: Buffer.from(yaml).toString('base64') })
+    }
     const body = url.pathname.endsWith('/actions/runs')
       ? status === 'in_progress'
         ? { total_count: 1, workflow_runs: [apiRun(2, '2026-12-16T10:00:00Z', { status: 'in_progress', conclusion: null })] }
@@ -122,5 +137,46 @@ describe('elapsed', () => {
     expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T10:03:12Z')).toBe('3m 12s')
     expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T11:04:59Z')).toBe('1h 4m')
     expect(elapsed('2026-12-16T10:00:00Z', null, Date.parse('2026-12-16T10:00:09Z'))).toBe('9s')
+  })
+})
+
+describe('workflows', () => {
+  it('lists them by name and reads a manual run\'s fields from the file on the branch', async () => {
+    expect((await listWorkflows('github.com', 'o', 'r')).map((w) => `${w.name}:${w.state}`)).toEqual(['Build:active', 'release:disabled_manually'])
+    const form = await getWorkflowDispatch('github.com', 'o', 'r', '.github/workflows/build.yml', 'feature/x')
+    expect(form).toEqual({ dispatchable: true, inputs: [expect.objectContaining({ name: 'level', required: true })] })
+    const read = calls.find((c) => c.url.pathname.includes('/contents/'))!
+    expect(read.url.pathname).toBe('/repos/o/r/contents/.github/workflows/build.yml')
+    expect(read.url.searchParams.get('ref')).toBe('feature/x')
+  })
+
+  it('runs, enables and disables through their endpoints', async () => {
+    await dispatchWorkflow('github.com', 'o', 'r', 1, 'main', { level: 'debug' })
+    await setWorkflowEnabled('github.com', 'o', 'r', 1, false)
+    await setWorkflowEnabled('github.com', 'o', 'r', 1, true)
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
+      'POST /repos/o/r/actions/workflows/1/dispatches',
+      'PUT /repos/o/r/actions/workflows/1/disable',
+      'PUT /repos/o/r/actions/workflows/1/enable'
+    ])
+    const sent = vi.mocked(httpFetch).mock.calls[0][1] as RequestInit
+    expect(JSON.parse(String(sent.body))).toEqual({ ref: 'main', inputs: { level: 'debug' } })
+  })
+
+  it('adds the files here that GitHub does not know yet', async () => {
+    const { mergeWorkflows } = await import('../src/renderer/src/store/actionsStore')
+    const remote = [
+      { id: 1, name: 'Build', path: '.github/workflows/build.yml', state: 'active', url: '' },
+      // Dynamic workflows (Dependabot, CodeQL default setup) live outside the folder and can't be edited.
+      { id: 3, name: 'Dependabot', path: 'dynamic/dependabot/dependabot-updates', state: 'active', url: '' }
+    ]
+    const merged = mergeWorkflows(remote, ['.github/workflows/build.yml', '.github/workflows/deploy.yml'])
+    expect(merged.map((e) => `${e.name}:${e.workflow ? 'github' : 'local'}:${e.local}`)).toEqual(['Build:github:true', 'deploy.yml:local:true'])
+  })
+
+  it('turns what was typed into a workflow file name', () => {
+    expect(workflowFileName('Publicar versão')).toBe('publicar-versao.yml')
+    expect(workflowFileName('build.yaml')).toBe('build.yml')
+    expect(workflowFileName('  ../ ')).toBe('')
   })
 })

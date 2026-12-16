@@ -52,6 +52,9 @@ import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../sha
 import type {
   BranchRules,
   CiFailureReport,
+  Workflow,
+  WorkflowCheck,
+  WorkflowDispatchForm,
   WorkflowJob,
   WorkflowRunFilter,
   WorkflowRunPage,
@@ -311,6 +314,12 @@ export interface Api {
     getJobLog: (host: string, owner: string, repo: string, jobId: number) => Promise<string>
     rerunWorkflowRun: (host: string, owner: string, repo: string, runId: number, onlyFailed: boolean) => Promise<void>
     cancelWorkflowRun: (host: string, owner: string, repo: string, runId: number) => Promise<void>
+    listWorkflows: (host: string, owner: string, repo: string) => Promise<Workflow[]>
+    getWorkflowDispatch: (host: string, owner: string, repo: string, path: string, ref: string) => Promise<WorkflowDispatchForm>
+    dispatchWorkflow: (host: string, owner: string, repo: string, workflowId: number, ref: string, inputs: Record<string, string>) => Promise<void>
+    setWorkflowEnabled: (host: string, owner: string, repo: string, workflowId: number, enabled: boolean) => Promise<void>
+    /** Whether a workflow file would load on GitHub; checked in main, where the YAML parser lives. */
+    checkWorkflowFile: (text: string) => Promise<WorkflowCheck>
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>

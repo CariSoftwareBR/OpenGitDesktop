@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   CircleX,
   Clock3,
   ExternalLink,
+  FileCode2,
   GitBranch,
   GitCommitHorizontal,
   Loader2,
@@ -39,10 +40,12 @@ import SegmentThumb from '../components/SegmentThumb'
 import Pagination from '../components/Pagination'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { GitinFace } from '../components/Gitin'
+import { WorkflowDetail, WorkflowEditor, WorkflowList } from '../components/WorkflowPanes'
 
 type ActionsMessages = Messages['actions']
 
 const FILTERS = ['all', 'failure', 'active'] as const
+const MODES = ['runs', 'workflows'] as const
 /** How often a run that is still going is read again. */
 const POLL_MS = 8000
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure'])
@@ -473,8 +476,36 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
   const setBranchOnly = useActionsStore((s) => s.setBranchOnly)
   const setPage = useActionsStore((s) => s.setPage)
   const selectRun = useActionsStore((s) => s.selectRun)
+  const mode = useActionsStore((s) => s.mode)
+  const setMode = useActionsStore((s) => s.setMode)
+  const workflows = useActionsStore((s) => s.workflows)
+  const selectedWorkflowPath = useActionsStore((s) => s.selectedWorkflowPath)
+  const selectWorkflow = useActionsStore((s) => s.selectWorkflow)
+  const loadWorkflows = useActionsStore((s) => s.loadWorkflows)
   const branch = useRepoStore((s) => s.status?.branch ?? null)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
+  /** The workflow file open in the editor; `path: null` is a new one. */
+  const [editing, setEditing] = useState<{ path: string | null } | null>(null)
+  const dirtyRef = useRef(false)
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null)
+  const setDirty = useCallback((dirty: boolean) => {
+    dirtyRef.current = dirty
+  }, [])
+
+  /** Runs `action` now, or after confirming that the editor's unsaved changes can go. */
+  function leaveEditor(action: () => void): void {
+    if (editing && dirtyRef.current) {
+      setPendingLeave(() => action)
+      return
+    }
+    dirtyRef.current = false
+    action()
+  }
+
+  // A workflow list from before the mode was opened in this session is refreshed on mount.
+  useEffect(() => {
+    if (mode === 'workflows') void loadWorkflows()
+  }, [mode, loadWorkflows])
 
   useEffect(() => {
     void load()
@@ -484,6 +515,7 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
   const current = sessionKey === sessionKeyOf(remote, user.login)
   const runs = current ? storedRuns : []
   const selectedRun = current ? (runs.find((r) => r.id === selectedRunId) ?? null) : null
+  const selectedWorkflow = current ? (workflows?.find((w) => w.path === selectedWorkflowPath) ?? null) : null
   const pageCount = Math.max(1, Math.ceil(total / WORKFLOW_RUNS_PER_PAGE))
 
   // Runs and jobs still going are read again until they finish.
@@ -500,44 +532,78 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
   const listPane = (
     <div className={`flex h-full flex-col overflow-hidden ${narrow ? 'w-full' : 'w-[380px] shrink-0 border-r border-default-border'}`}>
       <div className="flex shrink-0 flex-col gap-3 border-b border-default-border px-4 pb-3 pt-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex h-8 items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-title font-semibold text-primary-text">
             {t.title}
-            {total > 0 && <span className="count-badge">{total}</span>}
+            {mode === 'runs' && total > 0 && <span className="count-badge">{total}</span>}
           </h2>
-          <button type="button" onClick={() => void load()} disabled={isLoading} className="btn-ghost size-8 px-0" aria-label={t.refreshAria} title={t.refresh}>
-            <RefreshCw size={14} className={isLoading ? 'animate-spin' : undefined} aria-hidden />
-          </button>
+          {mode === 'runs' && (
+            <button type="button" onClick={() => void load()} disabled={isLoading} className="btn-ghost size-8 px-0" aria-label={t.refreshAria} title={t.refresh}>
+              <RefreshCw size={14} className={isLoading ? 'animate-spin' : undefined} aria-hidden />
+            </button>
+          )}
         </div>
-        <div className="clone-segmented w-full" role="radiogroup" aria-label={t.filterAria}>
-          <SegmentThumb activeKey={filter} />
-          {FILTERS.map((value) => (
+        <div className="clone-segmented w-full" role="radiogroup" aria-label={t.modeAria}>
+          <SegmentThumb activeKey={mode} />
+          {MODES.map((value) => (
             <button
               key={value}
               type="button"
               role="radio"
-              aria-checked={filter === value}
-              onClick={() => setFilter(value)}
-              className="clone-segment flex-1 justify-center"
+              aria-checked={mode === value}
+              onClick={() => leaveEditor(() => {
+                setEditing(null)
+                setMode(value)
+              })}
+              className="clone-segment flex-1 justify-center gap-1.5"
             >
-              {t.filter[value]}
+              {value === 'runs' ? <Workflow size={13} aria-hidden /> : <FileCode2 size={13} aria-hidden />}
+              {t.modes[value]}
             </button>
           ))}
         </div>
-        {branch && (
-          <button
-            type="button"
-            aria-pressed={branchOnly}
-            onClick={() => setBranchOnly(!branchOnly)}
-            title={t.branchOnlyTitle}
-            className={`run-branch-toggle ${branchOnly ? 'is-on' : ''}`}
-          >
-            <GitBranch size={12} className="shrink-0" aria-hidden />
-            <span className="truncate font-mono">{t.branchOnly(branch)}</span>
-          </button>
+        {mode === 'runs' && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1" role="radiogroup" aria-label={t.filterAria}>
+              {FILTERS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={filter === value}
+                  onClick={() => setFilter(value)}
+                  className={`run-chip ${filter === value ? 'is-on' : ''}`}
+                >
+                  {t.filter[value]}
+                </button>
+              ))}
+            </div>
+            {branch && (
+              <button
+                type="button"
+                aria-pressed={branchOnly}
+                onClick={() => setBranchOnly(!branchOnly)}
+                title={t.branchOnlyTitle}
+                className={`run-chip ml-auto min-w-0 ${branchOnly ? 'is-on' : ''}`}
+              >
+                <GitBranch size={12} className="shrink-0" aria-hidden />
+                <span className="truncate font-mono">{t.branchOnly(branch)}</span>
+              </button>
+            )}
+          </div>
         )}
       </div>
 
+      {mode === 'workflows' ? (
+        <WorkflowList
+          onSelect={(path) => leaveEditor(() => {
+            setEditing(null)
+            selectWorkflow(path)
+          })}
+          onNew={() => leaveEditor(() => setEditing({ path: null }))}
+        />
+      ) : (
+      <>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {loadError && runs.length > 0 && <p className="mx-1 mb-2 rounded-md bg-danger-red-soft px-3 py-2 text-caption text-danger-red">{loadError}</p>}
         {runs.length > 0 ? (
@@ -563,28 +629,76 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
         )}
       </div>
       <Pagination page={page} pageCount={pageCount} onChange={setPage} />
+      </>
+      )}
     </div>
   )
 
-  const detailPane = selectedRun ? (
-    <RunDetail key={selectedRun.id} run={selectedRun} narrow={narrow} />
-  ) : (
-    <div className="flex min-w-0 flex-1 items-center justify-center p-6">
-      <EmptyState icon={Workflow} title={t.pickTitle} hint={t.pickHint} />
-    </div>
+  const backToList = narrow && (
+    <button
+      type="button"
+      onClick={() => leaveEditor(() => {
+        setEditing(null)
+        selectWorkflow(null)
+      })}
+      className="flex h-10 shrink-0 items-center gap-2 border-b border-default-border px-3 text-body text-secondary-text hover:bg-hover-overlay hover:text-primary-text"
+    >
+      <ArrowLeft size={16} aria-hidden /> {t.backToList}
+    </button>
   )
+
+  const showsDetail = mode === 'runs' ? !!selectedRun : !!(editing || selectedWorkflow)
+  const detailPane =
+    mode === 'workflows' ? (
+      editing ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {backToList}
+          <WorkflowEditor key={editing.path ?? 'new'} path={editing.path} onClose={() => leaveEditor(() => setEditing(null))} onDirtyChange={setDirty} />
+        </div>
+      ) : selectedWorkflow ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {backToList}
+          <WorkflowDetail key={selectedWorkflow.path} entry={selectedWorkflow} onEdit={() => setEditing({ path: selectedWorkflow.path })} />
+        </div>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-center justify-center p-6">
+          <EmptyState icon={FileCode2} title={t.pickWorkflowTitle} hint={t.pickWorkflowHint} />
+        </div>
+      )
+    ) : selectedRun ? (
+      <RunDetail key={selectedRun.id} run={selectedRun} narrow={narrow} />
+    ) : (
+      <div className="flex min-w-0 flex-1 items-center justify-center p-6">
+        <EmptyState icon={Workflow} title={t.pickTitle} hint={t.pickHint} />
+      </div>
+    )
 
   return (
     <div className="flex h-full flex-col">
       <h1 className="sr-only">{t.title}</h1>
       {narrow ? (
-        <div className="min-h-0 flex-1 overflow-hidden">{selectedRun ? detailPane : listPane}</div>
+        <div className="flex min-h-0 flex-1 overflow-hidden">{showsDetail ? detailPane : listPane}</div>
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {listPane}
           {detailPane}
         </div>
       )}
+      <ConfirmDialog
+        open={pendingLeave !== null}
+        title={t.discardTitle}
+        message={t.discardMessage}
+        confirmLabel={t.discardConfirm}
+        cancelLabel={t.keepEditing}
+        danger
+        onConfirm={() => {
+          const action = pendingLeave
+          setPendingLeave(null)
+          dirtyRef.current = false
+          action?.()
+        }}
+        onCancel={() => setPendingLeave(null)}
+      />
     </div>
   )
 }

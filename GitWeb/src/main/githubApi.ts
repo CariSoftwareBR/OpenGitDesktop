@@ -43,6 +43,8 @@ import type {
   RepositorySearchSort,
   RepositoryStar,
   ReviewDecision,
+  Workflow,
+  WorkflowDispatchForm,
   WorkflowJob,
   WorkflowRun,
   WorkflowRunFilter,
@@ -50,6 +52,7 @@ import type {
 } from '../shared/github'
 import { isGitHubLogin, WORKFLOW_RUNS_PER_PAGE } from '../shared/github'
 import { ciLogExcerpt, ciLogText, isExitCodeNotice } from '../shared/ciLog'
+import { parseWorkflowDispatch } from './workflowFile'
 
 // Every GitHub REST call runs here, in main, so the access token never crosses
 // the IPC boundary. The renderer names a host (plus owner/repo) and gets back
@@ -1422,6 +1425,57 @@ export async function rerunWorkflowRun(host: string, owner: string, repo: string
 export async function cancelWorkflowRun(host: string, owner: string, repo: string, runId: number): Promise<void> {
   const token = await requireToken(host)
   await request(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/cancel`, token, { method: 'POST' })
+}
+
+interface ApiWorkflow {
+  id: number
+  name: string
+  path: string
+  state: string
+  html_url: string
+}
+
+/** The repository's workflows on GitHub, by name. */
+export async function listWorkflows(host: string, owner: string, repo: string): Promise<Workflow[]> {
+  const token = await requireToken(host)
+  const { workflows } = await request<{ workflows: ApiWorkflow[] }>(host, `${repositoryPath(owner, repo)}/actions/workflows?per_page=100`, token)
+  return workflows
+    .map((w) => ({ id: w.id, name: w.name, path: w.path, state: w.state, url: w.html_url }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+}
+
+/** Whether the workflow, as it is on `ref`, can be run by hand, and what it asks for. GitHub runs that version of the file. */
+export async function getWorkflowDispatch(host: string, owner: string, repo: string, path: string, ref: string): Promise<WorkflowDispatchForm> {
+  const token = await requireToken(host)
+  const filePath = path.split('/').map(encodeURIComponent).join('/')
+  const file = await request<{ content?: string; encoding?: string }>(
+    host,
+    `${repositoryPath(owner, repo)}/contents/${filePath}?ref=${encodeURIComponent(ref)}`,
+    token
+  )
+  if (file.encoding !== 'base64' || !file.content) return { dispatchable: false, inputs: [] }
+  return parseWorkflowDispatch(Buffer.from(file.content, 'base64').toString('utf-8'))
+}
+
+/** Runs a workflow by hand on a branch, with the values for its fields. */
+export async function dispatchWorkflow(
+  host: string,
+  owner: string,
+  repo: string,
+  workflowId: number,
+  ref: string,
+  inputs: Record<string, string>
+): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/workflows/${workflowId}/dispatches`, token, {
+    method: 'POST',
+    body: JSON.stringify({ ref, inputs })
+  })
+}
+
+export async function setWorkflowEnabled(host: string, owner: string, repo: string, workflowId: number, enabled: boolean): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/workflows/${workflowId}/${enabled ? 'enable' : 'disable'}`, token, { method: 'PUT' })
 }
 
 // --- Collaborators ------------------------------------------------------------

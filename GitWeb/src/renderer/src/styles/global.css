@@ -4294,11 +4294,15 @@
     --tone: var(--color-warning-amber);
   }
 
-  .run-branch-toggle {
-    @apply inline-flex h-7 w-fit max-w-full items-center gap-1.5 rounded-pill border border-default-border px-2.5 text-meta text-secondary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text;
+  .run-chip {
+    @apply inline-flex h-7 max-w-full items-center gap-1.5 rounded-pill border border-default-border px-2.5 text-meta text-secondary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text;
   }
-  .run-branch-toggle.is-on {
+  .run-chip.is-on {
     @apply border-command-blue/40 bg-command-blue-soft text-command-blue;
+  }
+  .pr-count-chip.is-local {
+    color: var(--color-command-blue);
+    background: var(--color-command-blue-soft);
   }
 
   .ci-log-line {

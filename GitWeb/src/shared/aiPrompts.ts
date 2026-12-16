@@ -28,6 +28,10 @@ export function commitMessageLanguageInstruction(language: AiLanguage): string {
   return `Write summary and description in ${LANGUAGE_NAME[language]}.`
 }
 
+export function workflowCommentsLanguageInstruction(language: AiLanguage): string {
+  return `Write any comments in the YAML in ${LANGUAGE_NAME[language]}.`
+}
+
 export function conflictSummaryLanguageInstruction(language: AiLanguage): string {
   return `Write "summary" in ${LANGUAGE_NAME[language]}.`
 }

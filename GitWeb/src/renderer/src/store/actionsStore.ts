@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { WorkflowJob, WorkflowRun, WorkflowRunFilter } from '../../../shared/github'
+import type { Workflow, WorkflowJob, WorkflowRun, WorkflowRunFilter } from '../../../shared/github'
 import { usePullRequestStore } from './pullRequestStore'
 import { useRepoStore } from './repoStore'
 import { sessionKeyOf } from './collaboratorStore'
@@ -31,7 +31,34 @@ export function hasLog(job: WorkflowJob): boolean {
   return !isActive(job.status) && job.steps.length > 0
 }
 
+/** Where workflow files live; GitHub only reads them from here. */
+export const WORKFLOWS_DIR = '.github/workflows'
+
+/** A workflow as the Actions tab lists it: on GitHub, in this folder, or both. */
+export interface WorkflowEntry {
+  path: string
+  name: string
+  /** Null while the file exists only here, not yet pushed. */
+  workflow: Workflow | null
+  /** The file is in this folder, so it can be edited here. */
+  local: boolean
+}
+
+/** GitHub's workflows plus the files here it does not know yet, by name. */
+export function mergeWorkflows(remote: Workflow[], localPaths: string[]): WorkflowEntry[] {
+  const local = new Set(localPaths)
+  const entries: WorkflowEntry[] = remote
+    .filter((w) => w.path.startsWith(`${WORKFLOWS_DIR}/`))
+    .map((w) => ({ path: w.path, name: w.name, workflow: w, local: local.has(w.path) }))
+  for (const path of localPaths) {
+    if (!entries.some((e) => e.path === path)) entries.push({ path, name: path.slice(WORKFLOWS_DIR.length + 1), workflow: null, local: true })
+  }
+  return entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+}
+
 interface ActionsStoreState {
+  /** What the tab lists: workflow runs, or the workflows themselves. */
+  mode: 'runs' | 'workflows'
   /** The repository and account the lists belong to. */
   sessionKey: string | null
   filter: WorkflowRunFilter
@@ -51,8 +78,12 @@ interface ActionsStoreState {
   logJobId: number | null
   logLoading: boolean
   logError: string | null
-  /** A re-run or cancel on its way to GitHub. */
+  /** A re-run, cancel, manual run or enable/disable on its way to GitHub. */
   isSaving: boolean
+  workflows: WorkflowEntry[] | null
+  workflowsLoading: boolean
+  workflowsError: string | null
+  selectedWorkflowPath: string | null
 
   /** `quiet` refreshes without the spinner (the view's polling). */
   load: (quiet?: boolean) => Promise<void>
@@ -64,6 +95,12 @@ interface ActionsStoreState {
   selectJob: (id: number) => void
   rerun: (onlyFailed: boolean) => Promise<void>
   cancel: () => Promise<void>
+  setMode: (mode: 'runs' | 'workflows') => void
+  loadWorkflows: () => Promise<void>
+  selectWorkflow: (path: string | null) => void
+  setWorkflowEnabled: (workflow: Workflow, enabled: boolean) => Promise<void>
+  /** Resolves true once GitHub accepted the run. */
+  dispatchWorkflow: (workflow: Workflow, ref: string, inputs: Record<string, string>) => Promise<boolean>
 }
 
 function describeError(err: unknown): string {
@@ -81,6 +118,9 @@ const NO_SELECTION = { selectedRunId: null, jobs: null, jobsError: null, selecte
 let runsGeneration = 0
 let jobsGeneration = 0
 let logGeneration = 0
+let workflowsGeneration = 0
+/** After a manual run GitHub takes a moment to list it. */
+const DISPATCH_SETTLE_MS = 4000
 
 export const useActionsStore = create<ActionsStoreState>((set, get) => {
   async function loadLog(jobId: number): Promise<void> {
@@ -105,22 +145,34 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
     if (job && hasLog(job) && logJobId !== job.id) void loadLog(job.id)
   }
 
-  /** Runs a re-run or cancel on the selected run, reporting through the shell's GitHub banners. */
-  async function write(action: (where: NonNullable<ReturnType<typeof currentRemote>>, runId: number) => Promise<void>, success: string): Promise<void> {
+  /** Runs one write against GitHub, reporting through the shell's GitHub banners; resolves true when it went through. */
+  async function write(
+    action: (where: NonNullable<ReturnType<typeof currentRemote>>) => Promise<void>,
+    success: string,
+    after: () => Promise<unknown>
+  ): Promise<boolean> {
     const where = currentRemote()
-    const runId = get().selectedRunId
-    if (!where || runId === null || get().isSaving) return
+    if (!where || get().isSaving) return false
     set({ isSaving: true })
     usePullRequestStore.setState({ error: null, successMessage: null })
     try {
-      await action(where, runId)
+      await action(where)
       usePullRequestStore.setState({ successMessage: success })
-      await Promise.all([get().load(true), get().refreshJobs()])
     } catch (err) {
       usePullRequestStore.setState({ error: describeError(err) })
+      return false
     } finally {
       set({ isSaving: false })
     }
+    await after()
+    return true
+  }
+
+  /** A re-run or cancel of the selected run. */
+  async function writeRun(action: (where: NonNullable<ReturnType<typeof currentRemote>>, runId: number) => Promise<void>, success: string): Promise<void> {
+    const runId = get().selectedRunId
+    if (runId === null) return
+    await write((where) => action(where, runId), success, () => Promise.all([get().load(true), get().refreshJobs()]))
   }
 
   return {
@@ -134,12 +186,17 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
     loadError: null,
     ...NO_SELECTION,
     isSaving: false,
+    mode: 'runs',
+    workflows: null,
+    workflowsLoading: false,
+    workflowsError: null,
+    selectedWorkflowPath: null,
 
     load: async (quiet = false) => {
       const where = currentRemote()
       if (!where) return
       if (get().sessionKey !== where.key) {
-        set({ sessionKey: where.key, runs: [], total: 0, page: 1, loadError: null, ...NO_SELECTION })
+        set({ sessionKey: where.key, runs: [], total: 0, page: 1, loadError: null, ...NO_SELECTION, workflows: null, workflowsError: null, selectedWorkflowPath: null })
       }
       const { filter, branchOnly, page } = get()
       const branch = branchOnly ? (useRepoStore.getState().status?.branch ?? null) : null
@@ -200,11 +257,59 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
     },
 
     rerun: (onlyFailed) =>
-      write(
+      writeRun(
         (where, runId) => window.api.github.rerunWorkflowRun(where.host, where.owner, where.repo, runId, onlyFailed),
         onlyFailed ? getT().actions.rerunFailedStarted : getT().actions.rerunStarted
       ),
 
-    cancel: () => write((where, runId) => window.api.github.cancelWorkflowRun(where.host, where.owner, where.repo, runId), getT().actions.cancelRequested)
+    cancel: () => writeRun((where, runId) => window.api.github.cancelWorkflowRun(where.host, where.owner, where.repo, runId), getT().actions.cancelRequested),
+
+    setMode: (mode) => {
+      set({ mode })
+      if (mode === 'workflows') void get().loadWorkflows()
+    },
+
+    loadWorkflows: async () => {
+      const where = currentRemote()
+      const cwd = useRepoStore.getState().currentRepoPath
+      if (!where) return
+      const generation = ++workflowsGeneration
+      set({ workflowsLoading: true })
+      try {
+        const [remote, files] = await Promise.all([
+          window.api.github.listWorkflows(where.host, where.owner, where.repo),
+          // The folder only adds files not pushed yet: without it the list still shows GitHub's.
+          cwd ? window.api.git.listFiles(cwd, WORKFLOWS_DIR).catch(() => [] as string[]) : Promise.resolve([] as string[])
+        ])
+        const localPaths = files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(f))
+        if (generation === workflowsGeneration) set({ workflows: mergeWorkflows(remote, localPaths), workflowsError: null })
+      } catch (err) {
+        if (generation === workflowsGeneration) set({ workflowsError: describeError(err) })
+      } finally {
+        if (generation === workflowsGeneration) set({ workflowsLoading: false })
+      }
+    },
+
+    selectWorkflow: (path) => set({ selectedWorkflowPath: path }),
+
+    setWorkflowEnabled: async (workflow, enabled) => {
+      const t = getT().actions
+      await write(
+        (where) => window.api.github.setWorkflowEnabled(where.host, where.owner, where.repo, workflow.id, enabled),
+        enabled ? t.workflowEnabled(workflow.name) : t.workflowDisabled(workflow.name),
+        () => get().loadWorkflows()
+      )
+    },
+
+    dispatchWorkflow: (workflow, ref, inputs) =>
+      write(
+        (where) => window.api.github.dispatchWorkflow(where.host, where.owner, where.repo, workflow.id, ref, inputs),
+        getT().actions.dispatched(workflow.name, ref),
+        async () => {
+          set({ mode: 'runs', filter: 'all', branchOnly: false, page: 1, ...NO_SELECTION })
+          await new Promise((resolve) => setTimeout(resolve, DISPATCH_SETTLE_MS))
+          await get().load()
+        }
+      )
   }
 })

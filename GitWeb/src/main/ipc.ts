@@ -99,6 +99,7 @@ import { saveSecret, getSecret, deleteSecret } from './credentials'
 import { startDeviceFlow, pollDeviceFlow, cancelDeviceFlow, getOAuthAppInfo } from './githubDeviceFlow'
 import * as githubApi from './githubApi'
 import { reposNeedingFetch } from './remoteTips'
+import { checkWorkflowFile } from './workflowFile'
 import { isAppOrigin } from './security'
 import type {
   CreateIssueInput,
@@ -519,6 +520,17 @@ export function registerIpcHandlers(): void {
     githubApi.rerunWorkflowRun(host, owner, repo, runId, onlyFailed)
   )
   handle('github:cancelWorkflowRun', (_e, host: string, owner: string, repo: string, runId: number) => githubApi.cancelWorkflowRun(host, owner, repo, runId))
+  handle('github:listWorkflows', (_e, host: string, owner: string, repo: string) => githubApi.listWorkflows(host, owner, repo))
+  handle('github:getWorkflowDispatch', (_e, host: string, owner: string, repo: string, path: string, ref: string) =>
+    githubApi.getWorkflowDispatch(host, owner, repo, path, ref)
+  )
+  handle('github:dispatchWorkflow', (_e, host: string, owner: string, repo: string, workflowId: number, ref: string, inputs: Record<string, string>) =>
+    githubApi.dispatchWorkflow(host, owner, repo, workflowId, ref, inputs)
+  )
+  handle('github:setWorkflowEnabled', (_e, host: string, owner: string, repo: string, workflowId: number, enabled: boolean) =>
+    githubApi.setWorkflowEnabled(host, owner, repo, workflowId, enabled)
+  )
+  handle('github:checkWorkflowFile', (_e, text: string) => checkWorkflowFile(text))
   handle('github:pullRequestsForCommit', (_e, host: string, owner: string, repo: string, sha: string) =>
     githubApi.pullRequestsForCommit(host, owner, repo, sha)
   )

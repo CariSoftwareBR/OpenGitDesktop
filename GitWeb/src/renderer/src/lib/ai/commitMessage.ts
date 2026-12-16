@@ -9,7 +9,8 @@ export interface GeneratedCommitMessage {
   description: string
 }
 
-function stripCodeFence(text: string): string {
+/** The text inside a ``` fence, when the model wrapped its answer in one. */
+export function stripCodeFence(text: string): string {
   if (!text.startsWith('```')) return text
   const firstLineEnd = text.indexOf('\n')
   if (firstLineEnd < 0) return text
