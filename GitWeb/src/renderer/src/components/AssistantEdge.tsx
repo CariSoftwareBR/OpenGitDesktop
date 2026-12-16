@@ -124,6 +124,12 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
       const measured = measure(orbRef.current)
       if (!measured) return
       setAreaWidth(measured.area.width)
+      // While carried it is where the pointer is: a new saved position would put the style prop's
+      // over it mid-drag. The drop measures the area again and keeps it inside.
+      if (drag.current?.moved) return
+      // A resize moves it at once, even halfway through the glide after a drop (glide(false), with only stable refs and setters).
+      window.clearTimeout(glideTimer.current)
+      setGliding(false)
       setPosition((p) => (p ? clampOrb(p, measured.area, measured.orb) : p))
     }
     keepInside()
