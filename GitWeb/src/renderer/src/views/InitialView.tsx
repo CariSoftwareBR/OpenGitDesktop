@@ -321,6 +321,9 @@ function InitialView(): JSX.Element {
   // screen in batches: together for a local list, a few at a time when one is slow (a network drive). Switching
   // modes or adding a repository does not throw away what was read.
   const ownersAsked = useRef(new Set<string>())
+  // A folder git could not read is asked again when the window comes back (a drive mounted meanwhile).
+  const ownersFailed = useRef(false)
+  const [ownersRetry, setOwnersRetry] = useState(0)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -350,8 +353,9 @@ function InitialView(): JSX.Element {
         const owner = repo.missing
           ? null
           : await window.api.git.remoteUrl(repo.path, 'origin', true).then(remoteOwner, () => {
-              // A folder git could not read (a drive not mounted yet) is not "no remote": asked again the next time the list changes.
+              // A folder git could not read (a drive not mounted yet) is not "no remote": asked again on the next focus.
               ownersAsked.current.delete(askKey(repo))
+              ownersFailed.current = true
               return null
             })
         batch[repo.path] = owner
@@ -359,7 +363,8 @@ function InitialView(): JSX.Element {
       },
       OWNER_READ_CONCURRENCY
     ).then(flush)
-  }, [grouping, recentRepos])
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- ownersRetry is the trigger: the window came back with a folder that could not be read
+  }, [grouping, recentRepos, ownersRetry])
   const ownerGroups = useMemo(() => (grouping === 'auto' ? groupByOwner(recentRepos, owners) : []), [grouping, recentRepos, owners])
   const ownersPending = useMemo(() => (grouping === 'auto' ? recentRepos.filter((r) => owners[r.path] === undefined) : []), [grouping, recentRepos, owners])
 
@@ -380,6 +385,10 @@ function InitialView(): JSX.Element {
       if (fetch) lastFetch = now
       lastCheck = now
       void refreshRecentRepoChecks({ fetch })
+      if (event && ownersFailed.current) {
+        ownersFailed.current = false
+        setOwnersRetry((n) => n + 1)
+      }
     }
     const interval = window.setInterval(() => tick(), RECENT_LOCAL_INTERVAL_MS)
     window.addEventListener('focus', tick)
