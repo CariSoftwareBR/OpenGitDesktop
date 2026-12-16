@@ -22,6 +22,7 @@ import { useAppSettingsStore } from '../store/appSettingsStore'
 import { useRepoStore } from '../store/repoStore'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EffortSlider from '../components/EffortSlider'
+import ModelPicker from '../components/ModelPicker'
 import Markdown from '../components/Markdown'
 import ToolResult from '../components/ToolResult'
 import ToolRunGroup from '../components/ToolRunGroup'
@@ -347,6 +348,7 @@ function AiChatView(): JSX.Element {
   const dismissPendingFix = useAiStore((s) => s.dismissPendingFix)
   const pendingFix = useAiStore((s) => s.pendingFix)
   const ui = useAiUi()
+  const repoOpen = useRepoStore((s) => s.currentRepoPath !== null)
 
   const isConfigured = isAiConfigured(settings, apiKey)
 
@@ -575,7 +577,7 @@ function AiChatView(): JSX.Element {
                   </button>
                 )}
                 <div className="rise-in flex w-full max-w-[400px] flex-col gap-1.5 [animation-delay:120ms]">
-                  {ui.examplePrompts.map((prompt) => (
+                  {(repoOpen ? ui.examplePrompts : ui.examplePromptsNoRepo).map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
@@ -692,6 +694,7 @@ function AiChatView(): JSX.Element {
             />
             <div className="flex items-center gap-2">
               <EffortSlider disabled={isBusy} />
+              <ModelPicker disabled={isBusy} />
               {phase === 'thinking' || phase === 'executing' ? (
                 <button onClick={stopGeneration} className="chat-send ml-auto" aria-label={ui.chatStopAria} title={ui.chatStop}>
                   <Square size={11} className="fill-current" aria-hidden />

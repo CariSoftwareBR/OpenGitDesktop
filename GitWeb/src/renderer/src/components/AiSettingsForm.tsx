@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Bot, Check, CheckCircle2, Loader2, Lock, RotateCcw, XCircle } from 'lucide-react'
+import { Bot, Check, CheckCircle2, KeyRound, Loader2, Lock, RotateCcw, SquareTerminal, XCircle } from 'lucide-react'
 import {
   DEFAULT_MAX_DIFF_CHARS,
   HARNESS_NAMES,
@@ -16,31 +16,15 @@ import {
   type SamplingProfile
 } from '../../../shared/ai'
 import { credentialKey, useAiStore } from '../store/aiStore'
+import { modelChoices } from '../lib/ai/modelChoices'
+import { apiProviderOptions, providerName } from '../lib/ai/providerOptions'
+import { AiChoiceTile } from './settings/ChoicePickers'
+import SectionHint from './SectionHint'
 import Combobox from './Combobox'
 import type { Messages } from '../../../shared/i18n'
 import { useT } from '../lib/i18n'
 
 type AiSettingsMessages = Messages['aiSettings']
-
-// Harnesses are listed only when installed — plus the active one, so a saved
-// choice whose CLI has since gone still shows as selected.
-function providerOptions(
-  t: AiSettingsMessages,
-  harnesses: DetectedHarness[],
-  active: AiProvider
-): { value: AiProvider; label: string }[] {
-  const harnessIds = harnesses.map((h) => h.id)
-  if (isHarnessProvider(active) && !harnessIds.includes(active)) harnessIds.push(active)
-  return [
-    { value: 'openai', label: 'OpenAI' },
-    { value: 'claude', label: 'Claude' },
-    { value: 'openrouter', label: 'OpenRouter' },
-    { value: 'ollama', label: t.ollamaLocal },
-    { value: 'lmstudio', label: t.lmStudioLocal },
-    { value: 'local', label: t.localCompatible },
-    ...harnessIds.map((id) => ({ value: id, label: t.harnessOption(HARNESS_NAMES[id]) }))
-  ]
-}
 
 function reasoningOptions(t: AiSettingsMessages): { value: ReasoningEffort; label: string }[] {
   return REASONING_EFFORT_LEVELS.map((level) => ({ value: level, label: t.reasoning[level] }))
@@ -332,8 +316,6 @@ function AiSettingsForm(): JSX.Element | null {
 
   if (!draft) return null
 
-  const providerOptionList = providerOptions(t, harnesses ?? [], draft.activeProvider)
-
   function update<K extends keyof AiSettings>(key: K, value: AiSettings[K]): void {
     setDraft((d) => (d ? { ...d, [key]: value } : d))
   }
@@ -344,6 +326,11 @@ function AiSettingsForm(): JSX.Element | null {
   ): void {
     update(key, value)
     void updateInvestigation({ [key]: value })
+  }
+
+  // Picking one also remembers it, so coming back from an installed program lands on it again.
+  function pickKeyProvider(provider: AiProvider): void {
+    setDraft((d) => (d ? { ...d, activeProvider: provider, keyProvider: provider } : d))
   }
 
   function updateProvider(field: 'model' | 'apiBaseUrl', value: string): void {
@@ -382,198 +369,254 @@ function AiSettingsForm(): JSX.Element | null {
   const activeProviderConfig = draft.providers[draft.activeProvider]
   const activeHarness = isHarnessProvider(draft.activeProvider) ? draft.activeProvider : null
   const detectedHarness = harnesses?.find((h) => h.id === activeHarness)
-  const modelOptions = models.map((m) => ({ value: m, label: m }))
-  if (activeProviderConfig.model && !models.includes(activeProviderConfig.model)) {
-    modelOptions.unshift({ value: activeProviderConfig.model, label: activeProviderConfig.model })
-  }
-  if (activeHarness) modelOptions.unshift({ value: '', label: t.harnessDefaultModel })
+  const modelOptions = modelChoices(models, activeProviderConfig.model, activeHarness !== null).map((m) => ({
+    value: m,
+    label: m || t.harnessDefaultModel
+  }))
+
+  // Installed programs, plus the active one if it has since gone, so a saved choice still shows as picked.
+  const harnessIds = (harnesses ?? []).map((h) => h.id)
+  if (activeHarness && !harnessIds.includes(activeHarness)) harnessIds.push(activeHarness)
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-default-border bg-obsidian-panel p-4">
-      <Field label={t.provider}>
-        <Combobox
-          value={draft.activeProvider}
-          onChange={(v) => update('activeProvider', v as AiProvider)}
-          options={providerOptionList}
-          ariaLabel={t.providerAria}
-        />
-      </Field>
-
-      {activeHarness ? (
-        harnesses && (
-          <p className="text-caption text-secondary-text">
-            {detectedHarness
-              ? t.harnessHint(HARNESS_NAMES[activeHarness], detectedHarness.version, detectedHarness.path)
-              : t.harnessMissing(HARNESS_NAMES[activeHarness])}
-          </p>
-        )
-      ) : (
-        <>
-          <Field label={t.apiKey} hint={t.apiKeyHint} hintId={apiKeyHintId}>
-            <div className="relative">
-              <input
-                type="password"
-                aria-describedby={apiKeyHintId}
-                value={apiKeyDraft}
-                onChange={(e) => setApiKeyDraft(e.target.value)}
-                placeholder="sk-…"
-                className="field pr-8"
-                autoComplete="off"
-              />
-              <span
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-tertiary-text"
-                title={t.apiKeyStored}
-                aria-hidden
-              >
-                <Lock size={13} />
+    <div className="flex flex-col gap-6">
+      <section className="flex flex-col gap-2.5">
+        <h2 className="settings-heading">
+          <Bot size={14} aria-hidden /> {t.whichAi}
+          {activeHarness && detectedHarness && (
+            <SectionHint label={t.harnessHelp}>
+              {/* Plain text: the heading's weight and case would carry into the tooltip. */}
+              <span className="block font-normal normal-case tracking-normal">
+                <span className="block font-semibold text-primary-text">
+                  {HARNESS_NAMES[activeHarness]} <span className="font-normal text-tertiary-text">{detectedHarness.version}</span>
+                </span>
+                <span className="mt-2 flex flex-col gap-1.5">
+                  {t.harnessNotes(HARNESS_NAMES[activeHarness]).map((note) => (
+                    <span key={note} className="block">
+                      {note}
+                    </span>
+                  ))}
+                </span>
+                <span className="mt-2 block border-t border-default-border pt-2 text-tertiary-text">
+                  {t.harnessFoundAt} <span className="break-all font-mono">{detectedHarness.path}</span>
+                </span>
               </span>
-            </div>
-          </Field>
-
-          <Field
-            label={t.baseUrl}
-            hint={t.baseUrlHint}
-            hintId={baseUrlHintId}
-          >
-            <input
-              type="text"
-              aria-describedby={baseUrlHintId}
-              placeholder="https://…"
-              title={t.baseUrlTitle}
-              value={activeProviderConfig.apiBaseUrl}
-              onChange={(e) => updateProvider('apiBaseUrl', e.target.value)}
-              className="field"
-            />
-          </Field>
-        </>
-      )}
-
-      <Field label={t.model}>
-        <div className="flex gap-2">
-          <Combobox
-            className="flex-1"
-            value={activeProviderConfig.model}
-            onChange={(v) => updateProvider('model', v)}
-            disabled={modelOptions.length === 0}
-            placeholder={t.loadModelsPlaceholder}
-            ariaLabel={t.modelAria}
-            options={modelOptions}
+            </SectionHint>
+          )}
+        </h2>
+        <div role="radiogroup" aria-label={t.whichAi} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {harnessIds.map((id) => {
+            const found = harnesses?.find((h) => h.id === id)
+            return (
+              <AiChoiceTile
+                key={id}
+                checked={draft.activeProvider === id}
+                icon={<SquareTerminal size={18} aria-hidden />}
+                name={HARNESS_NAMES[id]}
+                detail={found ? found.version : harnesses === null ? t.detecting : t.notFound}
+                onPick={() => update('activeProvider', id)}
+              />
+            )
+          })}
+          <AiChoiceTile
+            // Alone on its row, it takes the whole row.
+            className={harnessIds.length % 2 === 0 ? 'sm:col-span-2' : undefined}
+            checked={!activeHarness}
+            icon={<KeyRound size={18} aria-hidden />}
+            name={t.useApiKey}
+            detail={t.useApiKeyHint}
+            onPick={() => update('activeProvider', draft.keyProvider)}
           />
-          <button
-            type="button"
-            onClick={() => void handleLoadModels()}
-            disabled={isBusy}
-            title={t.loadModels}
-            aria-label={t.loadModels}
-            className="btn-ghost shrink-0 border border-default-border px-2.5"
-          >
-            <RotateCcw size={13} className={isBusy ? 'animate-spin' : ''} />
-          </button>
         </div>
-      </Field>
+        {harnesses === null && <p className="text-caption text-tertiary-text">{t.detecting}</p>}
+        {activeHarness && harnesses && !detectedHarness && (
+          <p className="text-caption text-tertiary-text">{t.harnessMissing(HARNESS_NAMES[activeHarness])}</p>
+        )}
+      </section>
 
-      <button
-        type="button"
-        onClick={() => setShowAdvanced((v) => !v)}
-        className="flex items-center justify-between border-t border-default-border pt-3 text-caption text-secondary-text hover:text-primary-text"
-        aria-expanded={showAdvanced}
-      >
-        <span className="text-label uppercase tracking-wide text-tertiary-text">{t.advanced}</span>
-        <span>{showAdvanced ? t.hide : t.show}</span>
-      </button>
+      <div className="flex flex-col gap-3 rounded-lg border border-default-border bg-obsidian-panel p-4">
+        {!activeHarness && (
+          <>
+            <Field label={t.provider}>
+              <Combobox
+                value={draft.activeProvider}
+                onChange={(v) => pickKeyProvider(v as AiProvider)}
+                options={apiProviderOptions(t)}
+                ariaLabel={t.providerAria}
+              />
+            </Field>
 
-      {showAdvanced && (
-        <>
-          <div className="flex items-center justify-between">
-            <span className="text-caption text-secondary-text">{t.modelBehavior}</span>
+            <Field label={t.apiKey} hint={t.apiKeyHint} hintId={apiKeyHintId}>
+              <div className="relative">
+                <input
+                  type="password"
+                  aria-describedby={apiKeyHintId}
+                  value={apiKeyDraft}
+                  onChange={(e) => setApiKeyDraft(e.target.value)}
+                  placeholder="sk-…"
+                  className="field pr-8"
+                  autoComplete="off"
+                />
+                <span
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-tertiary-text"
+                  title={t.apiKeyStored}
+                  aria-hidden
+                >
+                  <Lock size={13} />
+                </span>
+              </div>
+            </Field>
+
+            <Field
+              label={t.baseUrl}
+              hint={t.baseUrlHint}
+              hintId={baseUrlHintId}
+            >
+              <input
+                type="text"
+                aria-describedby={baseUrlHintId}
+                placeholder="https://…"
+                title={t.baseUrlTitle}
+                value={activeProviderConfig.apiBaseUrl}
+                onChange={(e) => updateProvider('apiBaseUrl', e.target.value)}
+                className="field"
+              />
+            </Field>
+          </>
+        )}
+
+        <Field label={t.model}>
+          <div className="flex gap-2">
+            <Combobox
+              className="flex-1"
+              value={activeProviderConfig.model}
+              onChange={(v) => updateProvider('model', v)}
+              disabled={modelOptions.length === 0}
+              placeholder={t.loadModelsPlaceholder}
+              ariaLabel={t.modelAria}
+              options={modelOptions}
+            />
             <button
               type="button"
-              onClick={() => update('maxDiffChars', DEFAULT_MAX_DIFF_CHARS)}
-              disabled={draft.maxDiffChars === DEFAULT_MAX_DIFF_CHARS}
-              className="flex items-center gap-1 text-caption text-secondary-text transition-opacity hover:text-primary-text hover:opacity-80 disabled:opacity-30"
+              onClick={() => void handleLoadModels()}
+              disabled={isBusy}
+              title={t.loadModels}
+              aria-label={t.loadModels}
+              className="btn-ghost shrink-0 border border-default-border px-2.5"
             >
-              <RotateCcw size={11} /> {t.default}
+              <RotateCcw size={13} className={isBusy ? 'animate-spin' : ''} />
             </button>
           </div>
+        </Field>
 
-          <Field label={t.diffLimit} hint={t.diffLimitHint} hintId={maxDiffHintId}>
-            <input
-              type="text"
-              aria-describedby={maxDiffHintId}
-              inputMode="numeric"
-              value={draft.maxDiffChars}
-              onChange={(e) => update('maxDiffChars', Number(e.target.value) || 0)}
-              className="field"
-            />
-          </Field>
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          className="flex items-center justify-between border-t border-default-border pt-3 text-caption text-secondary-text hover:text-primary-text"
+          aria-expanded={showAdvanced}
+        >
+          <span className="text-label uppercase tracking-wide text-tertiary-text">{t.advanced}</span>
+          <span>{showAdvanced ? t.hide : t.show}</span>
+        </button>
 
-          <Field label={t.reasoningEffort} hint={t.reasoningEffortHint} hintId={effortHintId}>
-            <Combobox
-              value={draft.reasoningEffort}
-              onChange={(v) => update('reasoningEffort', v as ReasoningEffort)}
-              options={reasoningOptions(t)}
-              ariaLabel={t.reasoningEffort}
-              ariaDescribedBy={effortHintId}
-            />
-          </Field>
+        {showAdvanced && (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-caption text-secondary-text">{t.modelBehavior}</span>
+              <button
+                type="button"
+                onClick={() => update('maxDiffChars', DEFAULT_MAX_DIFF_CHARS)}
+                disabled={draft.maxDiffChars === DEFAULT_MAX_DIFF_CHARS}
+                className="flex items-center gap-1 text-caption text-secondary-text transition-opacity hover:text-primary-text hover:opacity-80 disabled:opacity-30"
+              >
+                <RotateCcw size={11} /> {t.default}
+              </button>
+            </div>
 
-          <SamplingSection
-            mode={draft.samplingMode}
-            userSampling={draft.userSampling}
-            onModeChange={(m) => update('samplingMode', m)}
-            onUserSamplingChange={(p) => update('userSampling', p)}
-          />
-        </>
-      )}
-
-      <div className="flex items-start gap-3 border-t border-default-border pt-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-coal-raised text-secondary-text">
-          <Bot size={17} aria-hidden />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="text-title font-semibold text-primary-text">{t.investigation}</div>
-          <p className="mt-0.5 text-caption text-secondary-text">{t.investigationHint}</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-caption text-secondary-text">
-              {t.concurrency}
-              <Combobox
-                value={String(draft.investigationConcurrency)}
-                onChange={(value) => persistInvestigation('investigationConcurrency', Number(value))}
-                options={concurrencyOptions(t)}
-                ariaLabel={t.concurrency}
+            <Field label={t.diffLimit} hint={t.diffLimitHint} hintId={maxDiffHintId}>
+              <input
+                type="text"
+                aria-describedby={maxDiffHintId}
+                inputMode="numeric"
+                value={draft.maxDiffChars}
+                onChange={(e) => update('maxDiffChars', Number(e.target.value) || 0)}
+                className="field"
               />
-            </label>
-            <label className="flex flex-col gap-1 text-caption text-secondary-text">
-              {t.contextTokens}
+            </Field>
+
+            <Field label={t.reasoningEffort} hint={t.reasoningEffortHint} hintId={effortHintId}>
               <Combobox
-                value={String(draft.investigationContextTokens)}
-                onChange={(value) => persistInvestigation('investigationContextTokens', Number(value))}
-                options={INVESTIGATION_CONTEXT_OPTIONS}
-                ariaLabel={t.contextAria}
+                value={draft.reasoningEffort}
+                onChange={(v) => update('reasoningEffort', v as ReasoningEffort)}
+                options={reasoningOptions(t)}
+                ariaLabel={t.reasoningEffort}
+                ariaDescribedBy={effortHintId}
               />
-            </label>
+            </Field>
+
+            <SamplingSection
+              mode={draft.samplingMode}
+              userSampling={draft.userSampling}
+              onModeChange={(m) => update('samplingMode', m)}
+              onUserSamplingChange={(p) => update('userSampling', p)}
+            />
+          </>
+        )}
+
+        <div className="flex items-start gap-3 border-t border-default-border pt-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-coal-raised text-secondary-text">
+            <Bot size={17} aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-title font-semibold text-primary-text">{t.investigation}</div>
+            <p className="mt-0.5 text-caption text-secondary-text">{t.investigationHint}</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-caption text-secondary-text">
+                {t.concurrency}
+                <Combobox
+                  value={String(draft.investigationConcurrency)}
+                  onChange={(value) => persistInvestigation('investigationConcurrency', Number(value))}
+                  options={concurrencyOptions(t)}
+                  ariaLabel={t.concurrency}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-caption text-secondary-text">
+                {t.contextTokens}
+                <Combobox
+                  value={String(draft.investigationContextTokens)}
+                  onChange={(value) => persistInvestigation('investigationContextTokens', Number(value))}
+                  options={INVESTIGATION_CONTEXT_OPTIONS}
+                  ariaLabel={t.contextAria}
+                />
+              </label>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Last, under everything they act on: Save keeps the whole form. */}
-      <div className="flex gap-2 border-t border-default-border pt-3">
-        <button type="button" onClick={() => void handleSave()} disabled={isBusy} className="btn-primary flex-1 justify-center">
-          {savedFlash ? <Check size={14} /> : null} {savedFlash ? t.saved : t.save}
-        </button>
-        <button type="button" onClick={() => void handleTest()} disabled={isBusy} className="btn-secondary flex-1 justify-center">
-          {testing ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}
-          {testing ? t.testing : t.testConnection}
-        </button>
+        {/* Last, under everything they act on: Save keeps the whole form. */}
+        <div className="flex gap-2 border-t border-default-border pt-3">
+          <button type="button" onClick={() => void handleSave()} disabled={isBusy} className="btn-primary flex-1 justify-center">
+            {savedFlash ? <Check size={14} /> : null} {savedFlash ? t.saved : t.save}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleTest()}
+            disabled={isBusy}
+            className="btn-secondary flex-1 justify-center"
+          >
+            {testing ? <Loader2 size={14} className="animate-spin" aria-hidden /> : null}
+            {testing ? t.testing : t.testConnection}
+          </button>
+        </div>
+        {testResult && !testing && (
+          <TestResultCard
+            result={testResult}
+            provider={providerName(t, draft.activeProvider)}
+            harness={isHarnessProvider(draft.activeProvider)}
+            t={t}
+          />
+        )}
       </div>
-      {testResult && !testing && (
-        <TestResultCard
-          result={testResult}
-          provider={providerOptionList.find((o) => o.value === draft.activeProvider)?.label ?? ''}
-          harness={isHarnessProvider(draft.activeProvider)}
-          t={t}
-        />
-      )}
     </div>
   )
 }

@@ -365,6 +365,37 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     }
   },
   {
+    name: 'read_messages',
+    description:
+      'Lê as mesmas mensagens da tela Mensagens, direto do GitHub: convites para repositórios, notificações não lidas (pull requests, issues, menções, CI) e estrelas novas nos repositórios do usuário. Cada convite e notificação vem com o id que mark_messages_read e answer_invitation usam. Use quando o usuário perguntar se tem mensagem, convite ou notificação nova. Precisa de conta do GitHub conectada.',
+    parameters: { type: 'object', properties: {}, required: [] }
+  },
+  {
+    name: 'mark_messages_read',
+    description:
+      'Marca notificações do GitHub como lidas, como o botão da tela Mensagens. Sem ids, marca todas as notificações e as estrelas novas. Pega as ids com read_messages antes. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        ids: { type: 'string', description: 'Ids das notificações, uma por linha. Omita para marcar todas.' }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'answer_invitation',
+    description:
+      'Aceita ou recusa um convite para um repositório, como os botões da tela Mensagens. Aceitar dá ao usuário acesso ao repositório; recusar apaga o convite no GitHub. Pega a id com read_messages antes e só use quando o usuário pedir. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        invitation_id: { type: 'string', description: 'Id do convite, como read_messages mostra.' },
+        answer: { type: 'string', description: '"accept" para aceitar ou "decline" para recusar.', enum: ['accept', 'decline'] }
+      },
+      required: ['invitation_id', 'answer']
+    }
+  },
+  {
     name: 'list_files',
     description:
       'Lista os arquivos do repositório aberto que podem ser lidos (versionados no git, mais os novos ainda não commitados). Arquivos ignorados pelo .gitignore nunca aparecem. Use um padrão para filtrar — sem ele a lista pode ter milhares de arquivos.',

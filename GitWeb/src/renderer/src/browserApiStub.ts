@@ -39,6 +39,7 @@ const DEMO_PATH = 'C:\\Demo\\OpenGitDesktop'
 
 const AI_DEFAULTS: AiSettings = {
   activeProvider: 'ollama',
+  keyProvider: 'ollama',
   samplingMode: 'system',
   userSampling: SYSTEM_SAMPLING,
   maxDiffChars: DEFAULT_MAX_DIFF_CHARS,
@@ -643,6 +644,18 @@ function installBrowserApiStub(): void {
       writeRepoFile: async () => undefined,
       resolveRepoPath: async (_cwd, path) => `${DEMO_PATH}\\${path.replace(/\//g, '\\')}`,
       pathExists: async () => true
+    },
+    baseFolder: {
+      suggest: async () => 'C:\\Users\\demo\\Documents\\GitHub',
+      inspect: async (path) => ({
+        path,
+        exists: true,
+        notFolder: false,
+        writable: true,
+        isRepository: false,
+        repositories: [DEMO_PATH]
+      }),
+      create: async () => undefined
     },
     shell: {
       showItemInFolder: async () => undefined,

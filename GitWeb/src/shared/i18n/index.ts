@@ -22,6 +22,7 @@ import ui from './messages/ui'
 import security from './messages/security'
 import stores from './messages/stores'
 import tools from './messages/tools'
+import welcome from './messages/welcome'
 
 export * from './locales'
 
@@ -50,7 +51,8 @@ const namespaces = {
   stores,
   tools,
   topBar,
-  ui
+  ui,
+  welcome
 }
 
 type Namespaces = typeof namespaces

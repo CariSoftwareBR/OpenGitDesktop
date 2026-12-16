@@ -54,6 +54,8 @@ export interface AppSettings {
   gitinColor: string | null
   // Gitin's body as #rrggbb; null keeps the look's own (white or dark glass).
   gitinBodyColor: string | null
+  // True only on a fresh install, until the welcome screen is finished.
+  welcomePending: boolean
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -72,7 +74,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   aiConfirmDanger: false,
   gitinLook: 'pearl',
   gitinColor: null,
-  gitinBodyColor: null
+  gitinBodyColor: null,
+  welcomePending: false
 }
 
 export const MAX_PROTECTED_BRANCHES = 30

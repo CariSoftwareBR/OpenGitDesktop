@@ -24,153 +24,24 @@ import {
   TriangleAlert,
   UploadCloud
 } from 'lucide-react'
-import Github from '../components/icons/Github'
 import { useAppSettingsStore } from '../store/appSettingsStore'
-import { useGithubAuthStore } from '../store/githubAuthStore'
 import { useRepoStore } from '../store/repoStore'
-import { usePullRequestStore } from '../store/pullRequestStore'
-import { DEFAULT_APP_SETTINGS, PROJECT_CO_AUTHOR_TRAILER, type ColorSchemePreference } from '../../../shared/settings'
+import { DEFAULT_APP_SETTINGS, PROJECT_CO_AUTHOR_TRAILER } from '../../../shared/settings'
 import type { SensitiveCheckMode, SensitiveKind } from '../../../shared/sensitiveFiles'
 import SettingRow from '../components/settings/SettingRow'
 import IdentityPanel from '../components/settings/IdentityPanel'
 import AiRulesPanel from '../components/settings/AiRulesPanel'
 import GitinPanel from '../components/settings/GitinPanel'
+import GithubAccountSection from '../components/settings/GithubAccountSection'
+import { LanguagePicker, ThemePicker } from '../components/settings/ChoicePickers'
 import DiagnosticsPanel from '../components/settings/DiagnosticsPanel'
-import GithubLoginModal from '../components/GithubLoginModal'
 import ReorganizeReposDialog from '../components/ReorganizeReposDialog'
 import AiSettingsForm from '../components/AiSettingsForm'
 import { AI_SETTINGS_SECTION_ID, useSettingsTabStore, type SettingsTab } from '../lib/openAiSettings'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useT } from '../lib/i18n'
-import { LOCALE_NATIVE_NAMES, SUPPORTED_LOCALES, type LanguagePreference } from '../../../shared/i18n/locales'
-
-const GITHUB_HOST = 'github.com'
-
-function GithubAccountSection(): JSX.Element {
-  const tAll = useT().settings
-  const t = tAll.github
-  const user = useGithubAuthStore((s) => s.user)
-  const userLoading = useGithubAuthStore((s) => s.userLoading)
-  const logout = useGithubAuthStore((s) => s.logout)
-  const loadCurrentUser = useGithubAuthStore((s) => s.loadCurrentUser)
-  const setCurrentUser = useGithubAuthStore((s) => s.setCurrentUser)
-  const resetPullRequests = usePullRequestStore((s) => s.reset)
-  const [loginModalOpen, setLoginModalOpen] = useState(false)
-  const [revokeUrl, setRevokeUrl] = useState<string | null>(null)
-  const [showRevokeHint, setShowRevokeHint] = useState(false)
-
-  useEffect(() => {
-    void loadCurrentUser(GITHUB_HOST)
-    void window.api.github.getOAuthAppInfo().then((info) => setRevokeUrl(info.revokeUrl))
-  }, [loadCurrentUser])
-
-  async function handleLogout(): Promise<void> {
-    await logout(GITHUB_HOST)
-    // The PR view caches its own session for the current remote's host.
-    resetPullRequests()
-    // Deleting the local token does not revoke the authorization on GitHub —
-    // revoking needs a client secret, which a public Device Flow client can't
-    // have. Point the user at the page where they can do it themselves.
-    setShowRevokeHint(true)
-  }
-
-  return (
-    <section className="flex flex-col gap-2.5">
-      <h2 className="settings-heading">GitHub</h2>
-      <div className="settings-group">
-        {user ? (
-          <div className="flex items-center gap-4 px-4 py-4">
-            <span className="relative shrink-0">
-              <img src={user.avatarUrl} alt="" className="size-11 rounded-full shadow-[0_0_0_2px_var(--color-obsidian-panel),0_0_0_3.5px_var(--color-success-green)]" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-title font-semibold text-primary-text">{user.name ?? user.login}</div>
-              <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-secondary-text">
-                <span className="truncate">@{user.login}</span>
-                <span aria-hidden>·</span>
-                <span className="flex shrink-0 items-center gap-1 text-success-green">
-                  <span className="size-1.5 rounded-full bg-success-green" aria-hidden />
-                  {tAll.connectedTo(GITHUB_HOST)}
-                </span>
-              </p>
-            </div>
-            <button onClick={handleLogout} className="btn-secondary shrink-0">
-              {t.signOut}
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center gap-4 px-4 py-4">
-            <span className="settings-icon is-neutral size-11 rounded-full">
-              <Github size={19} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-title font-semibold text-primary-text">{t.account}</div>
-              <p className="mt-0.5 text-caption text-secondary-text">{userLoading ? t.checkingSession : t.signInHint}</p>
-            </div>
-            {!userLoading && (
-              <button onClick={() => setLoginModalOpen(true)} className="btn-primary shrink-0">
-                <Github size={15} aria-hidden /> {t.signIn}
-              </button>
-            )}
-          </div>
-        )}
-
-        {showRevokeHint && !user && revokeUrl && (
-          <p className="settings-row text-caption text-secondary-text">
-            {t.revokeHintBefore}
-            <a href={revokeUrl} target="_blank" rel="noreferrer" className="text-command-blue underline hover:opacity-80">
-              {t.revokeHintLink}
-            </a>
-            {t.revokeHintAfter}
-          </p>
-        )}
-      </div>
-
-      <GithubLoginModal
-        open={loginModalOpen}
-        onClose={() => setLoginModalOpen(false)}
-        host={GITHUB_HOST}
-        onSuccess={(loggedInUser) => {
-          setCurrentUser(loggedInUser, GITHUB_HOST)
-          setLoginModalOpen(false)
-        }}
-      />
-    </section>
-  )
-}
 
 
-/** A miniature of the app in one theme: top bar, sidebar and the lane motif. */
-function ThemeMock({ variant }: { variant: 'dark' | 'light' }): JSX.Element {
-  return (
-    <span className={`theme-mock is-${variant}`} aria-hidden>
-      <span className="tm-top">
-        <i />
-        <i />
-      </span>
-      <span className="tm-body">
-        <span className="tm-side">
-          <i className="is-active" />
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="tm-main">
-          <svg viewBox="0 0 120 54" preserveAspectRatio="xMidYMid meet" className="h-full w-full">
-            <path d="M 8 27 L 40 27 C 52 27, 48 12, 62 12 L 108 12" className="tm-lane is-remote" />
-            <path d="M 40 27 C 52 27, 48 42, 62 42 L 96 42" className="tm-lane is-local" />
-            <circle cx="40" cy="27" r="3.4" className="tm-node" />
-            <circle cx="80" cy="12" r="3.4" className="tm-node is-remote" />
-            <circle cx="94" cy="12" r="3.4" className="tm-node is-remote" />
-            <circle cx="78" cy="42" r="3.4" className="tm-node is-local" />
-          </svg>
-        </span>
-      </span>
-    </span>
-  )
-}
-
-const LANGUAGE_SAMPLES: Record<string, string> = { 'pt-BR': 'Olá', en: 'Hello', es: 'Hola' }
 
 function GeneralPanel(): JSX.Element {
   const settings = useAppSettingsStore((s) => s.settings)
@@ -265,21 +136,7 @@ function GeneralPanel(): JSX.Element {
 function AppearancePanel(): JSX.Element {
   const settings = useAppSettingsStore((s) => s.settings)
   const updateSettings = useAppSettingsStore((s) => s.updateSettings)
-  const tAll = useT().settings
-  const t = tAll.appearance
-
-  const colorSchemeOptions: { value: ColorSchemePreference; label: string }[] = [
-    { value: 'system', label: t.themeSystem },
-    { value: 'dark', label: t.themeDark },
-    { value: 'light', label: t.themeLight }
-  ]
-  const languageOptions: { value: LanguagePreference; label: string }[] = [
-    { value: 'system', label: t.languageSystem },
-    ...SUPPORTED_LOCALES.map((locale) => ({ value: locale, label: LOCALE_NATIVE_NAMES[locale] }))
-  ]
-
-  const scheme = settings?.colorScheme ?? 'system'
-  const language = settings?.language ?? 'system'
+  const t = useT().settings.appearance
 
   return (
     <>
@@ -287,35 +144,7 @@ function AppearancePanel(): JSX.Element {
         <h2 className="settings-heading">
           <Monitor size={14} aria-hidden /> {t.theme}
         </h2>
-        <div role="radiogroup" aria-label={tAll.themeAria} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {colorSchemeOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={scheme === option.value}
-              onClick={() => updateSettings({ colorScheme: option.value })}
-              className="choice-tile"
-            >
-              {option.value === 'system' ? (
-                <span className="theme-mock-split" aria-hidden>
-                  <ThemeMock variant="dark" />
-                  <span className="theme-mock-half">
-                    <ThemeMock variant="light" />
-                  </span>
-                </span>
-              ) : (
-                <ThemeMock variant={option.value} />
-              )}
-              <span className="flex items-center justify-between gap-2 px-1 pt-2.5">
-                <span className="text-body font-medium text-primary-text">{option.label}</span>
-                <span className="choice-check" aria-hidden>
-                  <Check size={11} strokeWidth={3} />
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
+        <ThemePicker value={settings?.colorScheme ?? 'system'} onChange={(colorScheme) => void updateSettings({ colorScheme })} />
         <p className="text-caption text-tertiary-text">{t.themeHint}</p>
       </section>
 
@@ -323,34 +152,13 @@ function AppearancePanel(): JSX.Element {
         <h2 className="settings-heading">
           <Languages size={14} aria-hidden /> {t.language}
         </h2>
-        <div role="radiogroup" aria-label={tAll.languageAria} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {languageOptions.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={language === option.value}
-              onClick={() => updateSettings({ language: option.value })}
-              className="choice-tile is-compact text-left"
-              title={option.value === 'system' ? tAll.followsSystem : undefined}
-            >
-              <span className="flex items-start justify-between gap-2">
-                <span className="language-sample">{option.value === 'system' ? <Monitor size={20} aria-hidden /> : LANGUAGE_SAMPLES[option.value]}</span>
-                <span className="choice-check" aria-hidden>
-                  <Check size={11} strokeWidth={3} />
-                </span>
-              </span>
-              <span className="mt-3 block truncate text-body font-medium text-primary-text">{option.label}</span>
-            </button>
-          ))}
-        </div>
+        <LanguagePicker value={settings?.language ?? 'system'} onChange={(language) => void updateSettings({ language })} />
         <p className="text-caption text-tertiary-text">{t.languageHint}</p>
       </section>
     </>
   )
 }
 
-// Shown as written: the file-name rules in shared/sensitiveFiles, condensed.
 const CHECKED_NAMES = ['.env', '.env.*', '*.pem', '*.key', '*.ppk', 'id_rsa', 'id_ed25519', '*.p12', '*.pfx', '*.jks', 'credentials.json', 'secrets.yml', '.git-credentials', '.netrc']
 const CHECKED_CONTENT: SensitiveKind[] = [
   'privateKey',

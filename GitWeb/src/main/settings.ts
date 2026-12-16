@@ -1,4 +1,5 @@
 import { readJson, updateJson, writeJson } from './appDataStore'
+import { listRecentRepositories } from './recentRepositories'
 import {
   DEFAULT_INVESTIGATION_CONCURRENCY,
   DEFAULT_INVESTIGATION_CONTEXT_TOKENS,
@@ -8,6 +9,7 @@ import {
   normalizeReasoningEffort,
   normalizeSampling,
   normalizeSamplingMode,
+  isHarnessProvider,
   type AiProvider,
   type AiSettings
 } from '../shared/ai'
@@ -72,12 +74,26 @@ function normalizeSettings(stored: Partial<AppSettings>): AppSettings {
     aiConfirmDanger: typeof stored.aiConfirmDanger === 'boolean' ? stored.aiConfirmDanger : DEFAULTS.aiConfirmDanger,
     gitinLook: GITIN_LOOKS.find((look) => look === stored.gitinLook) ?? DEFAULTS.gitinLook,
     gitinColor: sanitizeHexColor(stored.gitinColor),
-    gitinBodyColor: sanitizeHexColor(stored.gitinBodyColor)
+    gitinBodyColor: sanitizeHexColor(stored.gitinBodyColor),
+    welcomePending: stored.welcomePending === true
   }
 }
 
 export async function getSettings(): Promise<AppSettings> {
   return normalizeSettings(await readJson<Partial<AppSettings>>(FILE_NAME, DEFAULTS))
+}
+
+/**
+ * Only someone with nothing set up yet gets the welcome screen: no settings, no
+ * AI settings and no repositories. Runs before anything writes settings.json,
+ * or every install would look like an old one.
+ */
+export async function markFreshInstall(): Promise<void> {
+  const app = await readJson<Partial<AppSettings> | null>(FILE_NAME, null)
+  const ai = await readJson<unknown>(AI_FILE_NAME, null)
+  if (app !== null || ai !== null) return
+  if ((await listRecentRepositories()).repos.length > 0) return
+  await setAppSettings({ welcomePending: true })
 }
 
 // Before the app-wide language existed, only the AI had one ('pt-BR' | 'en',
@@ -116,6 +132,7 @@ export async function setAppSettings(partial: Partial<AppSettings>): Promise<App
 const AI_FILE_NAME = 'ai-settings.json'
 const AI_DEFAULTS: AiSettings = {
   activeProvider: 'openai',
+  keyProvider: 'openai',
   samplingMode: 'system',
   userSampling: SYSTEM_SAMPLING,
   maxDiffChars: DEFAULT_MAX_DIFF_CHARS,
@@ -156,6 +173,17 @@ export async function getAiSettings(): Promise<AiSettings> {
       apiBaseUrl: savedProvider?.apiBaseUrl || defaults.apiBaseUrl
     }
   }
+  // An unknown name (hand-edited file, a provider since removed) would make
+  // providers[activeProvider] undefined and break the whole AI area.
+  const known = (name: unknown): name is AiProvider => typeof name === 'string' && Object.hasOwn(AI_DEFAULTS.providers, name)
+  const activeProvider = known(stored.activeProvider) ? stored.activeProvider : AI_DEFAULTS.activeProvider
+  // Files from before keyProvider: the active provider when it uses a key.
+  const keyProvider =
+    known(stored.keyProvider) && !isHarnessProvider(stored.keyProvider)
+      ? stored.keyProvider
+      : isHarnessProvider(activeProvider)
+        ? AI_DEFAULTS.keyProvider
+        : activeProvider
   return {
     ...AI_DEFAULTS,
     ...stored,
@@ -172,12 +200,8 @@ export async function getAiSettings(): Promise<AiSettings> {
       AI_DEFAULTS.investigationContextTokens
     ),
     reasoningEffort: normalizeReasoningEffort(stored.reasoningEffort),
-    // An unknown name (hand-edited file, a provider since removed) would make
-    // providers[activeProvider] undefined and break the whole AI area.
-    activeProvider:
-      typeof stored.activeProvider === 'string' && Object.hasOwn(AI_DEFAULTS.providers, stored.activeProvider)
-        ? stored.activeProvider
-        : AI_DEFAULTS.activeProvider,
+    activeProvider,
+    keyProvider,
     providers
   }
 }

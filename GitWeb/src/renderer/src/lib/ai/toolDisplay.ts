@@ -45,6 +45,9 @@ import {
   Undo2,
   UserCog,
   UserSearch,
+  Inbox,
+  MailCheck,
+  MailPlus,
   type LucideIcon
 } from 'lucide-react'
 
@@ -74,6 +77,9 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   get_theme: SunMedium,
   set_theme: SunMoon,
   clone_repository: ArrowDownToLine,
+  read_messages: Inbox,
+  mark_messages_read: MailCheck,
+  answer_invitation: MailPlus,
   list_all_repos: FolderGit2,
   list_branches: GitBranch,
   list_branches_all_repos: GitBranch,

@@ -1211,12 +1211,20 @@ export interface AiUiStrings {
   exploreBugTitle: string
   exploreBugAria: (hash: string) => string
   examplePrompts: string[]
+  // With no repository open (the start screen): what Gitin can still do there.
+  examplePromptsNoRepo: string[]
   chatSettings: string
   chatSettingsLabel: string
   chatEffort: string
   chatEffortLevels: Record<AiSettings['reasoningEffort'], string>
   chatEffortHint: string
   chatEffortReset: string
+  chatModel: string
+  chatModelDefault: string
+  chatModelSearch: string
+  chatModelLoading: string
+  chatModelEmpty: string
+  chatModelReload: string
   chatClear: string
   chatClearPending: string
   chatDock: string
@@ -1291,12 +1299,19 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
         'Create a branch called feature/x',
         'Commit the staged changes'
       ],
+      examplePromptsNoRepo: ['Clone a repository for me', 'Which repositories do I have?', 'Switch to the light theme'],
       chatSettings: 'Open AI settings',
       chatSettingsLabel: 'Settings',
       chatEffort: 'Reasoning effort',
       chatEffortLevels: { off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' },
       chatEffortHint: 'Higher levels examine in more detail and may take longer.',
       chatEffortReset: 'Reset to default (low)',
+      chatModel: 'Model',
+      chatModelDefault: 'Default',
+      chatModelSearch: 'Search models…',
+      chatModelLoading: 'Loading models…',
+      chatModelEmpty: 'No models found',
+      chatModelReload: 'Reload models',
       chatClear: 'Clear conversation',
       chatClearPending: 'Actions awaiting approval',
       chatDock: 'Pin AI chat to the side',
@@ -1371,12 +1386,19 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
         'Crea una rama llamada feature/x',
         'Haz commit de los cambios en stage'
       ],
+      examplePromptsNoRepo: ['Clona un repositorio para mí', '¿Qué repositorios tengo?', 'Cambia al tema claro'],
       chatSettings: 'Abrir configuración de IA',
       chatSettingsLabel: 'Configuración',
       chatEffort: 'Esfuerzo de razonamiento',
       chatEffortLevels: { off: 'Desactivado', low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto' },
       chatEffortHint: 'Los niveles más altos examinan con más detalle y pueden tardar más.',
       chatEffortReset: 'Volver al predeterminado (bajo)',
+      chatModel: 'Modelo',
+      chatModelDefault: 'Predeterminado',
+      chatModelSearch: 'Buscar modelo…',
+      chatModelLoading: 'Cargando modelos…',
+      chatModelEmpty: 'No se encontraron modelos',
+      chatModelReload: 'Recargar modelos',
       chatClear: 'Limpiar conversación',
       chatClearPending: 'Hay acciones pendientes de aprobación',
       chatDock: 'Fijar el chat de IA al lado',
@@ -1450,12 +1472,19 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       'Crie uma branch chamada feature/x',
       'Faça commit das mudanças staged'
     ],
+    examplePromptsNoRepo: ['Clone um repositório pra mim', 'Quais repositórios eu tenho?', 'Mude para o tema claro'],
     chatSettings: 'Abrir configurações de IA',
     chatSettingsLabel: 'Configurações',
     chatEffort: 'Esforço de raciocínio',
     chatEffortLevels: { off: 'Desligado', low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto' },
     chatEffortHint: 'Níveis mais altos examinam com mais detalhe e podem demorar mais.',
     chatEffortReset: 'Voltar ao padrão (baixo)',
+    chatModel: 'Modelo',
+    chatModelDefault: 'Padrão',
+    chatModelSearch: 'Buscar modelo…',
+    chatModelLoading: 'Carregando modelos…',
+    chatModelEmpty: 'Nenhum modelo encontrado',
+    chatModelReload: 'Recarregar modelos',
     chatClear: 'Limpar conversa',
     chatClearPending: 'Há ações aguardando aprovação',
     chatDock: 'Fixar o chat de IA ao lado',

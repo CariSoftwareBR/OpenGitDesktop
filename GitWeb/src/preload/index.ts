@@ -42,6 +42,7 @@ import type {
 import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
+import type { BaseFolderCheck } from '../shared/baseFolder'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
@@ -282,6 +283,11 @@ const api = {
     resolveRepoPath: (cwd: string, path: string): Promise<string> =>
       invoke('fs:resolveRepoPath', cwd, path),
     pathExists: (fullPath: string): Promise<boolean> => invoke('fs:pathExists', fullPath)
+  },
+  baseFolder: {
+    suggest: (): Promise<string> => invoke('baseFolder:suggest'),
+    inspect: (path: string): Promise<BaseFolderCheck> => invoke('baseFolder:inspect', path),
+    create: (path: string): Promise<void> => invoke('baseFolder:create', path)
   },
   shell: {
     showItemInFolder: (cwd: string, relativePath: string): Promise<void> =>

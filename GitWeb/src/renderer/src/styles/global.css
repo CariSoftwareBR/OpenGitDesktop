@@ -4297,6 +4297,23 @@
   .choice-tile.is-compact {
     padding: 12px 12px 12px 14px;
   }
+  /* An AI to use (welcome screen and Settings › IA): icon, name and a status line in a row. */
+  .choice-tile.ai-choice-tile {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+  }
+  .ai-choice-icon {
+    display: grid;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border-radius: 10px;
+    border: 1px solid var(--color-default-border);
+    background: var(--color-coal-raised);
+  }
   .choice-tile:hover {
     border-color: color-mix(in oklab, var(--color-primary-text) 22%, transparent);
   }
@@ -5129,4 +5146,298 @@
 }
 .sync-trigger[data-tone='warning']:hover {
   background-color: color-mix(in srgb, var(--color-warning-amber) 20%, transparent);
+}
+
+/* Welcome screen (first run): one question per step, centred, with a quiet progress rail. */
+@layer components {
+  /* One centred block: progress rail, the step, and its buttons on the same axis and width. */
+  .welcome {
+    position: relative;
+    display: grid;
+    height: 100vh;
+    place-items: center;
+    overflow: auto;
+    padding: 72px 32px 40px;
+    background:
+      radial-gradient(1200px 520px at 50% -10%, color-mix(in srgb, var(--color-command-blue) 9%, transparent), transparent 70%),
+      var(--color-midnight-base);
+    color: var(--color-primary-text);
+  }
+  .welcome-brand {
+    position: absolute;
+    top: 26px;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    transform: translateX(-50%);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-secondary-text);
+  }
+  .welcome-logo {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    place-items: center;
+    border-radius: 7px;
+    border: 1px solid var(--color-default-border);
+    background: var(--color-coal-raised);
+    color: var(--color-command-blue);
+  }
+  .welcome-frame {
+    display: flex;
+    width: 100%;
+    max-width: 680px;
+    flex-direction: column;
+    align-items: center;
+  }
+  .welcome-rail {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .welcome-rail i {
+    display: block;
+    width: 26px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--color-default-border);
+    transition:
+      background 350ms var(--ease-out-expo),
+      width 350ms var(--ease-out-expo);
+  }
+  .welcome-rail i.is-done {
+    background: color-mix(in srgb, var(--color-command-blue) 45%, transparent);
+  }
+  .welcome-rail i.is-on {
+    width: 38px;
+    background: var(--color-command-blue);
+  }
+  /* A fixed height keeps the buttons in place from one step to the next. */
+  .welcome-stage {
+    display: flex;
+    width: 100%;
+    min-height: 430px;
+    flex-direction: column;
+    justify-content: center;
+    padding-block: 28px;
+  }
+  /* backwards, not both: a transform held after the entrance would trap fixed dialogs (GitHub sign-in) inside the card. */
+  .welcome-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    animation: welcome-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .welcome-card.is-back {
+    animation-name: welcome-in-back;
+  }
+  @keyframes welcome-in {
+    from {
+      opacity: 0;
+      transform: translateX(18px);
+    }
+  }
+  @keyframes welcome-in-back {
+    from {
+      opacity: 0;
+      transform: translateX(-18px);
+    }
+  }
+  .welcome-title {
+    font-size: 26px;
+    font-weight: 650;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+  .welcome-hint {
+    margin-top: 6px;
+    font-size: 13.5px;
+    color: var(--color-secondary-text);
+  }
+  .welcome-body {
+    width: 100%;
+    margin-top: 26px;
+    text-align: left;
+  }
+  .welcome-language .language-sample {
+    font-size: 30px;
+  }
+  .welcome-path {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 6px 6px 12px;
+    border: 1px solid var(--color-field-border);
+    border-radius: 10px;
+    background: var(--color-obsidian-panel);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 13px;
+  }
+  .welcome-path > svg {
+    flex-shrink: 0;
+    color: var(--color-secondary-text);
+  }
+  .welcome-path .btn-secondary {
+    font-family: var(--font-sans, inherit);
+  }
+  .welcome-checks {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 14px;
+    padding-left: 4px;
+  }
+  .welcome-check {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--color-secondary-text);
+    animation: welcome-fade 350ms backwards;
+  }
+  .welcome-check:nth-child(2) {
+    animation-delay: 80ms;
+  }
+  .welcome-check:nth-child(3) {
+    animation-delay: 160ms;
+  }
+  @keyframes welcome-fade {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  .welcome-dot {
+    display: grid;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--color-secondary-text);
+  }
+  .welcome-dot.is-ok {
+    background: var(--color-success-green-soft);
+    color: var(--color-success-green);
+  }
+  .welcome-dot.is-bad {
+    background: color-mix(in srgb, var(--color-danger-red) 16%, transparent);
+    color: var(--color-danger-red);
+  }
+  .welcome-dot.is-info {
+    background: var(--color-command-blue-soft);
+    color: var(--color-command-blue);
+  }
+  .welcome-perks {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 22px;
+    margin-bottom: 18px;
+    color: var(--color-secondary-text);
+  }
+  .welcome-perks li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .welcome-perks svg {
+    color: var(--color-command-blue);
+  }
+  .welcome-section {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-secondary-text);
+  }
+  .welcome-status {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 1px;
+    overflow: hidden;
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--color-secondary-text);
+  }
+  .welcome-status.is-ok {
+    color: var(--color-success-green);
+  }
+  .welcome-status.is-bad {
+    color: var(--color-danger-red);
+  }
+  .welcome-key {
+    display: grid;
+    grid-template-columns: 170px 1fr auto;
+    gap: 8px;
+    animation: welcome-fade 300ms backwards;
+  }
+  .welcome-center {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .welcome-hero {
+    display: grid;
+    height: 160px;
+    place-items: center;
+  }
+  .welcome-done-mark {
+    display: grid;
+    width: 64px;
+    height: 64px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--color-success-green-soft);
+    color: var(--color-success-green);
+    animation: welcome-pop 500ms cubic-bezier(0.2, 1.6, 0.4, 1) backwards;
+  }
+  @keyframes welcome-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+  .welcome-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 22px;
+  }
+  .welcome-summary span {
+    padding: 5px 11px;
+    border: 1px solid var(--color-default-border);
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--color-secondary-text);
+  }
+  .welcome-foot {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 12px;
+  }
+  /* A lone button (first and last step) sits on the centre line. */
+  .welcome-foot.is-single {
+    justify-content: center;
+  }
+  .welcome-foot button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .welcome-card,
+    .welcome-check,
+    .welcome-key,
+    .welcome-done-mark {
+      animation: none;
+    }
+  }
 }

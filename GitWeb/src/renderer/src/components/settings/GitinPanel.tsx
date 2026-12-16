@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { Check, CircleDot, Palette, Pipette, Smile } from 'lucide-react'
 import { GitinFace } from '../Gitin'
+import { GitinLookPicker } from './ChoicePickers'
 import { useAppSettingsStore } from '../../store/appSettingsStore'
 import { useT } from '../../lib/i18n'
-import { DEFAULT_APP_SETTINGS, GITIN_LOOKS, sanitizeHexColor } from '../../../../shared/settings'
+import { DEFAULT_APP_SETTINGS, sanitizeHexColor } from '../../../../shared/settings'
 
 // null is the app's own blue, which follows the theme.
 const COLORS = [
@@ -124,34 +125,7 @@ export default function GitinPanel(): JSX.Element {
         <h2 className="settings-heading">
           <Smile size={14} aria-hidden /> {t.look}
         </h2>
-        <div role="radiogroup" aria-label={t.lookAria} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {GITIN_LOOKS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              role="radio"
-              aria-checked={look === option}
-              aria-label={t[option]}
-              onClick={() => updateSettings({ gitinLook: option })}
-              className="choice-tile"
-            >
-              <span className="gitin-look-mock" aria-hidden>
-                <span className="is-dark">
-                  <GitinFace size={34} look={option} />
-                </span>
-                <span className="is-light">
-                  <GitinFace size={34} look={option} />
-                </span>
-              </span>
-              <span className="flex items-center justify-between gap-2 px-1 pt-2.5">
-                <span className="text-body font-medium text-primary-text">{t[option]}</span>
-                <span className="choice-check" aria-hidden>
-                  <Check size={11} strokeWidth={3} />
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
+        <GitinLookPicker value={look} onChange={(gitinLook) => void updateSettings({ gitinLook })} />
       </section>
 
       <ColorRow

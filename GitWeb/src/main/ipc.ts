@@ -113,6 +113,7 @@ import {
   setRepoGroupCollapsed
 } from './recentRepositories'
 import { scanForRepositories } from './repoScan'
+import { createBaseFolder, inspectBaseFolder, suggestBaseFolder } from './baseFolder'
 import { planReorganization, reorganizeRepositories } from './repoOrganize'
 import type { RepoMove } from '../shared/repoOrganize'
 import { assertNoBlockedSensitive, scanHistory, scanSensitive, type SensitiveScanScope } from './sensitiveScan'
@@ -383,6 +384,9 @@ export function registerIpcHandlers(): void {
   )
   handle('fs:resolveRepoPath', (_e, cwd: string, path: string) => resolveRepoPath(cwd, path))
   handle('fs:pathExists', (_e, fullPath: string) => pathExists(fullPath))
+  handle('baseFolder:suggest', () => suggestBaseFolder())
+  handle('baseFolder:inspect', (_e, path: string) => inspectBaseFolder(path))
+  handle('baseFolder:create', (_e, path: string) => createBaseFolder(path))
 
   handle('git:addToGitIgnore', (_e, cwd: string, patterns: string[]) => addToGitIgnore(cwd, patterns))
   handle('git:stopTracking', (_e, cwd: string, paths: string[]) => stopTracking(cwd, paths))

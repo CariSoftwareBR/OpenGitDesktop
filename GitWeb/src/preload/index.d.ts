@@ -41,6 +41,7 @@ import type {
 import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
+import type { BaseFolderCheck } from '../shared/baseFolder'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
@@ -210,6 +211,12 @@ export interface Api {
     writeRepoFile: (cwd: string, path: string, content: string) => Promise<void>
     resolveRepoPath: (cwd: string, path: string) => Promise<string>
     pathExists: (fullPath: string) => Promise<boolean>
+  }
+  /** The welcome screen's folder for repositories: a suggestion, its checks, and creating it. */
+  baseFolder: {
+    suggest: () => Promise<string>
+    inspect: (path: string) => Promise<BaseFolderCheck>
+    create: (path: string) => Promise<void>
   }
   shell: {
     showItemInFolder: (cwd: string, relativePath: string) => Promise<void>

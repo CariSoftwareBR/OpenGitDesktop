@@ -207,7 +207,7 @@ export function credentialKey(provider: string): string {
 // Self-hosted servers (Ollama, LM Studio, a local OpenAI-compatible endpoint) typically
 // don't check auth at all, so an empty key there is a valid, configured
 // state — only the cloud providers actually require one.
-const KEYLESS_PROVIDERS = new Set<AiProvider>(['ollama', 'lmstudio', 'local'])
+export const KEYLESS_PROVIDERS = new Set<AiProvider>(['ollama', 'lmstudio', 'local'])
 
 // The one place that decides "is there a usable AI provider right now" —
 // every gate that disables an AI feature (chat composer, commit-message
@@ -452,6 +452,8 @@ export const useAiStore = create<AiState>((set, get) => ({
     const live = get().settings
     const merged = {
       ...settings,
+      // The one place it follows the choice: every save that picks a key provider remembers it.
+      keyProvider: isHarnessProvider(settings.activeProvider) ? settings.keyProvider : settings.activeProvider,
       // Same floor main applies on read, so this session uses what the next one will.
       maxDiffChars: normalizeMaxDiffChars(settings.maxDiffChars),
       investigationConcurrency: live?.investigationConcurrency ?? settings.investigationConcurrency,

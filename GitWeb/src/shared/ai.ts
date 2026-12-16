@@ -117,6 +117,11 @@ export const DEFAULT_INVESTIGATION_CONTEXT_TOKENS = 32_768
 // OS-backed secret store (see main/credentials.ts), keyed per provider.
 export interface AiSettings {
   activeProvider: AiProvider
+  /**
+   * The API-key provider last used (never a harness). Switching to an installed
+   * program keeps it, so going back to the API key needs nothing redone.
+   */
+  keyProvider: AiProvider
   samplingMode: SamplingMode
   userSampling: SamplingProfile
   maxDiffChars: number

@@ -9,7 +9,8 @@ import { directPushBlock } from '../branchProtection'
 import { describeFindings, SensitiveBlockedError, withheldForAi } from '../sensitive'
 import { useAppSettingsStore } from '../../store/appSettingsStore'
 import { DEFAULT_APP_SETTINGS, isProtectedBranch, type ColorSchemePreference } from '../../../../shared/settings'
-import { parseForkTarget, sanitizeRepositoryName } from '../../../../shared/github'
+import { parseForkTarget, sanitizeRepositoryName, type ReceivedInvitation } from '../../../../shared/github'
+import type { InboxStoreState as InboxState } from '../../store/inboxStore'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
 import { collectCloneBaseFolders, placementPath, repoNameFromCloneUrl } from '../cloneDestination'
 import { basename, displayFolder, joinPath, pathKey } from '../path'
@@ -59,7 +60,9 @@ const DANGER_TOOLS = new Set([
   'review_pull_request',
   'delete_merged_branches',
   'push_tag',
-  'publish_repository'
+  'publish_repository',
+  // Grants access to someone's repository, which they see; a declined one is gone.
+  'answer_invitation'
 ])
 const WRITE_TOOLS = new Set([
   'commit',
@@ -85,7 +88,8 @@ const WRITE_TOOLS = new Set([
   'reorganize_local_commits',
   'open_worktree',
   'prune_worktrees',
-  'clone_repository'
+  'clone_repository',
+  'mark_messages_read'
 ])
 
 // Tools that add commits to, move or publish the current branch. The
@@ -311,6 +315,30 @@ async function resolveReleaseRange(repoPath: string, fromRef: string | undefined
     return { from: await window.api.git.latestTag(repoPath, toRef, true), to: toRef }
   }
   return { from: latest, to: toRef }
+}
+
+// The Messages screen's own store. Imported on first use: loading it reads
+// localStorage, which nothing else in the tools needs.
+const inboxModule = (): Promise<typeof import('../../store/inboxStore')> => import('../../store/inboxStore')
+
+/** The inbox as the Messages screen has it, loaded if nothing has opened that screen yet. */
+async function loadedInbox(): Promise<InboxState> {
+  const { useInboxStore } = await inboxModule()
+  if (useInboxStore.getState().checkedAt === null) await useInboxStore.getState().refresh()
+  return useInboxStore.getState()
+}
+
+function messageIds(text: string | undefined): string[] {
+  return (text ?? '')
+    .split(/[\s,]+/)
+    .map((id) => id.trim())
+    .filter(Boolean)
+}
+
+function findInvitation(inbox: InboxState, id: string): ReceivedInvitation {
+  const invitation = inbox.invitations.find((i) => String(i.id) === id.trim())
+  if (!invitation) throw new Error(getT().tools.inviteUnknown(id))
+  return invitation
 }
 
 async function requireCurrentRepo(): Promise<string> {
@@ -1139,6 +1167,57 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       return {
         preview: { headline: t.themeHeadline, fields: [{ label: t.themeField, value: themeName(theme) }] },
         resolvedArgs: { theme }
+      }
+    }
+
+    case 'mark_messages_read': {
+      const inbox = await loadedInbox()
+      const { isNewStar } = await inboxModule()
+      const ids = messageIds(a.ids)
+      if (ids.length === 0) {
+        const stars = inbox.stars.filter((star) => isNewStar(star, inbox.starsSeenAt)).length
+        if (inbox.notifications.length === 0 && stars === 0) throw new Error(t.markReadNothing)
+        return {
+          preview: {
+            headline: t.markReadHeadline,
+            fields: [
+              { label: t.markReadNotifications, value: t.markReadAll(inbox.notifications.length) },
+              ...(stars > 0 ? [{ label: t.markReadStars, value: String(stars) }] : [])
+            ]
+          },
+          resolvedArgs: { ids: '' }
+        }
+      }
+      const picked = ids.map((id) => {
+        const notification = inbox.notifications.find((n) => n.id === id)
+        if (!notification) throw new Error(t.markReadUnknown(id))
+        return notification
+      })
+      return {
+        preview: {
+          headline: t.markReadHeadline,
+          fields: [{ label: t.markReadNotifications, value: picked.map((n) => `${n.title} (${n.repoFullName})`).join('\n') }]
+        },
+        resolvedArgs: { ids: ids.join('\n') }
+      }
+    }
+
+    case 'answer_invitation': {
+      if (a.answer !== 'accept' && a.answer !== 'decline') throw new Error(t.inviteAnswerArg)
+      const { roleLabel } = await inboxModule()
+      const invitation = findInvitation(await loadedInbox(), a.invitation_id ?? '')
+      const accept = a.answer === 'accept'
+      return {
+        preview: {
+          headline: accept ? t.inviteAcceptHeadline : t.inviteDeclineHeadline,
+          fields: [
+            { label: t.inviteRepo, value: invitation.repoFullName },
+            { label: t.inviteFrom, value: invitation.inviterLogin ?? getT().inbox.someone },
+            { label: t.inviteRole, value: roleLabel(invitation.role) }
+          ],
+          warning: accept ? t.inviteAcceptWarning : t.inviteDeclineWarning
+        },
+        resolvedArgs: { invitation_id: String(invitation.id), answer: a.answer }
       }
     }
 
@@ -2032,6 +2111,64 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const theme = themeArg(a.theme)
       await useAppSettingsStore.getState().updateSettings({ colorScheme: theme })
       return t.themeChanged(themeName(theme))
+    }
+
+    case 'read_messages': {
+      const { useInboxStore, isNewStar, roleLabel } = await inboxModule()
+      await useInboxStore.getState().refresh()
+      const { invitations, notifications, stars, starsSeenAt, signedIn, error } = useInboxStore.getState()
+      if (signedIn === false) return t.messagesSignedOut
+      if (signedIn === null && error) throw new Error(error)
+      const tInbox = getT().inbox
+      const newStars = stars.filter((star) => isNewStar(star, starsSeenAt))
+      const lines: string[] = []
+      if (invitations.length > 0) {
+        lines.push(t.messagesInvitations(invitations.length))
+        for (const i of invitations) {
+          lines.push(t.messagesInvitationLine(i.id, i.repoFullName, i.inviterLogin ?? tInbox.someone, roleLabel(i.role), i.isPrivate))
+        }
+      }
+      if (notifications.length > 0) {
+        lines.push(t.messagesNotifications(notifications.length))
+        for (const n of notifications) {
+          const kind = tInbox.kinds[n.kind] ?? n.kind
+          const reason = tInbox.reasons[n.reason] ?? n.reason
+          lines.push(t.messagesNotificationLine(n.id, kind, n.title, n.repoFullName, reason, n.updatedAt))
+        }
+      }
+      if (newStars.length > 0) {
+        lines.push(t.messagesStars(newStars.length))
+        for (const star of newStars) lines.push(t.messagesStarLine(star.login, star.repoFullName, star.starredAt))
+      }
+      if (lines.length === 0) lines.push(t.messagesNone)
+      if (error) lines.push(t.messagesPartial(error))
+      return lines.join('\n')
+    }
+
+    case 'mark_messages_read': {
+      const ids = messageIds(a.ids)
+      const { useInboxStore } = await inboxModule()
+      const inbox = useInboxStore.getState()
+      if (ids.length === 0) {
+        await inbox.markAllRead()
+        inbox.markStarsSeen()
+      } else {
+        for (const id of ids) await inbox.markRead(id)
+      }
+      // The store keeps a failure instead of throwing it: the screen shows it in its banner.
+      const failed = useInboxStore.getState().error
+      if (failed) throw new Error(failed)
+      return ids.length === 0 ? t.markedAllRead : t.markedRead(ids.length)
+    }
+
+    case 'answer_invitation': {
+      const { useInboxStore } = await inboxModule()
+      const inbox = useInboxStore.getState()
+      const invitation = findInvitation(inbox, a.invitation_id)
+      await (a.answer === 'accept' ? inbox.accept(invitation) : inbox.decline(invitation))
+      const failed = useInboxStore.getState().error
+      if (failed) throw new Error(failed)
+      return a.answer === 'accept' ? getT().inbox.accepted(invitation.repoFullName) : getT().inbox.declined(invitation.repoFullName)
     }
 
     case 'clone_repository': {

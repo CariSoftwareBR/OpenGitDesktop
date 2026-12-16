@@ -24,14 +24,14 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import Github from '../components/icons/Github'
 import { Avatar } from './PullRequestsView'
 import EmptyState from '../components/EmptyState'
-import { isNewStar, useInboxStore } from '../store/inboxStore'
+import { isNewStar, roleLabel, useInboxStore } from '../store/inboxStore'
 import { useGithubAuthStore } from '../store/githubAuthStore'
 import { usePullRequestStore } from '../store/pullRequestStore'
 import { useRepoStore } from '../store/repoStore'
 import { useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
 import { buildTimeline, type TimelineItem } from '../lib/messageTimeline'
-import { REPOSITORY_ROLES, type GitHubNotification, type ReceivedInvitation, type RepositoryRole, type RepositoryStar } from '../../../shared/github'
+import type { GitHubNotification, ReceivedInvitation, RepositoryStar } from '../../../shared/github'
 
 const KIND_ICONS: Record<string, LucideIcon> = {
   PullRequest: GitPullRequest,
@@ -202,8 +202,6 @@ function MessagesView(): JSX.Element {
   const viewer = prUser ?? startScreenUser
   const busy = answeringId !== null
   const newStars = stars.filter((star) => isNewStar(star, newStarsSince)).length
-  const roleLabel = (role: string): string =>
-    (REPOSITORY_ROLES as readonly string[]).includes(role) ? messages.collaborators.roles[role as RepositoryRole] : role
 
   const summaryParts = [
     invitations.length > 0 && t.summaryInvitations(invitations.length),
