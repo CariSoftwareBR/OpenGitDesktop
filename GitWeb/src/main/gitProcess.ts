@@ -45,6 +45,7 @@ import type {
   WorktreeInfo,
   SwitchBranchResult
 } from '../shared/git'
+import { matchingPaths, messageMentions, searchTerms, type HistorySearchHit, type HistorySearchResult } from '../shared/historySearch'
 import { CASE_COLLISION_DISK_SOURCE, parseCheckoutBlockers, parseWorktreeConflict } from '../shared/git'
 import {
   groupCaseCollisions,
@@ -1191,6 +1192,52 @@ function parseCommitRecords(stdout: string): CommitSummary[] {
       const [hash, shortHash, authorName, authorEmail, date, summary, body] = record.split(FS)
       return { hash, shortHash, authorName, authorEmail, date, summary, body: (body ?? '').trim() }
     })
+}
+
+/**
+ * search_history's heavy lifting: commits of the current branch that mention a
+ * term in their message, or changed a folder or file whose name is one. The
+ * model sends only the words; the paths are found here, from the repository's
+ * own file list. Newest first.
+ */
+export async function searchHistory(cwd: string, query: string, limit = 15): Promise<HistorySearchResult> {
+  const terms = searchTerms(query)
+  if (terms.length === 0) return { terms, paths: [], pathsCut: false, hits: [] }
+  const { paths, cut } = matchingPaths(await listRepoFiles(cwd), terms)
+  // Twice the limit from each side: merged and cut to the newest, neither crowds out the other.
+  const take = String(limit * 2)
+  const format = `${RS}${LOG_FORMAT_FIELDS.join(FS)}${GS}`
+  // git's --grep finds a term anywhere ("ai" in "mais"): it gathers candidates,
+  // messageMentions keeps the ones that have it as a word.
+  const byMessage = readGit(
+    ['log', '-n', String(limit * 10), '-i', '-F', ...terms.map((term) => `--grep=${term}`), `--pretty=format:${LOG_FORMAT_FIELDS.join(FS)}${RS}`, 'HEAD'],
+    cwd
+  )
+  const byPath =
+    paths.length > 0
+      ? readGit(['log', '-n', take, `--pretty=format:${format}`, '--name-only', 'HEAD', '--', ...paths.map(literalPath)], cwd)
+      : null
+  const [messageResult, pathResult] = await Promise.all([byMessage, byPath])
+  for (const result of [messageResult, pathResult]) {
+    if (!result || result.exitCode === 0) continue
+    if (/does not have any commits yet|unknown revision|bad revision|ambiguous argument 'HEAD'/i.test(result.stderr)) {
+      return { terms, paths, pathsCut: cut, hits: [] }
+    }
+    throwOnFailure(result, ['log'])
+  }
+  const hits = new Map<string, HistorySearchHit>()
+  const mentioning = parseCommitRecords(messageResult.stdout).filter((c) => messageMentions(`${c.summary}\n${c.body}`, terms))
+  for (const commit of mentioning.slice(0, limit * 2)) hits.set(commit.hash, { commit, byMessage: true, files: [] })
+  for (const { commit, stat } of pathResult ? parseStatRecords(pathResult.stdout) : []) {
+    const files = stat.split('\n').map((line) => line.trim()).filter(Boolean)
+    // A merge lists no files of its own: it only brought in commits that are listed themselves.
+    if (files.length === 0) continue
+    const hit = hits.get(commit.hash)
+    if (hit) hit.files = files
+    else hits.set(commit.hash, { commit, byMessage: false, files })
+  }
+  const newest = [...hits.values()].sort((a, b) => b.commit.date.localeCompare(a.commit.date)).slice(0, limit)
+  return { terms, paths, pathsCut: cut, hits: newest }
 }
 
 export async function getLog(cwd: string, limit = 100, path?: string): Promise<CommitSummary[]> {

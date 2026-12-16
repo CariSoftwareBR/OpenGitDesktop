@@ -22,6 +22,7 @@ import type {
   PullRequestComment,
   PullRequestFile,
   PullRequestReviewSummary,
+  PullRequestSearchHit,
   PullRequestState,
   PullRequestStatus,
   ReceivedInvitation,
@@ -342,6 +343,68 @@ export async function listPullRequests(
     `${repositoryPath(owner, repo)}/pulls?state=${state}&per_page=50${head}`,
     token
   )
+  return prs.map(toPullRequest)
+}
+
+interface ApiIssueSearch {
+  items: {
+    number: number
+    title: string
+    state: 'open' | 'closed'
+    draft?: boolean
+    user: { login: string } | null
+    created_at: string
+    html_url: string
+    pull_request?: { merged_at: string | null }
+  }[]
+}
+
+/** GitHub allows at most five OR between terms in one search. */
+const MAX_SEARCH_TERMS = 6
+
+/**
+ * Pull requests of owner/repo whose title or description has any of the terms,
+ * and/or by one author, newest first. GitHub's search cannot filter by file:
+ * pullRequestsForCommit covers that from the commits' side.
+ */
+export async function searchPullRequests(
+  host: string,
+  owner: string,
+  repo: string,
+  terms: string[],
+  author?: string
+): Promise<PullRequestSearchHit[]> {
+  const token = await requireToken(host)
+  const words = terms
+    .slice(0, MAX_SEARCH_TERMS)
+    .map((term) => term.replace(/"/g, '').trim())
+    .filter(Boolean)
+    .map((term) => (/\s/.test(term) ? `"${term}"` : term))
+  const parts = [`repo:${owner}/${repo}`, 'is:pr']
+  if (words.length > 0) parts.push(words.length > 1 ? `(${words.join(' OR ')})` : words[0])
+  if (author?.trim()) parts.push(`author:${author.trim().replace(/^@/, '')}`)
+  const found = await request<ApiIssueSearch>(
+    host,
+    `/search/issues?q=${encodeURIComponent(parts.join(' '))}&sort=created&order=desc&per_page=30`,
+    token
+  )
+  return found.items.map((item) => ({
+    number: item.number,
+    title: item.title,
+    state: item.state,
+    merged: Boolean(item.pull_request?.merged_at),
+    draft: item.draft ?? false,
+    authorLogin: item.user?.login ?? '',
+    createdAt: item.created_at,
+    htmlUrl: item.html_url
+  }))
+}
+
+/** The pull requests a commit came in through, its squash or merge commit included. */
+export async function pullRequestsForCommit(host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> {
+  if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new Error(tMain().github.invalidCommit(sha))
+  const token = await requireToken(host)
+  const prs = await request<ApiPullRequest[]>(host, `${repositoryPath(owner, repo)}/commits/${sha}/pulls`, token)
   return prs.map(toPullRequest)
 }
 

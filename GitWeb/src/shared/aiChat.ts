@@ -87,14 +87,28 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   },
   {
     name: 'list_pull_requests',
-    description: 'Lista pull requests do repositório remoto (com filtro opcional por estado e branch).',
+    description:
+      'Lista pull requests do repositório remoto, com o autor de cada um (filtro opcional por estado, branch e autor). Para achar PRs por assunto, use search_pull_requests.',
     parameters: {
       type: 'object',
       properties: {
         state: { type: 'string', description: 'Estado do PR: open, closed ou all. Padrão: open.', enum: ['open', 'closed', 'all'] },
-        head_branch: { type: 'string', description: 'Filtra PRs pela branch de origem (head), ex: feature/login.' }
+        head_branch: { type: 'string', description: 'Filtra PRs pela branch de origem (head), ex: feature/login.' },
+        author: { type: 'string', description: 'Só os PRs deste login do GitHub, ex: octocat.' }
       },
       required: []
+    }
+  },
+  {
+    name: 'search_pull_requests',
+    description:
+      'Procura os pull requests ligados a um assunto. Mande só os termos: a ferramenta busca no título e na descrição dos PRs (no GitHub) e também descobre de quais PRs vieram os commits que mudaram pastas ou arquivos com esses nomes — assim acha PRs que mexeram no assunto mesmo sem citá-lo no título. Mande vários termos, incluindo como o código chama o assunto (nomes em inglês, de pastas e arquivos). Ex.: para "assistente de IA" → "ai, assistant, gitin, chat". Use para "quais PRs mexem em X?"; depois, read_pull_request lê o escolhido.',
+    parameters: {
+      type: 'object',
+      properties: {
+        terms: { type: 'string', description: 'Termos separados por vírgula, ex.: "ai, assistant, gitin".' }
+      },
+      required: ['terms']
     }
   },
   {
@@ -125,6 +139,19 @@ export const TOOL_CATALOG: ToolDefinition[] = [
         pull_request_number: { type: 'number', description: 'Número do PR (ex: 123).' }
       },
       required: ['pull_request_number']
+    }
+  },
+  {
+    name: 'search_history',
+    description:
+      'Procura no histórico da branch atual os commits ligados a um assunto, do mais novo ao mais antigo. Mande só os termos: a ferramenta faz a busca — nas mensagens dos commits e nos commits que mudaram pastas ou arquivos cujo nome bate com os termos (ela mesma acha esses caminhos no repositório). Mande vários termos, incluindo como o código provavelmente chama o assunto: nomes em inglês, de pastas, arquivos e componentes. Ex.: para "assistente de IA" → "ai, assistant, gitin, chat". Use para "qual foi o último commit que mexeu em X?" ou "quando mudaram Y?"; depois, read_commit lê o commit escolhido.',
+    parameters: {
+      type: 'object',
+      properties: {
+        terms: { type: 'string', description: 'Termos separados por vírgula, ex.: "ai, assistant, gitin".' },
+        limit: { type: 'number', description: 'Quantos commits devolver. Padrão: 15, máximo 50.' }
+      },
+      required: ['terms']
     }
   },
   {

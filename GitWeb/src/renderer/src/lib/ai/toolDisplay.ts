@@ -46,6 +46,8 @@ import {
   UserCog,
   UserSearch,
   Inbox,
+  TextSearch,
+  ScanSearch,
   MailCheck,
   MailPlus,
   type LucideIcon
@@ -78,6 +80,8 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   set_theme: SunMoon,
   clone_repository: ArrowDownToLine,
   read_messages: Inbox,
+  search_history: TextSearch,
+  search_pull_requests: ScanSearch,
   mark_messages_read: MailCheck,
   answer_invitation: MailPlus,
   list_all_repos: FolderGit2,

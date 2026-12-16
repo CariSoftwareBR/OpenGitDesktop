@@ -43,6 +43,7 @@ import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
 import type { BaseFolderCheck } from '../shared/baseFolder'
+import type { HistorySearchResult } from '../shared/historySearch'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
@@ -64,6 +65,7 @@ import type {
   PullRequestComment,
   PullRequestFile,
   PullRequestState,
+  PullRequestSearchHit,
   PullRequestStatus,
   PublishRepositoryInput,
   PublishRepositoryResult,
@@ -180,6 +182,8 @@ const api = {
     graphLog: (cwd: string, limit?: number, path?: string, allBranches?: boolean): Promise<GraphCommit[]> =>
       invoke('git:graphLog', cwd, limit, path, allBranches),
     logWithStats: (cwd: string, limit?: number): Promise<CommitSummaryWithStats[]> => invoke('git:logWithStats', cwd, limit),
+    searchHistory: (cwd: string, query: string, limit?: number): Promise<HistorySearchResult> =>
+      invoke('git:searchHistory', cwd, query, limit),
     commitFileStats: (cwd: string, ref: string): Promise<CommitFileStat[]> => invoke('git:commitFileStats', cwd, ref),
     commitRange: (cwd: string, head: string, base: string | null, limit?: number): Promise<CommitRange> =>
       invoke('git:commitRange', cwd, head, base, limit),
@@ -350,6 +354,10 @@ const api = {
 
     listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string): Promise<PullRequest[]> =>
       invoke('github:listPullRequests', host, owner, repo, state, headBranch),
+    searchPullRequests: (host: string, owner: string, repo: string, terms: string[], author?: string): Promise<PullRequestSearchHit[]> =>
+      invoke('github:searchPullRequests', host, owner, repo, terms, author),
+    pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> =>
+      invoke('github:pullRequestsForCommit', host, owner, repo, sha),
     getPullRequest: (host: string, owner: string, repo: string, number: number): Promise<PullRequest> =>
       invoke('github:getPullRequest', host, owner, repo, number),
     getBranchRules: (host: string, owner: string, repo: string, branch: string): Promise<BranchRules> =>

@@ -9,8 +9,9 @@ import { directPushBlock } from '../branchProtection'
 import { describeFindings, SensitiveBlockedError, withheldForAi } from '../sensitive'
 import { useAppSettingsStore } from '../../store/appSettingsStore'
 import { DEFAULT_APP_SETTINGS, isProtectedBranch, type ColorSchemePreference } from '../../../../shared/settings'
-import { parseForkTarget, sanitizeRepositoryName, type ReceivedInvitation } from '../../../../shared/github'
+import { parseForkTarget, sanitizeRepositoryName, type PullRequest, type ReceivedInvitation } from '../../../../shared/github'
 import type { InboxStoreState as InboxState } from '../../store/inboxStore'
+import { searchTerms } from '../../../../shared/historySearch'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
 import { collectCloneBaseFolders, placementPath, repoNameFromCloneUrl } from '../cloneDestination'
 import { basename, displayFolder, joinPath, pathKey } from '../path'
@@ -326,6 +327,20 @@ async function loadedInbox(): Promise<InboxState> {
   const { useInboxStore } = await inboxModule()
   if (useInboxStore.getState().checkedAt === null) await useInboxStore.getState().refresh()
   return useInboxStore.getState()
+}
+
+type PrLineFields = Pick<PullRequest, 'number' | 'title' | 'state' | 'merged' | 'draft' | 'authorLogin' | 'createdAt'>
+
+/** "#12 [merged] Title — @login, 2026-12-15", plus whatever the caller adds. */
+function prLine(pr: PrLineFields, extra?: string): string {
+  const state = pr.merged ? 'merged' : pr.draft ? 'draft' : pr.state
+  return `#${pr.number} [${state}] ${pr.title} — @${pr.authorLogin}, ${pr.createdAt.slice(0, 10)}${extra ? ` ${extra}` : ''}`
+}
+
+/** "a, b, c, +4": the first few of a list and how many more. */
+function more(items: string[], shown: number): string {
+  const rest = items.length - shown
+  return [...items.slice(0, shown), ...(rest > 0 ? [`+${rest}`] : [])].join(', ')
 }
 
 function messageIds(text: string | undefined): string[] {
@@ -1805,14 +1820,67 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       // user's filter.
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const state = prStateArg(a.state)
+      // By author it is GitHub's search: the list endpoint has no author filter.
+      if (a.author?.trim() && !a.head_branch) {
+        const found = (await window.api.github.searchPullRequests(host, owner, repoName, [], a.author)).filter(
+          (p) => state === 'all' || p.state === state
+        )
+        return found.length === 0 ? t.noPrsFound : found.map((p) => prLine(p)).join('\n')
+      }
       let list = await window.api.github.listPullRequests(host, owner, repoName, state, a.head_branch || undefined)
       // GitHub's head filter only covers branches in this repo: a fork's PR
       // with that branch name is looked for in the newest page instead.
       if (a.head_branch && list.length === 0) {
         list = (await window.api.github.listPullRequests(host, owner, repoName, state)).filter((p) => p.headRef === a.head_branch)
       }
+      if (a.author?.trim()) list = list.filter((p) => p.authorLogin.toLowerCase() === a.author.trim().replace(/^@/, '').toLowerCase())
       if (list.length === 0) return t.noPrsFound
-      return list.map((p) => `#${p.number} [${p.draft ? 'draft' : p.state}] ${p.title} (${p.headRef} -> ${p.baseRef})`).join('\n')
+      return list.map((p) => prLine(p, `(${p.headRef} -> ${p.baseRef})`)).join('\n')
+    }
+
+    case 'search_pull_requests': {
+      const terms = searchTerms(a.terms ?? '')
+      if (terms.length === 0) throw new Error(t.historyNoTerms)
+      const repoPath = await requireCurrentRepo()
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      // Both sides at once: GitHub's text search, and the local commits that touched the matching paths.
+      const [byText, history] = await Promise.all([
+        window.api.github.searchPullRequests(host, owner, repoName, terms).then(
+          (found) => ({ found, error: null }),
+          (err: unknown) => ({ found: [], error: err instanceof Error ? err.message : String(err) })
+        ),
+        window.api.git.searchHistory(repoPath, terms.join(','), 20)
+      ])
+      // Which PR each commit came through. A commit pushed straight to the branch has none.
+      const viaCommits = await Promise.all(
+        history.hits.map(async (hit) => ({
+          hit,
+          prs: await window.api.github.pullRequestsForCommit(host, owner, repoName, hit.commit.hash).catch(() => [])
+        }))
+      )
+      const found = new Map<number, { pr: PrLineFields; byText: boolean; commits: string[] }>()
+      for (const pr of byText.found) found.set(pr.number, { pr, byText: true, commits: [] })
+      for (const { hit, prs } of viaCommits) {
+        for (const pr of prs) {
+          const entry = found.get(pr.number) ?? { pr, byText: false, commits: [] }
+          entry.commits.push(hit.commit.shortHash)
+          found.set(pr.number, entry)
+        }
+      }
+      const lines = [t.historyTerms(terms.join(', '))]
+      if (history.paths.length > 0) lines.push(t.historyPaths(`${history.paths.length}${history.pathsCut ? '+' : ''}`, more(history.paths, 12)))
+      if (byText.error) lines.push(t.prSearchTextFailed(byText.error))
+      if (found.size === 0) {
+        lines.push(t.prSearchNone)
+        return lines.join('\n')
+      }
+      const newest = [...found.values()].sort((x, y) => y.pr.number - x.pr.number)
+      lines.push(t.prSearchHits(newest.length))
+      for (const { pr, byText: inText, commits } of newest) {
+        const why = [inText ? t.prSearchByText : null, commits.length > 0 ? t.prSearchByCommits(more(commits, 4)) : null].filter(Boolean)
+        lines.push(prLine(pr, `[${why.join('; ')}]`))
+      }
+      return lines.join('\n')
     }
 
     case 'read_pull_request': {
@@ -2111,6 +2179,29 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const theme = themeArg(a.theme)
       await useAppSettingsStore.getState().updateSettings({ colorScheme: theme })
       return t.themeChanged(themeName(theme))
+    }
+
+    case 'search_history': {
+      const repoPath = await requireCurrentRepo()
+      if (searchTerms(a.terms ?? '').length === 0) throw new Error(t.historyNoTerms)
+      const limit = Math.min(Math.max(Number(a.limit) || 15, 1), 50)
+      const found = await window.api.git.searchHistory(repoPath, a.terms, limit)
+      const lines = [t.historyTerms(found.terms.join(', '))]
+      lines.push(
+        found.paths.length > 0
+          ? t.historyPaths(`${found.paths.length}${found.pathsCut ? '+' : ''}`, more(found.paths, 12))
+          : t.historyNoPaths
+      )
+      if (found.hits.length === 0) {
+        lines.push(t.historyNone)
+        return lines.join('\n')
+      }
+      lines.push(t.historyHits(found.hits.length))
+      for (const { commit, byMessage, files } of found.hits) {
+        const why = [byMessage ? t.historyByMessage : null, files.length > 0 ? t.historyFiles(more(files, 3)) : null].filter(Boolean)
+        lines.push(`- ${commit.shortHash} ${commit.date.slice(0, 10)} ${commit.authorName}: ${commit.summary}${why.length ? ` [${why.join('; ')}]` : ''}`)
+      }
+      return lines.join('\n')
     }
 
     case 'read_messages': {

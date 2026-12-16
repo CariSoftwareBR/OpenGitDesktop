@@ -22,6 +22,8 @@ const ptBR = {
     set_theme: 'Trocar o tema',
     clone_repository: 'Clonar repositório',
     read_messages: 'Ver mensagens',
+    search_history: 'Procurar no histórico',
+    search_pull_requests: 'Procurar pull requests',
     mark_messages_read: 'Marcar mensagens como lidas',
     answer_invitation: 'Responder convite',
     list_all_repos: 'Listar repositórios',
@@ -583,6 +585,20 @@ const ptBR = {
   inviteDeclineWarning: 'O convite é apagado no GitHub. Para entrar depois, alguém precisa convidar de novo.',
   inviteUnknown: (id: string) => `Não há convite pendente com id ${id}. Chame read_messages para ver os convites.`,
   inviteAnswerArg: 'Use answer "accept" ou "decline".',
+  historyNoTerms: 'Mande ao menos um termo com 2 letras ou mais.',
+  prSearchNone: 'Nenhum pull request cita esses termos nem trouxe commits nesses caminhos. Tente outros termos, como o código chamaria o assunto.',
+  prSearchHits: (n: number) => `Pull requests (${n}, do mais novo):`,
+  prSearchByText: 'no título ou descrição',
+  prSearchByCommits: (list: string) => `commits: ${list}`,
+  prSearchTextFailed: (error: string) => `A busca no título e na descrição falhou: ${error}`,
+  historyTerms: (terms: string) => `Termos: ${terms}`,
+  historyPaths: (count: string, list: string) => `Pastas e arquivos com esses nomes (${count}): ${list}`,
+  historyNoPaths: 'Nenhuma pasta ou arquivo com esses nomes: a busca foi só nas mensagens.',
+  historyNone:
+    'Nenhum commit da branch atual menciona esses termos ou mexeu nesses caminhos. Tente outros termos, como o código chamaria o assunto.',
+  historyHits: (n: number) => `Commits (${n}, do mais novo):`,
+  historyByMessage: 'na mensagem',
+  historyFiles: (list: string) => `arquivos: ${list}`,
   unknownTool: (name: string) => `Tool desconhecida: ${name}`
 }
 
@@ -611,6 +627,8 @@ const en: M = {
     set_theme: 'Change the theme',
     clone_repository: 'Clone a repository',
     read_messages: 'Check messages',
+    search_history: 'Search the history',
+    search_pull_requests: 'Search pull requests',
     mark_messages_read: 'Mark messages as read',
     answer_invitation: 'Answer an invitation',
     list_all_repos: 'List repositories',
@@ -1149,6 +1167,19 @@ const en: M = {
   inviteDeclineWarning: 'The invitation is deleted on GitHub. To join later, someone has to invite you again.',
   inviteUnknown: (id) => `No pending invitation has id ${id}. Call read_messages to see the invitations.`,
   inviteAnswerArg: 'Use answer "accept" or "decline".',
+  historyNoTerms: 'Send at least one term of 2 letters or more.',
+  prSearchNone: 'No pull request mentions these terms or brought commits to these paths. Try other terms, the way the code would name it.',
+  prSearchHits: (n) => `Pull requests (${n}, newest first):`,
+  prSearchByText: 'in the title or description',
+  prSearchByCommits: (list) => `commits: ${list}`,
+  prSearchTextFailed: (error) => `The title and description search failed: ${error}`,
+  historyTerms: (terms) => `Terms: ${terms}`,
+  historyPaths: (count, list) => `Folders and files with these names (${count}): ${list}`,
+  historyNoPaths: 'No folder or file has these names: only the messages were searched.',
+  historyNone: 'No commit on the current branch mentions these terms or changed these paths. Try other terms, the way the code would name it.',
+  historyHits: (n) => `Commits (${n}, newest first):`,
+  historyByMessage: 'in the message',
+  historyFiles: (list) => `files: ${list}`,
   unknownTool: (name) => `Unknown tool: ${name}`
 }
 
@@ -1175,6 +1206,8 @@ const es: M = {
     set_theme: 'Cambiar el tema',
     clone_repository: 'Clonar repositorio',
     read_messages: 'Ver mensajes',
+    search_history: 'Buscar en el historial',
+    search_pull_requests: 'Buscar pull requests',
     mark_messages_read: 'Marcar mensajes como leídos',
     answer_invitation: 'Responder invitación',
     list_all_repos: 'Listar repositorios',
@@ -1724,6 +1757,20 @@ const es: M = {
   inviteDeclineWarning: 'La invitación se borra en GitHub. Para unirte después, alguien tiene que invitarte de nuevo.',
   inviteUnknown: (id) => `No hay una invitación pendiente con id ${id}. Llama a read_messages para ver las invitaciones.`,
   inviteAnswerArg: 'Usa answer "accept" o "decline".',
+  historyNoTerms: 'Envía al menos un término de 2 letras o más.',
+  prSearchNone: 'Ninguna pull request menciona esos términos ni trajo commits a esas rutas. Prueba otros términos, como el código llamaría al tema.',
+  prSearchHits: (n) => `Pull requests (${n}, de la más nueva):`,
+  prSearchByText: 'en el título o la descripción',
+  prSearchByCommits: (list) => `commits: ${list}`,
+  prSearchTextFailed: (error) => `La búsqueda en el título y la descripción falló: ${error}`,
+  historyTerms: (terms) => `Términos: ${terms}`,
+  historyPaths: (count, list) => `Carpetas y archivos con esos nombres (${count}): ${list}`,
+  historyNoPaths: 'Ninguna carpeta ni archivo tiene esos nombres: la búsqueda fue solo en los mensajes.',
+  historyNone:
+    'Ningún commit de la rama actual menciona esos términos ni cambió esas rutas. Prueba otros términos, como el código llamaría al tema.',
+  historyHits: (n) => `Commits (${n}, del más nuevo):`,
+  historyByMessage: 'en el mensaje',
+  historyFiles: (list) => `archivos: ${list}`,
   unknownTool: (name) => `Herramienta desconocida: ${name}`
 }
 

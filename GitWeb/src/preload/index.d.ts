@@ -42,6 +42,7 @@ import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
 import type { BaseFolderCheck } from '../shared/baseFolder'
+import type { HistorySearchResult } from '../shared/historySearch'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
@@ -63,6 +64,7 @@ import type {
   PullRequestComment,
   PullRequestFile,
   PullRequestState,
+  PullRequestSearchHit,
   PullRequestStatus,
   PublishRepositoryInput,
   PublishRepositoryResult,
@@ -137,6 +139,7 @@ export interface Api {
     commitPatch: (cwd: string, ref: string) => Promise<string>
     graphLog: (cwd: string, limit?: number, path?: string, allBranches?: boolean) => Promise<GraphCommit[]>
     logWithStats: (cwd: string, limit?: number) => Promise<CommitSummaryWithStats[]>
+    searchHistory: (cwd: string, query: string, limit?: number) => Promise<HistorySearchResult>
     commitFileStats: (cwd: string, ref: string) => Promise<CommitFileStat[]>
     commitRange: (cwd: string, head: string, base: string | null, limit?: number) => Promise<CommitRange>
     refsContaining: (cwd: string, ref: string) => Promise<CommitRef[]>
@@ -271,6 +274,8 @@ export interface Api {
     cancelRepositoryInvitation: (host: string, owner: string, repo: string, invitationId: number) => Promise<void>
 
     listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) => Promise<PullRequest[]>
+    searchPullRequests: (host: string, owner: string, repo: string, terms: string[], author?: string) => Promise<PullRequestSearchHit[]>
+    pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>
     getPullRequestStatus: (host: string, owner: string, repo: string, number: number) => Promise<PullRequestStatus>

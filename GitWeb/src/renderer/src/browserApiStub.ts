@@ -576,6 +576,13 @@ function installBrowserApiStub(): void {
       undoUnpublishedCommit: async () => undefined,
       graphLog: async () => demoGraph,
       logWithStats: async () => demoGraph.slice(0, 6).map((c, i) => ({ ...c, additions: 12 * (i + 1), deletions: 3 * i, files: i + 1 })),
+      // Every demo commit counts as a hit: enough to see search_history's answer.
+      searchHistory: async (_cwd: string, query: string) => ({
+        terms: query.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean),
+        paths: ['src/renderer/src/lib/ai/'],
+        pathsCut: false,
+        hits: demoGraph.slice(0, 3).map((commit, i) => ({ commit, byMessage: i === 0, files: ['src/renderer/src/lib/ai/tools.ts'] }))
+      }),
       commitFileStats: async () => [
         { path: 'src/renderer/src/views/HistoryView.tsx', status: 'M', additions: 84, deletions: 12, binary: false },
         { path: 'src/renderer/src/lib/commitGraph.ts', status: 'A', additions: 140, deletions: 0, binary: false },
@@ -796,6 +803,12 @@ function installBrowserApiStub(): void {
 
       listPullRequests: async (_host, _owner, _repo, state) =>
         demoGithub() ? DEMO_PRS.filter((pr) => state === 'all' || pr.state === state) : [],
+      searchPullRequests: async (_host, _owner, _repo, terms, author) =>
+        (demoGithub() ? DEMO_PRS : [])
+          .filter((pr) => (!author || pr.authorLogin === author) && (terms.length === 0 || terms.some((t) => pr.title.toLowerCase().includes(t))))
+          .map((pr) => ({ ...pr, merged: pr.merged })),
+      // The demo history's first commit came in through the first demo PR.
+      pullRequestsForCommit: async (_host, _owner, _repo, sha) => (demoGithub() && sha === demoGraph[0]?.hash ? DEMO_PRS.slice(0, 1) : []),
       getPullRequest: async (_host, _owner, _repo, number) => {
         const pr = demoGithub() ? DEMO_PRS.find((p) => p.number === number) : undefined
         if (!pr) throw new Error(GITHUB_UNAVAILABLE)

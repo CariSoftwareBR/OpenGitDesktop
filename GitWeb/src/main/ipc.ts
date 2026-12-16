@@ -78,6 +78,7 @@ import {
   resolveRepoPath,
   getGraphLog,
   getLogWithStats,
+  searchHistory,
   getCommitFileStats,
   getCommitRange,
   getRefsContaining,
@@ -297,6 +298,7 @@ export function registerIpcHandlers(): void {
     getGraphLog(cwd, limit, path, allBranches)
   )
   handle('git:logWithStats', (_e, cwd: string, limit?: number) => getLogWithStats(cwd, limit))
+  handle('git:searchHistory', (_e, cwd: string, query: string, limit?: number) => searchHistory(cwd, query, limit))
   handle('git:commitFileStats', (_e, cwd: string, ref: string) => getCommitFileStats(cwd, ref))
   handle('git:commitRange', (_e, cwd: string, head: string, base: string | null, limit?: number) =>
     getCommitRange(cwd, head, base, limit)
@@ -470,6 +472,12 @@ export function registerIpcHandlers(): void {
 
   handle('github:listPullRequests', (_e, host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) =>
     githubApi.listPullRequests(host, owner, repo, state, headBranch)
+  )
+  handle('github:searchPullRequests', (_e, host: string, owner: string, repo: string, terms: string[], author?: string) =>
+    githubApi.searchPullRequests(host, owner, repo, terms, author)
+  )
+  handle('github:pullRequestsForCommit', (_e, host: string, owner: string, repo: string, sha: string) =>
+    githubApi.pullRequestsForCommit(host, owner, repo, sha)
   )
   handle('github:getPullRequest', (_e, host: string, owner: string, repo: string, number: number) =>
     githubApi.getPullRequest(host, owner, repo, number)

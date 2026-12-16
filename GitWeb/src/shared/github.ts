@@ -49,6 +49,18 @@ export interface PullRequest {
   createdAt: string
 }
 
+/** A pull request as GitHub's search lists it: no branches, but its author and whether it was merged. */
+export interface PullRequestSearchHit {
+  number: number
+  title: string
+  state: 'open' | 'closed'
+  merged: boolean
+  draft: boolean
+  authorLogin: string
+  createdAt: string
+  htmlUrl: string
+}
+
 export interface PullRequestFile {
   filename: string
   status: string
