@@ -1,4 +1,4 @@
-import type { ReorganizePlan, ReorganizeResult, RepoMove } from '../shared/repoOrganize'
+import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveProgress } from '../shared/repoOrganize'
 import type {
   BranchDeletionResult,
   BranchInfo,
@@ -41,6 +41,8 @@ import type {
 import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
+import type { BaseFolderCheck } from '../shared/baseFolder'
+import type { HistorySearchResult } from '../shared/historySearch'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
@@ -62,6 +64,7 @@ import type {
   PullRequestComment,
   PullRequestFile,
   PullRequestState,
+  PullRequestSearchHit,
   PullRequestStatus,
   PublishRepositoryInput,
   PublishRepositoryResult,
@@ -136,6 +139,7 @@ export interface Api {
     commitPatch: (cwd: string, ref: string) => Promise<string>
     graphLog: (cwd: string, limit?: number, path?: string, allBranches?: boolean) => Promise<GraphCommit[]>
     logWithStats: (cwd: string, limit?: number) => Promise<CommitSummaryWithStats[]>
+    searchHistory: (cwd: string, query: string, limit?: number) => Promise<HistorySearchResult>
     commitFileStats: (cwd: string, ref: string) => Promise<CommitFileStat[]>
     commitRange: (cwd: string, head: string, base: string | null, limit?: number) => Promise<CommitRange>
     refsContaining: (cwd: string, ref: string) => Promise<CommitRef[]>
@@ -211,6 +215,12 @@ export interface Api {
     resolveRepoPath: (cwd: string, path: string) => Promise<string>
     pathExists: (fullPath: string) => Promise<boolean>
   }
+  /** The welcome screen's folder for repositories: a suggestion, its checks, and creating it. */
+  baseFolder: {
+    suggest: () => Promise<string>
+    inspect: (path: string) => Promise<BaseFolderCheck>
+    create: (path: string) => Promise<void>
+  }
   shell: {
     showItemInFolder: (cwd: string, relativePath: string) => Promise<void>
     openPath: (cwd: string, relativePath: string) => Promise<string>
@@ -264,6 +274,15 @@ export interface Api {
     cancelRepositoryInvitation: (host: string, owner: string, repo: string, invitationId: number) => Promise<void>
 
     listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) => Promise<PullRequest[]>
+    searchPullRequests: (
+      host: string,
+      owner: string,
+      repo: string,
+      terms: string[],
+      author?: string,
+      state?: PullRequestState
+    ) => Promise<PullRequestSearchHit[]>
+    pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>
     getPullRequestStatus: (host: string, owner: string, repo: string, number: number) => Promise<PullRequestStatus>
@@ -324,6 +343,8 @@ export interface Api {
     plan: (rootPath: string) => Promise<ReorganizePlan>
     /** Only moves repositories whose source and destination still match the confirmed preview. */
     apply: (rootPath: string, confirmedMoves: RepoMove[]) => Promise<ReorganizeResult>
+    /** Each folder as it starts moving and when it is done. Returns the unsubscribe. */
+    onProgress: (callback: (progress: RepoMoveProgress) => void) => () => void
   }
   recentRepos: {
     list: () => Promise<RecentReposData>

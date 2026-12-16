@@ -45,6 +45,7 @@ import type {
   WorktreeInfo,
   SwitchBranchResult
 } from '../shared/git'
+import { matchingPaths, messageMentions, searchTerms, type HistorySearchHit, type HistorySearchResult } from '../shared/historySearch'
 import { CASE_COLLISION_DISK_SOURCE, parseCheckoutBlockers, parseWorktreeConflict } from '../shared/git'
 import {
   groupCaseCollisions,
@@ -60,6 +61,7 @@ import {
   type IndexEntry
 } from '../shared/gitParsing'
 import { parseGitHubRemote, credentialKey } from '../shared/githubRemote'
+import { isAllowedCloneUrl } from '../shared/remoteOwner'
 import type { UpstreamStatus, UpstreamSyncResult } from '../shared/github'
 import { getSecret } from './credentials'
 import { tMain } from './i18n'
@@ -242,29 +244,11 @@ export async function initRepository(cwd: string): Promise<void> {
   throwOnFailure(await runGit(['init'], cwd), ['init'])
 }
 
-// The clone URL is the one fully free-form string a user pastes that lands in
-// git's argv, so it gets an allowlist rather than a denylist. Two concrete
-// risks: a value starting with "-" is parsed as an option, and
-// `--upload-pack=<cmd>` makes git execute <cmd> (verified: it runs whenever the
-// positional that follows resolves to a repository); and git's transport
-// helpers (`ext::`, `fd::`) hand a shell string to the OS — modern git refuses
-// `ext` by default, but that default is one `protocol.ext.allow` away from
-// changing on a user's machine. Local paths stay allowed: cloning a folder is
-// a legitimate git workflow the app already supports.
-const CLONE_URL_SCHEMES = ['https://', 'http://', 'ssh://', 'git+ssh://']
-const SCP_LIKE_REMOTE = /^[\w.-]+@[\w.-]+:(?!\/)/ // git@github.com:owner/repo.git
-const ABSOLUTE_LOCAL_PATH = /^([a-zA-Z]:[\\/]|[\\/])/
-
 function assertSafeCloneUrl(url: string): void {
   if (url.startsWith('-')) {
     throw new Error(tMain().git.cloneUrlStartsWithDash)
   }
-  const lower = url.toLowerCase()
-  const allowed =
-    CLONE_URL_SCHEMES.some((scheme) => lower.startsWith(scheme)) ||
-    SCP_LIKE_REMOTE.test(url) ||
-    ABSOLUTE_LOCAL_PATH.test(url)
-  if (!allowed) {
+  if (!isAllowedCloneUrl(url)) {
     throw new Error(tMain().git.cloneUrlNotAllowed)
   }
 }
@@ -1210,6 +1194,53 @@ function parseCommitRecords(stdout: string): CommitSummary[] {
     })
 }
 
+/**
+ * search_history's heavy lifting: commits of the current branch that mention a
+ * term in their message, or changed a folder or file whose name is one. The
+ * model sends only the words; the paths are found here, from the repository's
+ * own file list. Newest first.
+ */
+export async function searchHistory(cwd: string, query: string, limit = 15): Promise<HistorySearchResult> {
+  const terms = searchTerms(query)
+  if (terms.length === 0) return { terms, paths: [], pathsCut: false, hits: [] }
+  const { paths, cut } = matchingPaths(await listRepoFiles(cwd), terms)
+  // Twice the limit from each side: merged and cut to the newest, neither crowds out the other.
+  const take = String(limit * 2)
+  const format = `${RS}${LOG_FORMAT_FIELDS.join(FS)}${GS}`
+  // git's --grep finds a term anywhere ("ai" in "mais"): it gathers candidates,
+  // messageMentions keeps the ones that have it as a word.
+  const byMessage = readGit(
+    ['log', '-n', String(limit * 10), '-i', '-F', ...terms.map((term) => `--grep=${term}`), `--pretty=format:${LOG_FORMAT_FIELDS.join(FS)}${RS}`, 'HEAD'],
+    cwd
+  )
+  const byPath =
+    paths.length > 0
+      ? readGit(['log', '-n', take, `--pretty=format:${format}`, '--name-only', 'HEAD', '--', ...paths.map(literalPath)], cwd)
+      : null
+  const [messageResult, pathResult] = await Promise.all([byMessage, byPath])
+  for (const result of [messageResult, pathResult]) {
+    if (!result || result.exitCode === 0) continue
+    if (/does not have any commits yet|unknown revision|bad revision|ambiguous argument 'HEAD'/i.test(result.stderr)) {
+      return { terms, paths, pathsCut: cut, hits: [] }
+    }
+    throwOnFailure(result, ['log'])
+  }
+  const hits = new Map<string, HistorySearchHit>()
+  const mentioning = parseCommitRecords(messageResult.stdout).filter((c) => messageMentions(`${c.summary}\n${c.body}`, terms))
+  for (const commit of mentioning.slice(0, limit * 2)) hits.set(commit.hash, { commit, byMessage: true, files: [] })
+  for (const { commit, stat } of pathResult ? parseStatRecords(pathResult.stdout) : []) {
+    const files = stat.split('\n').map((line) => line.trim()).filter(Boolean)
+    // A merge lists no files of its own: it only brought in commits that are listed themselves.
+    if (files.length === 0) continue
+    const hit = hits.get(commit.hash)
+    if (hit) hit.files = files
+    else hits.set(commit.hash, { commit, byMessage: false, files })
+  }
+  // %aI carries each author's offset: compared as text, 22:00-03:00 would come before 00:30+00:00 of the next day.
+  const newest = [...hits.values()].sort((a, b) => Date.parse(b.commit.date) - Date.parse(a.commit.date)).slice(0, limit)
+  return { terms, paths, pathsCut: cut, hits: newest }
+}
+
 export async function getLog(cwd: string, limit = 100, path?: string): Promise<CommitSummary[]> {
   const format = LOG_FORMAT_FIELDS.join(FS)
   const args = ['log', `--pretty=format:${format}${RS}`, `-n`, String(limit)]
@@ -1422,7 +1453,7 @@ async function countAheadBehind(
   return { ahead, behind }
 }
 
-function firstErrorLine(value: string, fallback: string): string {
+export function firstErrorLine(value: string, fallback: string): string {
   const line = value
     .split('\n')
     .map((l) => l.trim())

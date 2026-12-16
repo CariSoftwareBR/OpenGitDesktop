@@ -8,9 +8,14 @@ import { formatPullRequestStatus } from './prStatus'
 import { directPushBlock } from '../branchProtection'
 import { describeFindings, SensitiveBlockedError, withheldForAi } from '../sensitive'
 import { useAppSettingsStore } from '../../store/appSettingsStore'
-import { DEFAULT_APP_SETTINGS, isProtectedBranch } from '../../../../shared/settings'
-import { sanitizeRepositoryName } from '../../../../shared/github'
-import { basename, displayFolder, pathKey } from '../path'
+import { DEFAULT_APP_SETTINGS, isProtectedBranch, type ColorSchemePreference } from '../../../../shared/settings'
+import { parseForkTarget, sanitizeRepositoryName, type PullRequest, type ReceivedInvitation } from '../../../../shared/github'
+import type { InboxStoreState as InboxState } from '../../store/inboxStore'
+import { searchTerms } from '../../../../shared/historySearch'
+import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
+import { collectCloneBaseFolders, placementPath, repoNameFromCloneUrl } from '../cloneDestination'
+import { basename, displayFolder, joinPath, pathKey } from '../path'
+import { resolveTheme } from '../theme'
 import {
   CASE_COLLISION_DISK_SOURCE,
   isConflicted,
@@ -56,7 +61,9 @@ const DANGER_TOOLS = new Set([
   'review_pull_request',
   'delete_merged_branches',
   'push_tag',
-  'publish_repository'
+  'publish_repository',
+  // Grants access to someone's repository, which they see; a declined one is gone.
+  'answer_invitation'
 ])
 const WRITE_TOOLS = new Set([
   'commit',
@@ -81,7 +88,9 @@ const WRITE_TOOLS = new Set([
   'create_tag',
   'reorganize_local_commits',
   'open_worktree',
-  'prune_worktrees'
+  'prune_worktrees',
+  'clone_repository',
+  'mark_messages_read'
 ])
 
 // Tools that add commits to, move or publish the current branch. The
@@ -164,6 +173,18 @@ function parsePathList(raw: string): string[] {
     .map((p) => p.trim().replace(/\\/g, '/').replace(/^\.\//, ''))
     .filter(Boolean)
   return [...new Set(paths)]
+}
+
+/** The theme set_theme was asked for; anything else is refused. */
+function themeArg(raw: string | undefined): ColorSchemePreference {
+  if (raw === 'dark' || raw === 'light' || raw === 'system') return raw
+  throw new Error(getT().tools.themeInvalid)
+}
+
+/** The theme as Settings › Aparência names it. */
+function themeName(theme: ColorSchemePreference): string {
+  const t = getT().settings.appearance
+  return { dark: t.themeDark, light: t.themeLight, system: t.themeSystem }[theme]
 }
 
 /** The list_pull_requests state, defaulting to "open" as the catalog says; anything else is ignored. */
@@ -297,6 +318,44 @@ async function resolveReleaseRange(repoPath: string, fromRef: string | undefined
   return { from: latest, to: toRef }
 }
 
+// The Messages screen's own store. Imported on first use: loading it reads
+// localStorage, which nothing else in the tools needs.
+const inboxModule = (): Promise<typeof import('../../store/inboxStore')> => import('../../store/inboxStore')
+
+/** The inbox as the Messages screen has it, loaded if nothing has opened that screen yet. */
+async function loadedInbox(): Promise<InboxState> {
+  const { useInboxStore } = await inboxModule()
+  if (useInboxStore.getState().checkedAt === null) await useInboxStore.getState().refresh()
+  return useInboxStore.getState()
+}
+
+type PrLineFields = Pick<PullRequest, 'number' | 'title' | 'state' | 'merged' | 'draft' | 'authorLogin' | 'createdAt'>
+
+/** "#12 [merged] Title — @login, 2026-12-15", plus whatever the caller adds. */
+function prLine(pr: PrLineFields, extra?: string): string {
+  const state = pr.merged ? 'merged' : pr.draft ? 'draft' : pr.state
+  return `#${pr.number} [${state}] ${pr.title} — @${pr.authorLogin}, ${pr.createdAt.slice(0, 10)}${extra ? ` ${extra}` : ''}`
+}
+
+/** "a, b, c, +4": the first few of a list and how many more. */
+function more(items: string[], shown: number): string {
+  const rest = items.length - shown
+  return [...items.slice(0, shown), ...(rest > 0 ? [`+${rest}`] : [])].join(', ')
+}
+
+function messageIds(text: string | undefined): string[] {
+  return (text ?? '')
+    .split(/[\s,]+/)
+    .map((id) => id.trim())
+    .filter(Boolean)
+}
+
+function findInvitation(inbox: InboxState, id: string): ReceivedInvitation {
+  const invitation = inbox.invitations.find((i) => String(i.id) === id.trim())
+  if (!invitation) throw new Error(getT().tools.inviteUnknown(id))
+  return invitation
+}
+
 async function requireCurrentRepo(): Promise<string> {
   const repoPath = useRepoStore.getState().currentRepoPath
   if (!repoPath) throw new Error(getT().tools.noRepoOpen)
@@ -310,6 +369,37 @@ function branchLine(b: BranchInfo): string {
   if (!b.worktreePath) return `  ${b.name}`
   const folder = displayFolder(b.worktreePath)
   return `+ ${b.name} — ${b.worktreeMissing ? t.inGoneWorktree(folder) : t.inWorktree(folder)}`
+}
+
+/**
+ * What clone_repository was given: "owner/name" (or a page URL) means GitHub;
+ * any other clone URL is read the way the clone dialog reads it.
+ */
+function cloneSource(input: string): { url: string; owner: string; repo: string } {
+  const text = input.trim()
+  const t = getT().tools
+  if (!text) throw new Error(t.paramRequired('url'))
+  const github = parseForkTarget(text)
+  if (github) {
+    // A page URL (…/tree/main) or a shorthand becomes the clone URL; SSH stays as given.
+    const ssh = /^(?:ssh:\/\/)?[\w.-]+@/i.test(text)
+    return { url: ssh ? text : `https://github.com/${github.owner}/${github.name}.git`, owner: github.owner, repo: github.name }
+  }
+  const repo = repoNameFromCloneUrl(text)
+  if (!repo) throw new Error(t.cloneUrlInvalid(text))
+  return { url: text, owner: parseRemoteUrl(text)?.owner ?? '', repo }
+}
+
+/** The repositories in the app whose origin is this clone URL, on any protocol. */
+async function clonesOf(url: string, repoPaths: string[]): Promise<string[]> {
+  const key = (raw: string | null): string | null => {
+    const remote = raw ? parseRemoteUrl(raw) : null
+    return remote ? `${remote.host}/${remote.owner}/${remote.name.replace(/\.git$/i, '')}`.toLowerCase() : null
+  }
+  const wanted = key(url)
+  if (!wanted) return []
+  const origins = await Promise.all(repoPaths.map((path) => window.api.git.remoteUrl(path).catch(() => null)))
+  return repoPaths.filter((_, i) => key(origins[i]) === wanted)
 }
 
 /** The worktree open_worktree means: by branch (any case) or by folder. */
@@ -1082,6 +1172,105 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       }
     }
 
+    case 'get_theme':
+      return { preview: { headline: t.themeCurrentHeadline, fields: [] }, resolvedArgs: a }
+
+    // Not in WRITE_TOOLS: a display preference, not the repository, so it runs
+    // without an approval card.
+    case 'set_theme': {
+      const theme = themeArg(a.theme)
+      return {
+        preview: { headline: t.themeHeadline, fields: [{ label: t.themeField, value: themeName(theme) }] },
+        resolvedArgs: { theme }
+      }
+    }
+
+    case 'mark_messages_read': {
+      const inbox = await loadedInbox()
+      const { isNewStar } = await inboxModule()
+      const ids = messageIds(a.ids)
+      if (ids.length === 0) {
+        const stars = inbox.stars.filter((star) => isNewStar(star, inbox.starsSeenAt)).length
+        if (inbox.notifications.length === 0 && stars === 0) throw new Error(t.markReadNothing)
+        return {
+          preview: {
+            headline: t.markReadHeadline,
+            fields: [
+              { label: t.markReadNotifications, value: t.markReadAll(inbox.notifications.length) },
+              ...(stars > 0 ? [{ label: t.markReadStars, value: String(stars) }] : [])
+            ]
+          },
+          resolvedArgs: { ids: '' }
+        }
+      }
+      const picked = ids.map((id) => {
+        const notification = inbox.notifications.find((n) => n.id === id)
+        if (!notification) throw new Error(t.markReadUnknown(id))
+        return notification
+      })
+      return {
+        preview: {
+          headline: t.markReadHeadline,
+          fields: [{ label: t.markReadNotifications, value: picked.map((n) => `${n.title} (${n.repoFullName})`).join('\n') }]
+        },
+        resolvedArgs: { ids: ids.join('\n') }
+      }
+    }
+
+    case 'answer_invitation': {
+      if (a.answer !== 'accept' && a.answer !== 'decline') throw new Error(t.inviteAnswerArg)
+      const { roleLabel } = await inboxModule()
+      const invitation = findInvitation(await loadedInbox(), a.invitation_id ?? '')
+      const accept = a.answer === 'accept'
+      return {
+        preview: {
+          headline: accept ? t.inviteAcceptHeadline : t.inviteDeclineHeadline,
+          fields: [
+            { label: t.inviteRepo, value: invitation.repoFullName },
+            { label: t.inviteFrom, value: invitation.inviterLogin ?? getT().inbox.someone },
+            { label: t.inviteRole, value: roleLabel(invitation.role) }
+          ],
+          warning: accept ? t.inviteAcceptWarning : t.inviteDeclineWarning
+        },
+        resolvedArgs: { invitation_id: String(invitation.id), answer: a.answer }
+      }
+    }
+
+    case 'clone_repository': {
+      // Every check before the card: what is approved is what will run.
+      const source = cloneSource(a.url ?? '')
+      if (!isAllowedCloneUrl(source.url)) throw new Error(t.cloneUrlNotAllowed(source.url))
+      const settings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
+      const { recentRepos } = useRepoStore.getState()
+      // The same base folder the clone dialog offers first.
+      const base =
+        a.folder?.trim() ||
+        collectCloneBaseFolders(settings.cloneBaseFolders, settings.lastCloneBaseFolder, recentRepos.map((r) => r.path))[0]
+      if (!base) throw new Error(t.cloneNoFolder)
+      // A relative folder would land wherever the app happens to be running.
+      if (!isAbsoluteLocalPath(base)) throw new Error(t.cloneFolderNotAbsolute)
+      if (!(await window.api.fs.pathExists(base))) throw new Error(t.cloneBaseMissing(displayFolder(base)))
+      const destination = placementPath({ base, owner: source.owner, repo: source.repo, byOwner: settings.cloneOrganizeByOwner })
+      const folder = displayFolder(destination)
+      if (recentRepos.some((r) => pathKey(r.path) === pathKey(destination))) throw new Error(t.cloneAlreadyThere(folder))
+      if (await window.api.fs.pathExists(joinPath(destination, '.git'))) throw new Error(t.cloneDestinationIsRepo(folder))
+      if (await window.api.fs.pathExists(destination)) throw new Error(t.cloneDestinationExists(folder))
+      // The same repository cloned elsewhere: allowed (a second copy can be on
+      // purpose), but the card says so before it is approved.
+      const copies = await clonesOf(source.url, recentRepos.map((r) => r.path))
+      return {
+        preview: {
+          headline: t.cloneHeadline,
+          fields: [
+            { label: t.cloneSource, value: source.url },
+            { label: t.cloneFolder, value: folder }
+          ],
+          ...(copies.length > 0 && { warning: t.cloneAlreadyCloned(copies.map(displayFolder).join(', ')) })
+        },
+        resolvedArgs: { url: source.url, destination }
+      }
+    }
+
     case 'set_git_identity': {
       const scope = a.scope
       if (scope !== 'local' && scope !== 'global') throw new Error(t.scopeInvalid)
@@ -1631,14 +1820,65 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       // user's filter.
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const state = prStateArg(a.state)
+      // By author it is GitHub's search: the list endpoint has no author filter.
+      if (a.author?.trim() && !a.head_branch) {
+        const found = await window.api.github.searchPullRequests(host, owner, repoName, [], a.author, state)
+        return found.length === 0 ? t.noPrsFound : found.map((p) => prLine(p)).join('\n')
+      }
       let list = await window.api.github.listPullRequests(host, owner, repoName, state, a.head_branch || undefined)
       // GitHub's head filter only covers branches in this repo: a fork's PR
       // with that branch name is looked for in the newest page instead.
       if (a.head_branch && list.length === 0) {
         list = (await window.api.github.listPullRequests(host, owner, repoName, state)).filter((p) => p.headRef === a.head_branch)
       }
+      if (a.author?.trim()) list = list.filter((p) => p.authorLogin.toLowerCase() === a.author.trim().replace(/^@/, '').toLowerCase())
       if (list.length === 0) return t.noPrsFound
-      return list.map((p) => `#${p.number} [${p.draft ? 'draft' : p.state}] ${p.title} (${p.headRef} -> ${p.baseRef})`).join('\n')
+      return list.map((p) => prLine(p, `(${p.headRef} -> ${p.baseRef})`)).join('\n')
+    }
+
+    case 'search_pull_requests': {
+      const terms = searchTerms(a.terms ?? '')
+      if (terms.length === 0) throw new Error(t.historyNoTerms)
+      const repoPath = await requireCurrentRepo()
+      const { host, owner, repo: repoName } = requireGitHubRemote()
+      // Both sides at once: GitHub's text search, and the local commits that touched the matching paths.
+      const [byText, history] = await Promise.all([
+        window.api.github.searchPullRequests(host, owner, repoName, terms).then(
+          (found) => ({ found, error: null }),
+          (err: unknown) => ({ found: [], error: err instanceof Error ? err.message : String(err) })
+        ),
+        window.api.git.searchHistory(repoPath, terms.join(','), 20)
+      ])
+      // Which PR each commit came through. A commit pushed straight to the branch has none.
+      const viaCommits = await Promise.all(
+        history.hits.map(async (hit) => ({
+          hit,
+          prs: await window.api.github.pullRequestsForCommit(host, owner, repoName, hit.commit.hash).catch(() => [])
+        }))
+      )
+      const found = new Map<number, { pr: PrLineFields; byText: boolean; commits: string[] }>()
+      for (const pr of byText.found) found.set(pr.number, { pr, byText: true, commits: [] })
+      for (const { hit, prs } of viaCommits) {
+        for (const pr of prs) {
+          const entry = found.get(pr.number) ?? { pr, byText: false, commits: [] }
+          entry.commits.push(hit.commit.shortHash)
+          found.set(pr.number, entry)
+        }
+      }
+      const lines = [t.historyTerms(terms.join(', '))]
+      if (history.paths.length > 0) lines.push(t.historyPaths(`${history.paths.length}${history.pathsCut ? '+' : ''}`, more(history.paths, 12)))
+      if (byText.error) lines.push(t.prSearchTextFailed(byText.error))
+      if (found.size === 0) {
+        lines.push(t.prSearchNone)
+        return lines.join('\n')
+      }
+      const newest = [...found.values()].sort((x, y) => y.pr.number - x.pr.number)
+      lines.push(t.prSearchHits(newest.length))
+      for (const { pr, byText: inText, commits } of newest) {
+        const why = [inText ? t.prSearchByText : null, commits.length > 0 ? t.prSearchByCommits(more(commits, 4)) : null].filter(Boolean)
+        lines.push(prLine(pr, `[${why.join('; ')}]`))
+      }
+      return lines.join('\n')
     }
 
     case 'read_pull_request': {
@@ -1924,6 +2164,107 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         t.identityLine('Local', identity.local.name ?? t.notConfigured, identity.local.email ?? t.notConfigured),
         t.identityLine('Global', identity.global.name ?? t.notConfigured, identity.global.email ?? t.notConfigured)
       ].join('\n')
+    }
+
+    case 'get_theme': {
+      const chosen = (useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS).colorScheme
+      const shown = resolveTheme(chosen)
+      const shownName = themeName(shown.startsWith('light') ? 'light' : 'dark')
+      return t.themeCurrent(themeName(chosen), shown.endsWith('-hc') ? t.themeHighContrast(shownName) : shownName)
+    }
+
+    case 'set_theme': {
+      const theme = themeArg(a.theme)
+      await useAppSettingsStore.getState().updateSettings({ colorScheme: theme })
+      return t.themeChanged(themeName(theme))
+    }
+
+    case 'search_history': {
+      const repoPath = await requireCurrentRepo()
+      if (searchTerms(a.terms ?? '').length === 0) throw new Error(t.historyNoTerms)
+      const limit = Math.min(Math.max(Number(a.limit) || 15, 1), 50)
+      const found = await window.api.git.searchHistory(repoPath, a.terms, limit)
+      const lines = [t.historyTerms(found.terms.join(', '))]
+      lines.push(
+        found.paths.length > 0
+          ? t.historyPaths(`${found.paths.length}${found.pathsCut ? '+' : ''}`, more(found.paths, 12))
+          : t.historyNoPaths
+      )
+      if (found.hits.length === 0) {
+        lines.push(t.historyNone)
+        return lines.join('\n')
+      }
+      lines.push(t.historyHits(found.hits.length))
+      for (const { commit, byMessage, files } of found.hits) {
+        const why = [byMessage ? t.historyByMessage : null, files.length > 0 ? t.historyFiles(more(files, 3)) : null].filter(Boolean)
+        lines.push(`- ${commit.shortHash} ${commit.date.slice(0, 10)} ${commit.authorName}: ${commit.summary}${why.length ? ` [${why.join('; ')}]` : ''}`)
+      }
+      return lines.join('\n')
+    }
+
+    case 'read_messages': {
+      const { useInboxStore, isNewStar, roleLabel } = await inboxModule()
+      await useInboxStore.getState().refresh()
+      const { invitations, notifications, stars, starsSeenAt, signedIn, error } = useInboxStore.getState()
+      if (signedIn === false) return t.messagesSignedOut
+      if (signedIn === null && error) throw new Error(error)
+      const tInbox = getT().inbox
+      const newStars = stars.filter((star) => isNewStar(star, starsSeenAt))
+      const lines: string[] = []
+      if (invitations.length > 0) {
+        lines.push(t.messagesInvitations(invitations.length))
+        for (const i of invitations) {
+          lines.push(t.messagesInvitationLine(i.id, i.repoFullName, i.inviterLogin ?? tInbox.someone, roleLabel(i.role), i.isPrivate))
+        }
+      }
+      if (notifications.length > 0) {
+        lines.push(t.messagesNotifications(notifications.length))
+        for (const n of notifications) {
+          const kind = tInbox.kinds[n.kind] ?? n.kind
+          const reason = tInbox.reasons[n.reason] ?? n.reason
+          lines.push(t.messagesNotificationLine(n.id, kind, n.title, n.repoFullName, reason, n.updatedAt))
+        }
+      }
+      if (newStars.length > 0) {
+        lines.push(t.messagesStars(newStars.length))
+        for (const star of newStars) lines.push(t.messagesStarLine(star.login, star.repoFullName, star.starredAt))
+      }
+      if (lines.length === 0) lines.push(t.messagesNone)
+      if (error) lines.push(t.messagesPartial(error))
+      return lines.join('\n')
+    }
+
+    case 'mark_messages_read': {
+      const ids = messageIds(a.ids)
+      const { useInboxStore } = await inboxModule()
+      const inbox = useInboxStore.getState()
+      if (ids.length === 0) {
+        await inbox.markAllRead()
+        inbox.markStarsSeen()
+      } else {
+        for (const id of ids) await inbox.markRead(id)
+      }
+      // The store keeps a failure instead of throwing it: the screen shows it in its banner.
+      const failed = useInboxStore.getState().error
+      if (failed) throw new Error(failed)
+      return ids.length === 0 ? t.markedAllRead : t.markedRead(ids.length)
+    }
+
+    case 'answer_invitation': {
+      const { useInboxStore } = await inboxModule()
+      const inbox = useInboxStore.getState()
+      const invitation = findInvitation(inbox, a.invitation_id)
+      await (a.answer === 'accept' ? inbox.accept(invitation) : inbox.decline(invitation))
+      const failed = useInboxStore.getState().error
+      if (failed) throw new Error(failed)
+      return a.answer === 'accept' ? getT().inbox.accepted(invitation.repoFullName) : getT().inbox.declined(invitation.repoFullName)
+    }
+
+    case 'clone_repository': {
+      const outcome = await repo.cloneRepository(a.url, a.destination)
+      if (outcome === 'cancelled') throw new Error(t.cloneCancelled)
+      if (outcome === 'failed') throw new Error(useRepoStore.getState().error ?? t.cloneFailed)
+      return t.cloned(displayFolder(a.destination))
     }
 
     case 'set_git_identity': {

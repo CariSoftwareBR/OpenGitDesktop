@@ -66,6 +66,17 @@ describe('getAiSettings', () => {
     expect((await getAiSettings()).activeProvider).toBe('local')
   })
 
+  it('remembers the API-key provider, never a harness', async () => {
+    stored = { activeProvider: 'opencode', keyProvider: 'claude' }
+    expect((await getAiSettings()).keyProvider).toBe('claude')
+    stored = { activeProvider: 'claude' }
+    expect((await getAiSettings()).keyProvider).toBe('claude')
+    stored = { activeProvider: 'codex' }
+    expect((await getAiSettings()).keyProvider).toBe('openai')
+    stored = { activeProvider: 'codex', keyProvider: 'opencode' }
+    expect((await getAiSettings()).keyProvider).toBe('openai')
+  })
+
   it('applies the diff floor to a saved 0', async () => {
     stored = { maxDiffChars: 0 }
     expect((await getAiSettings()).maxDiffChars).toBe(MIN_MAX_DIFF_CHARS)

@@ -3,7 +3,7 @@ import { join } from 'path'
 import { registerIpcHandlers } from './ipc'
 import { initAutoUpdater } from './updater'
 import { isAppOrigin, RENDERER_INDEX } from './security'
-import { getSettings, migrateLegacyAiLanguage } from './settings'
+import { getSettings, markFreshInstall, migrateLegacyAiLanguage } from './settings'
 import { applyLanguagePreference } from './language'
 
 // Resolved at runtime from __dirname, so it has to exist both unpackaged and
@@ -20,7 +20,10 @@ const APP_ICON = join(__dirname, process.platform === 'win32' ? '../../build/ico
 // "Local State", so a fresh folder would leave every stored token unreadable.
 // Must run before anything reads userData.
 const USER_DATA_DIR = 'GitWeb'
-app.setPath('userData', join(app.getPath('appData'), USER_DATA_DIR))
+// Unpackaged only: OGD_USER_DATA_DIR opens the app on another profile, say an
+// empty one to go through the welcome screen without touching your own.
+const devUserData = !app.isPackaged ? process.env.OGD_USER_DATA_DIR : undefined
+app.setPath('userData', devUserData || join(app.getPath('appData'), USER_DATA_DIR))
 
 // Must run before app.whenReady(). Chromium's Local Network Access checks
 // block or reset fetch() to LAN LLM servers (192.168.x, localhost:11434).
@@ -85,6 +88,7 @@ app.whenReady().then(async () => {
 
   // Before any IPC handler or the updater can produce a message.
   try {
+    await markFreshInstall()
     await migrateLegacyAiLanguage()
     applyLanguagePreference((await getSettings()).language)
   } catch (err) {

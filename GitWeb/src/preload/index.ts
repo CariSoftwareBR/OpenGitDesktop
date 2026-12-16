@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ReorganizePlan, ReorganizeResult, RepoMove } from '../shared/repoOrganize'
+import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveProgress } from '../shared/repoOrganize'
 import type {
   BranchDeletionResult,
   BranchInfo,
@@ -42,6 +42,8 @@ import type {
 import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
+import type { BaseFolderCheck } from '../shared/baseFolder'
+import type { HistorySearchResult } from '../shared/historySearch'
 import type { GithubIdentitySuggestion, IdentityOverview, IdentityProfile, RepoIdentity } from '../shared/identity'
 import type { AiActionEntry, NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticCheck, DiagnosticFixId } from '../shared/diagnostics'
@@ -63,6 +65,7 @@ import type {
   PullRequestComment,
   PullRequestFile,
   PullRequestState,
+  PullRequestSearchHit,
   PullRequestStatus,
   PublishRepositoryInput,
   PublishRepositoryResult,
@@ -179,6 +182,8 @@ const api = {
     graphLog: (cwd: string, limit?: number, path?: string, allBranches?: boolean): Promise<GraphCommit[]> =>
       invoke('git:graphLog', cwd, limit, path, allBranches),
     logWithStats: (cwd: string, limit?: number): Promise<CommitSummaryWithStats[]> => invoke('git:logWithStats', cwd, limit),
+    searchHistory: (cwd: string, query: string, limit?: number): Promise<HistorySearchResult> =>
+      invoke('git:searchHistory', cwd, query, limit),
     commitFileStats: (cwd: string, ref: string): Promise<CommitFileStat[]> => invoke('git:commitFileStats', cwd, ref),
     commitRange: (cwd: string, head: string, base: string | null, limit?: number): Promise<CommitRange> =>
       invoke('git:commitRange', cwd, head, base, limit),
@@ -283,6 +288,11 @@ const api = {
       invoke('fs:resolveRepoPath', cwd, path),
     pathExists: (fullPath: string): Promise<boolean> => invoke('fs:pathExists', fullPath)
   },
+  baseFolder: {
+    suggest: (): Promise<string> => invoke('baseFolder:suggest'),
+    inspect: (path: string): Promise<BaseFolderCheck> => invoke('baseFolder:inspect', path),
+    create: (path: string): Promise<void> => invoke('baseFolder:create', path)
+  },
   shell: {
     showItemInFolder: (cwd: string, relativePath: string): Promise<void> =>
       invoke('shell:showItemInFolder', cwd, relativePath),
@@ -344,6 +354,16 @@ const api = {
 
     listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string): Promise<PullRequest[]> =>
       invoke('github:listPullRequests', host, owner, repo, state, headBranch),
+    searchPullRequests: (
+      host: string,
+      owner: string,
+      repo: string,
+      terms: string[],
+      author?: string,
+      state?: PullRequestState
+    ): Promise<PullRequestSearchHit[]> => invoke('github:searchPullRequests', host, owner, repo, terms, author, state),
+    pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> =>
+      invoke('github:pullRequestsForCommit', host, owner, repo, sha),
     getPullRequest: (host: string, owner: string, repo: string, number: number): Promise<PullRequest> =>
       invoke('github:getPullRequest', host, owner, repo, number),
     getBranchRules: (host: string, owner: string, repo: string, branch: string): Promise<BranchRules> =>
@@ -411,7 +431,16 @@ const api = {
   repoOrganize: {
     plan: (rootPath: string): Promise<ReorganizePlan> => invoke('repoOrganize:plan', rootPath),
     apply: (rootPath: string, confirmedMoves: RepoMove[]): Promise<ReorganizeResult> =>
-      invoke('repoOrganize:apply', rootPath, confirmedMoves)
+      invoke('repoOrganize:apply', rootPath, confirmedMoves),
+    onProgress: (callback: (progress: RepoMoveProgress) => void): (() => void) => {
+      const listener = (_event: IpcRendererEvent, progress: RepoMoveProgress): void => {
+        callback(progress)
+      }
+      ipcRenderer.on('repoOrganize:progress', listener)
+      return () => {
+        ipcRenderer.removeListener('repoOrganize:progress', listener)
+      }
+    }
   },
   recentRepos: {
     list: (): Promise<RecentReposData> => invoke('recentRepos:list'),

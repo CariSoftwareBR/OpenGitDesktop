@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { GitHubNotification, ReceivedInvitation, RepositoryStar } from '../../../shared/github'
+import { REPOSITORY_ROLES, type GitHubNotification, type ReceivedInvitation, type RepositoryRole, type RepositoryStar } from '../../../shared/github'
 import { getT } from '../lib/i18n'
 
 // Everything here belongs to an account rather than a repository, so this
@@ -19,11 +19,16 @@ function readStarsSeenAt(): number {
   return baseline
 }
 
+/** An invitation's role as the user reads it; GitHub's own word for a role this app doesn't name. */
+export function roleLabel(role: string): string {
+  return (REPOSITORY_ROLES as readonly string[]).includes(role) ? getT().collaborators.roles[role as RepositoryRole] : role
+}
+
 export function isNewStar(star: RepositoryStar, seenAt: number): boolean {
   return Date.parse(star.starredAt) > seenAt
 }
 
-interface InboxStoreState {
+export interface InboxStoreState {
   invitations: ReceivedInvitation[]
   notifications: GitHubNotification[]
   stars: RepositoryStar[]

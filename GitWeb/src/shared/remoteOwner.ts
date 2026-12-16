@@ -60,3 +60,28 @@ export function ownerFolders(owner: string): string[] | null {
   const safe = segments.every((segment) => !/[<>:"|?*\\\x00-\x1f]|[. ]$/.test(segment))
   return safe ? segments : null
 }
+
+// The clone URL is the one fully free-form string a user pastes that lands in
+// git's argv, so it gets an allowlist rather than a denylist. Two concrete
+// risks: a value starting with "-" is parsed as an option, and
+// `--upload-pack=<cmd>` makes git execute <cmd> (verified: it runs whenever the
+// positional that follows resolves to a repository); and git's transport
+// helpers (`ext::`, `fd::`) hand a shell string to the OS — modern git refuses
+// `ext` by default, but that default is one `protocol.ext.allow` away from
+// changing on a user's machine. Local paths stay allowed: cloning a folder is
+// a legitimate git workflow the app already supports.
+const CLONE_URL_SCHEMES = ['https://', 'http://', 'ssh://', 'git+ssh://']
+const SCP_LIKE_REMOTE = /^[\w.-]+@[\w.-]+:(?!\/)/ // git@github.com:owner/repo.git
+const ABSOLUTE_LOCAL_PATH = /^([a-zA-Z]:[\\/]|[\\/])/
+
+/** A full path on this computer (C:\Git, /home/me, \\server\share), not one relative to wherever the app runs. */
+export function isAbsoluteLocalPath(path: string): boolean {
+  return ABSOLUTE_LOCAL_PATH.test(path)
+}
+
+/** Whether git may be handed this as the clone source (see above). */
+export function isAllowedCloneUrl(url: string): boolean {
+  if (url.startsWith('-')) return false
+  const lower = url.toLowerCase()
+  return CLONE_URL_SCHEMES.some((scheme) => lower.startsWith(scheme)) || SCP_LIKE_REMOTE.test(url) || isAbsoluteLocalPath(url)
+}

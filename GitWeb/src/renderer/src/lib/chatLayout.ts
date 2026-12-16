@@ -6,4 +6,3 @@
  * means re-checking every card at the new width.
  */
 export const AI_CHAT_MIN_WIDTH = 360
-export const AI_CHAT_MIN_HEIGHT = 320

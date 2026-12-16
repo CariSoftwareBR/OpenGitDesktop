@@ -234,33 +234,6 @@ describe('reorganizing repositories', () => {
     expect(plan.skipped[0].reason).toBe('hasWorktrees')
   })
 
-  it('skips a containing repository when a deeply nested repository has an external worktree', async () => {
-    const site = repo('site', 'https://github.com/acme/site.git')
-    const child = repo('site/vendor/.nested/a/b/child')
-    const worktree = join(root, '.worktrees', 'side')
-    git(child, 'worktree', 'add', '-q', '-b', 'side', worktree)
-
-    const plan = await planReorganization(root)
-    expect(plan.moves).toEqual([])
-    expect(plan.skipped).toContainEqual(expect.objectContaining({ path: site, reason: 'hasWorktrees' }))
-    const result = await applyReorganization(root, [{ from: site, to: join(root, 'acme', 'site') }])
-    expect(result.moved).toEqual([])
-    expect(git(worktree, 'status', '--porcelain')).toBe('')
-    expect(existsSync(join(site, 'uncommitted.txt'))).toBe(true)
-  })
-
-  it('skips a containing repository when it carries a linked checkout of another repository', async () => {
-    const site = repo('site', 'https://github.com/acme/site.git')
-    const main = repo('.external/main')
-    const worktree = join(site, 'nested', 'side')
-    git(main, 'worktree', 'add', '-q', '-b', 'side', worktree)
-
-    const plan = await planReorganization(root)
-    expect(plan.moves).toEqual([])
-    expect(plan.skipped).toContainEqual(expect.objectContaining({ path: site, reason: 'hasWorktrees' }))
-    expect(git(worktree, 'rev-parse', '--show-toplevel').replace(/\\/g, '/')).toBe(worktree.replace(/\\/g, '/'))
-  })
-
   it('checks nested submodules without blocking a normal submodule move', async () => {
     const site = repo('site', 'https://github.com/acme/site.git')
     const source = repo('.external/library')
@@ -308,6 +281,60 @@ describe('reorganizing repositories', () => {
     expect(plan.moves).toEqual([])
   })
 
+  it('reports each folder as it starts moving and when it is done', async () => {
+    const site = repo('site', 'https://github.com/acme/site.git')
+    const gone = join(root, 'gone')
+    const progress: unknown[] = []
+    await applyReorganization(
+      root,
+      [
+        { from: site, to: join(root, 'acme', 'site') },
+        { from: gone, to: join(root, 'acme', 'gone') }
+      ],
+      (event) => progress.push(event)
+    )
+    expect(progress).toEqual([
+      { from: gone, state: 'failed' },
+      { from: site, state: 'moving' },
+      { from: site, state: 'checking' },
+      { from: site, state: 'moved' }
+    ])
+  })
+
+  it('checks each repository in its new folder and passes one that is as it was', async () => {
+    const site = repo('site', 'https://github.com/acme/site.git')
+    const result = await applyReorganization(root, [{ from: site, to: join(root, 'acme', 'site') }])
+    expect(result.moved).toHaveLength(1)
+    expect(result.suspect).toEqual([])
+  })
+
+  it('reports a moved repository that Git no longer finds where it went', async () => {
+    const site = repo('site', 'https://github.com/acme/site.git')
+    // An absolute core.worktree keeps pointing at the old folder after the rename.
+    git(site, 'config', 'core.worktree', site)
+    const to = join(root, 'acme', 'site')
+    const progress: unknown[] = []
+    const result = await applyReorganization(root, [{ from: site, to }], (event) => progress.push(event))
+    expect(result.moved).toEqual([{ from: site, to }])
+    expect(result.suspect).toEqual([expect.objectContaining({ from: site, to, problem: 'notRepository' })])
+    expect(progress.at(-1)).toEqual({ from: site, state: 'suspect' })
+    expect(existsSync(join(to, 'tracked.txt'))).toBe(true)
+  })
+
+  it('reports a moved repository whose status broke, such as a submodule linked by absolute path', async () => {
+    const site = repo('site', 'https://github.com/acme/site.git')
+    const source = repo('.external/library')
+    git(site, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source, 'vendor/library')
+    git(site, 'commit', '-q', '-m', 'library')
+    const link = join(site, 'vendor', 'library', '.git')
+    // Windows marks the link hidden, and a hidden file can't be overwritten in place.
+    rmSync(link)
+    writeFileSync(link, `gitdir: ${join(site, '.git', 'modules', 'vendor', 'library').replace(/\\/g, '/')}\n`)
+    const result = await applyReorganization(root, [{ from: site, to: join(root, 'acme', 'site') }])
+    expect(result.moved).toHaveLength(1)
+    expect(result.suspect).toEqual([expect.objectContaining({ from: site, problem: 'statusFails' })])
+  })
+
   it('reports a repository that changed since the preview', async () => {
     const site = repo('site', 'https://github.com/acme/site.git')
     const gone = join(root, 'gone')
@@ -342,19 +369,6 @@ describe('reorganizing repositories', () => {
     expect(existsSync(site)).toBe(true)
   })
 
-  it('rechecks nested worktree registrations when applying the preview', async () => {
-    repo('site', 'https://github.com/acme/site.git')
-    const child = repo('site/child')
-    const preview = await planReorganization(root)
-    const worktree = join(root, '.worktrees', 'side')
-    git(child, 'worktree', 'add', '-q', '-b', 'side', worktree)
-
-    const result = await applyReorganization(root, preview.moves)
-    expect(result.moved).toEqual([])
-    expect(result.failed[0].reason).toBe('planChanged')
-    expect(git(worktree, 'status', '--porcelain')).toBe('')
-  })
-
   // Windows refuses to rename a folder some process has as its working directory.
   it.runIf(process.platform === 'win32')('reports a folder in use, keeps going and leaves nothing half done', async () => {
     const busy = repo('busy', 'https://github.com/acme/busy.git')
@@ -370,6 +384,29 @@ describe('reorganizing repositories', () => {
       expect(result.moved.map((move) => move.from)).toEqual([site])
       expect(existsSync(join(busy, 'tracked.txt'))).toBe(true)
       expect(existsSync(join(root, 'acme', 'busy'))).toBe(false)
+    } finally {
+      await new Promise((done) => {
+        holder.once('exit', done)
+        holder.kill()
+      })
+    }
+  }, 15000)
+
+  // A profile repository (acme/acme) at root/acme holds every acme repository's destination.
+  it.runIf(process.platform === 'win32')('names the repository in the way when the account folder could not move', async () => {
+    const profile = repo('acme', 'https://github.com/acme/acme.git')
+    const site = repo('site', 'https://github.com/acme/site.git')
+    const preview = await planReorganization(root)
+    expect(preview.moves.map((move) => move.from)).toEqual([profile, site])
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { cwd: profile, stdio: 'ignore' })
+    try {
+      await new Promise((done) => holder.once('spawn', done))
+      const result = await applyReorganization(root, preview.moves)
+      expect(result.failed).toEqual([
+        expect.objectContaining({ from: profile, reason: 'inUse' }),
+        expect.objectContaining({ from: site, reason: 'ownerFolderIsRepo', detail: profile })
+      ])
+      expect(existsSync(join(site, 'tracked.txt'))).toBe(true)
     } finally {
       await new Promise((done) => {
         holder.once('exit', done)

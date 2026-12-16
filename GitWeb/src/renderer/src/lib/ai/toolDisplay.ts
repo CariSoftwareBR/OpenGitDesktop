@@ -1,5 +1,7 @@
 import {
   CaseSensitive,
+  SunMedium,
+  SunMoon,
   ArrowDownToLine,
   ArrowUpFromLine,
   Check,
@@ -43,6 +45,11 @@ import {
   Undo2,
   UserCog,
   UserSearch,
+  Inbox,
+  TextSearch,
+  ScanSearch,
+  MailCheck,
+  MailPlus,
   type LucideIcon
 } from 'lucide-react'
 
@@ -69,6 +76,14 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   check_incoming_commits: RadarIcon,
   get_git_identity: UserSearch,
   set_git_identity: UserCog,
+  get_theme: SunMedium,
+  set_theme: SunMoon,
+  clone_repository: ArrowDownToLine,
+  read_messages: Inbox,
+  search_history: TextSearch,
+  search_pull_requests: ScanSearch,
+  mark_messages_read: MailCheck,
+  answer_invitation: MailPlus,
   list_all_repos: FolderGit2,
   list_branches: GitBranch,
   list_branches_all_repos: GitBranch,

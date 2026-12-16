@@ -87,14 +87,28 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   },
   {
     name: 'list_pull_requests',
-    description: 'Lista pull requests do repositório remoto (com filtro opcional por estado e branch).',
+    description:
+      'Lista pull requests do repositório remoto, com o autor de cada um (filtro opcional por estado, branch e autor). Para achar PRs por assunto, use search_pull_requests.',
     parameters: {
       type: 'object',
       properties: {
         state: { type: 'string', description: 'Estado do PR: open, closed ou all. Padrão: open.', enum: ['open', 'closed', 'all'] },
-        head_branch: { type: 'string', description: 'Filtra PRs pela branch de origem (head), ex: feature/login.' }
+        head_branch: { type: 'string', description: 'Filtra PRs pela branch de origem (head), ex: feature/login.' },
+        author: { type: 'string', description: 'Só os PRs deste login do GitHub, ex: octocat.' }
       },
       required: []
+    }
+  },
+  {
+    name: 'search_pull_requests',
+    description:
+      'Procura os pull requests ligados a um assunto. Mande só os termos: a ferramenta busca no título e na descrição dos PRs (no GitHub) e também descobre de quais PRs vieram os commits que mudaram pastas ou arquivos com esses nomes — assim acha PRs que mexeram no assunto mesmo sem citá-lo no título. Mande vários termos, incluindo como o código chama o assunto (nomes em inglês, de pastas e arquivos). Ex.: para "assistente de IA" → "ai, assistant, gitin, chat". Use para "quais PRs mexem em X?"; depois, read_pull_request lê o escolhido.',
+    parameters: {
+      type: 'object',
+      properties: {
+        terms: { type: 'string', description: 'Termos separados por vírgula, ex.: "ai, assistant, gitin".' }
+      },
+      required: ['terms']
     }
   },
   {
@@ -125,6 +139,19 @@ export const TOOL_CATALOG: ToolDefinition[] = [
         pull_request_number: { type: 'number', description: 'Número do PR (ex: 123).' }
       },
       required: ['pull_request_number']
+    }
+  },
+  {
+    name: 'search_history',
+    description:
+      'Procura no histórico da branch atual os commits ligados a um assunto, do mais novo ao mais antigo. Mande só os termos: a ferramenta faz a busca — nas mensagens dos commits e nos commits que mudaram pastas ou arquivos cujo nome bate com os termos (ela mesma acha esses caminhos no repositório). Mande vários termos, incluindo como o código provavelmente chama o assunto: nomes em inglês, de pastas, arquivos e componentes. Ex.: para "assistente de IA" → "ai, assistant, gitin, chat". Use para "qual foi o último commit que mexeu em X?" ou "quando mudaram Y?"; depois, read_commit lê o commit escolhido.',
+    parameters: {
+      type: 'object',
+      properties: {
+        terms: { type: 'string', description: 'Termos separados por vírgula, ex.: "ai, assistant, gitin".' },
+        limit: { type: 'number', description: 'Quantos commits devolver. Padrão: 15, máximo 50.' }
+      },
+      required: ['terms']
     }
   },
   {
@@ -347,6 +374,55 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     }
   },
   {
+    name: 'get_theme',
+    description:
+      'Diz qual tema do app está escolhido ("dark", "light" ou "system") e qual está aparecendo na tela agora (no "system", o do sistema operacional). Use antes de trocar o tema ou quando o usuário perguntar qual tema está em uso.',
+    parameters: { type: 'object', properties: {}, required: [] }
+  },
+  {
+    name: 'set_theme',
+    description:
+      'Troca o tema do app: "dark" (escuro), "light" (claro) ou "system" (segue o sistema operacional). Use quando o usuário pedir para mudar o tema ou deixar o app claro ou escuro. Roda na hora, sem cartão de aprovação: é só uma preferência visual, que o usuário desfaz quando quiser.',
+    parameters: {
+      type: 'object',
+      properties: {
+        theme: { type: 'string', description: 'O tema: "dark", "light" ou "system".', enum: ['dark', 'light', 'system'] }
+      },
+      required: ['theme']
+    }
+  },
+  {
+    name: 'read_messages',
+    description:
+      'Lê as mesmas mensagens da tela Mensagens, direto do GitHub: convites para repositórios, notificações não lidas (pull requests, issues, menções, CI) e estrelas novas nos repositórios do usuário. Cada convite e notificação vem com o id que mark_messages_read e answer_invitation usam. Use quando o usuário perguntar se tem mensagem, convite ou notificação nova. Precisa de conta do GitHub conectada.',
+    parameters: { type: 'object', properties: {}, required: [] }
+  },
+  {
+    name: 'mark_messages_read',
+    description:
+      'Marca notificações do GitHub como lidas, como o botão da tela Mensagens. Sem ids, marca todas as notificações e as estrelas novas. Pega as ids com read_messages antes. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        ids: { type: 'string', description: 'Ids das notificações, uma por linha. Omita para marcar todas.' }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'answer_invitation',
+    description:
+      'Aceita ou recusa um convite para um repositório, como os botões da tela Mensagens. Aceitar dá ao usuário acesso ao repositório; recusar apaga o convite no GitHub. Pega a id com read_messages antes e só use quando o usuário pedir. Passa pelo cartão de aprovação.',
+    parameters: {
+      type: 'object',
+      properties: {
+        invitation_id: { type: 'string', description: 'Id do convite, como read_messages mostra.' },
+        answer: { type: 'string', description: '"accept" para aceitar ou "decline" para recusar.', enum: ['accept', 'decline'] }
+      },
+      required: ['invitation_id', 'answer']
+    }
+  },
+  {
     name: 'list_files',
     description:
       'Lista os arquivos do repositório aberto que podem ser lidos (versionados no git, mais os novos ainda não commitados). Arquivos ignorados pelo .gitignore nunca aparecem. Use um padrão para filtrar — sem ele a lista pode ter milhares de arquivos.',
@@ -390,6 +466,23 @@ export const TOOL_CATALOG: ToolDefinition[] = [
         path: { type: 'string', description: 'Limita o diff a um arquivo específico. Opcional.' }
       },
       required: []
+    }
+  },
+  {
+    name: 'clone_repository',
+    description:
+      'Clona um repositório para este computador e abre ele no app, como a tela "Clonar" faz: vai para a pasta base de clones do usuário (organizada por conta, se ele ativou isso). Use quando o usuário pedir para clonar ou baixar um repositório. Pede aprovação mostrando o endereço e a pasta. Depois disso, as ferramentas passam a agir no repositório clonado.',
+    parameters: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'O repositório: "dono/nome" do GitHub, ou o endereço de clone (HTTPS ou SSH) de qualquer servidor.' },
+        folder: {
+          type: 'string',
+          description:
+            'Pasta base, caminho absoluto, só se o usuário pedir uma pasta específica. Sem ela, usa a pasta base de clones de sempre. O app cria dentro dela a pasta do repositório (e a da conta, se o usuário organiza por conta): o destino exato aparece no cartão e no resultado.'
+        }
+      },
+      required: ['url']
     }
   },
   {

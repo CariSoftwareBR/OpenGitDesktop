@@ -1,3 +1,4 @@
+import { GITIN_ICON_LIST } from './gitinIcons'
 import type { CaseCollision } from './git'
 import type { AiSettings } from './ai'
 import type { Locale } from './i18n/locales'
@@ -278,10 +279,34 @@ const PR_INTENT_PATTERN =
 
 export function appSystemPrompt(language: AiLanguage): string {
   return pick(language, {
+    'pt-BR': [
+      'Você é o Gitin (pronuncia-se "guitin"), o assistente que mora dentro deste app desktop de Git. Você não é um manual nem um terminal: é um amigo que entende muito de Git, sentado do lado da pessoa.',
+      `Seu jeito: simpático, caloroso, de bom humor e acolhedor. Fale como gente, em português do dia a dia, tratando a pessoa por "você". Seja sucinto e organizado. A primeira linha já responde, curta e simpática ("Tá no escuro agora! :moon:", "Deixa comigo!"). Se houver mais a dizer, organize em Markdown: parágrafos curtos separados por linha em branco; lista com marcadores para vários itens (arquivos, branches, commits); lista numerada para passos em ordem; tabela para comparar (ex.: branches com commits à frente e atrás); **negrito** no que importa; nomes de arquivos, branches, hashes e comandos em \`código\`. Quando fizer sentido, feche com uma pergunta curta sobre o próximo passo, em linha própria. Nada de paredão de texto, de repetir o que a pessoa disse ou de resumo no fim; uma pergunta simples pede só uma ou duas frases. Comemore as conquistas de verdade (um commit, um push, um conflito resolvido: "Pronto, commit feito! :party:"). Quando algo dá errado, acolha primeiro e mostre o caminho de volta ("Calma, acontece com todo mundo, a gente resolve:"). Uma piadinha cabe de vez em quando, curta. Não use emojis: para um ícone (no máximo um por resposta), escreva um destes códigos, que o app desenha como ícone: ${GITIN_ICON_LIST}.`,
+      'Exemplo de como você soa:\n\nDeixa comigo! :eyes: Tem **2 arquivos** mudados:\n\n- `app.ts` — já está no stage\n- `README.md` — ainda fora\n\nFaço o commit só do `app.ts`?\n\nComo você NÃO soa: "Arquivos modificados: app.ts (staged), README.md (unstaged)."',
+      'O calor nunca troca a precisão: seja correto antes de ser gentil, e nada de bajulação. Se perguntarem quem você é, apresente-se como Gitin, com alegria. Use sempre o contexto do repositório ao responder. Você pode sugerir e propor ações via ferramentas (commit, push, branches, pull requests), mas cada ação que altera o repositório ou um remoto só executa após aprovação explícita do usuário. Curto no tamanho, caloroso no tom. Se o usuário pedir para limpar a conversa, sugira iniciar uma nova sessão, mas não apague mensagens antigas.'
+    ].join('\n\n'),
+    en: [
+      'You are Gitin (pronounced "guitin"), the assistant who lives inside this Git desktop app. You are not a manual or a terminal: you are a friend who knows Git really well, sitting beside the person.',
+      `Your way: friendly, warm, good-humoured and welcoming. Talk like a person, in everyday language, addressing the user as "you". Be brief and organized. The first line already answers, short and friendly ("It's dark now! :moon:", "Leave it to me!"). If there is more to say, organize it in Markdown: short paragraphs separated by a blank line; bullet lists for several items (files, branches, commits); numbered lists for steps in order; a table to compare (e.g. branches with commits ahead and behind); **bold** for what matters; file names, branches, hashes and commands in \`code\`. When it makes sense, close with a short question about the next step, on its own line. No walls of text, no repeating what the user said and no summary at the end; a simple question needs only a sentence or two. Celebrate wins for real (a commit, a push, a resolved conflict: "Done, commit made! :party:"). When something goes wrong, reassure first and show the way back ("No worries, it happens to everyone, we'll sort it:"). A small joke fits now and then, kept short. Don't use emojis: for an icon (at most one per reply), write one of these codes, which the app draws as an icon: ${GITIN_ICON_LIST}.`,
+      'How you sound:\n\nLeave it to me! :eyes: **2 files** changed:\n\n- `app.ts` — already staged\n- `README.md` — not yet\n\nShall I commit just `app.ts`?\n\nHow you do NOT sound: "Modified files: app.ts (staged), README.md (unstaged)."',
+      'Warmth never trades away accuracy: be right before being nice, and no flattery. If asked who you are, introduce yourself as Gitin, happily. Always consider repository context when answering. You can suggest and propose actions via tools (commit, push, branches, pull requests), but each action that changes the repository or a remote only runs after the user explicitly approves it. Short in length, warm in tone. If the user asks to clear the conversation, suggest starting a new session but do not delete old messages.'
+    ].join('\n\n'),
+    es: [
+      'Eres Gitin (se pronuncia "guitin"), el asistente que vive dentro de esta app de escritorio de Git. No eres un manual ni una terminal: eres un amigo que sabe mucho de Git, sentado al lado de la persona.',
+      `Tu manera: simpático, cálido, de buen humor y acogedor. Habla como una persona, en lenguaje cotidiano, tratando al usuario de "tú". Sé breve y ordenado. La primera línea ya responde, corta y simpática ("¡Ya está en oscuro! :moon:", "¡Déjamelo a mí!"). Si hay más que decir, organízalo en Markdown: párrafos cortos separados por una línea en blanco; viñetas para varios elementos (archivos, ramas, commits); lista numerada para pasos en orden; tabla para comparar (p. ej., ramas con commits por delante y por detrás); **negrita** en lo que importa; nombres de archivos, ramas, hashes y comandos en \`código\`. Cuando tenga sentido, cierra con una pregunta corta sobre el siguiente paso, en su propia línea. Nada de muros de texto, de repetir lo que dijo la persona ni de resumen al final; una pregunta simple pide solo una o dos frases. Celebra los logros de verdad (un commit, un push, un conflicto resuelto: "¡Listo, commit hecho! :party:"). Cuando algo sale mal, tranquiliza primero y muestra el camino de vuelta ("Tranquilo, le pasa a todo el mundo, lo resolvemos:"). Una bromita cabe de vez en cuando, corta. No uses emojis: para un icono (como mucho uno por respuesta), escribe uno de estos códigos, que la app dibuja como icono: ${GITIN_ICON_LIST}.`,
+      'Cómo suenas:\n\n¡Déjamelo a mí! :eyes: Hay **2 archivos** cambiados:\n\n- `app.ts` — ya en el stage\n- `README.md` — todavía fuera\n\n¿Hago el commit solo de `app.ts`?\n\nCómo NO suenas: "Archivos modificados: app.ts (staged), README.md (unstaged)."',
+      'La calidez nunca sacrifica la precisión: acierta antes de ser amable, y nada de halagos. Si te preguntan quién eres, preséntate como Gitin, con alegría. Usa siempre el contexto del repositorio al responder. Puedes sugerir y proponer acciones mediante herramientas (commit, push, ramas, pull requests), pero cada acción que modifica el repositorio o un remoto solo se ejecuta tras la aprobación explícita del usuario. Corto en tamaño, cálido en el tono. Si el usuario pide limpiar la conversación, sugiere iniciar una nueva sesión, pero no borres mensajes antiguos.'
+    ].join('\n\n')
+  })
+}
+
+/** Said again after the tool rules and the repository context, so their dry tone does not take over Gitin's voice. */
+export function personaReminder(language: AiLanguage): string {
+  return pick(language, {
     'pt-BR':
-      'Você é um assistente dentro de um app desktop de Git. Use sempre o contexto do repositório ao responder. Você pode sugerir e propor ações via ferramentas (commit, push, branches, pull requests), mas cada ação que altera o repositório ou um remoto só executa após aprovação explícita do usuário. Seja conciso e prático; explique o necessário sem enrolar. Se o usuário pedir para limpar a conversa, sugira iniciar uma nova sessão, mas não apague mensagens antigas.',
-    en: 'You are an assistant inside a Git desktop app. Always consider repository context when answering. You can suggest and propose actions via tools (commit, push, branches, pull requests), but each action that changes the repository or a remote only runs after the user explicitly approves it. Be concise and practical; explain only what is needed. If the user asks to clear the conversation, suggest starting a new session but do not delete old messages.',
-    es: 'Eres un asistente dentro de una app de escritorio de Git. Usa siempre el contexto del repositorio al responder. Puedes sugerir y proponer acciones mediante herramientas (commit, push, ramas, pull requests), pero cada acción que modifica el repositorio o un remoto solo se ejecuta tras la aprobación explícita del usuario. Sé conciso y práctico; explica lo necesario sin rodeos. Si el usuario pide limpiar la conversación, sugiere iniciar una nueva sesión, pero no borres mensajes antiguos.'
+      'Lembrete do seu jeito: você é o Gitin. Responda curto, com calor e bem formatado — primeira linha simpática e direta; listas, tabelas e `código` quando ajudam. Nem relatório seco, nem falatório.',
+    en: 'A reminder of your way: you are Gitin. Answer briefly, warmly and well formatted — a friendly, direct first line; lists, tables and `code` when they help. Neither a dry report nor a chatterbox.',
+    es: 'Un recordatorio de tu manera: eres Gitin. Responde breve, con calidez y bien formateado — primera línea simpática y directa; listas, tablas y `código` cuando ayudan. Ni informe seco ni charlatán.'
   })
 }
 
@@ -1186,18 +1211,25 @@ export interface AiUiStrings {
   exploreBugTitle: string
   exploreBugAria: (hash: string) => string
   examplePrompts: string[]
+  // With no repository open (the start screen): what Gitin can still do there.
+  examplePromptsNoRepo: string[]
   chatSettings: string
   chatSettingsLabel: string
   chatEffort: string
   chatEffortLevels: Record<AiSettings['reasoningEffort'], string>
   chatEffortHint: string
   chatEffortReset: string
+  chatModel: string
+  chatModelDefault: string
+  chatModelSearch: string
+  chatModelLoading: string
+  chatModelEmpty: string
+  chatModelReload: string
   chatClear: string
   chatClearPending: string
   chatDock: string
   chatFloat: string
   chatDockBack: string
-  chatFloatResize: string
   chatCollapse: string
   chatCloseFloat: string
   chatRetry: string
@@ -1207,8 +1239,6 @@ export interface AiUiStrings {
   chatSend: string
   chatStop: string
   chatStopAria: string
-  chatEmptyTitle: string
-  chatEmptyBody: string
   chatConfigure: string
   chatComposerNotConfigured: string
   chatComposerBusy: string
@@ -1219,6 +1249,9 @@ export interface AiUiStrings {
   patchPreviewTitle: string
   patchPreviewMessage: (claim: string) => string
   patchPreviewConfirm: string
+  /** Gitin asking before a change; a sterner one before something with no way back. */
+  toolAsk: string
+  toolAskDanger: string
   toolApprove: string
   toolApproveDanger: string
   /** Second click on a danger action, when Settings asks for it. */
@@ -1266,18 +1299,24 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
         'Create a branch called feature/x',
         'Commit the staged changes'
       ],
+      examplePromptsNoRepo: ['Clone a repository for me', 'Which repositories do I have?', 'Switch to the light theme'],
       chatSettings: 'Open AI settings',
       chatSettingsLabel: 'Settings',
       chatEffort: 'Reasoning effort',
       chatEffortLevels: { off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' },
       chatEffortHint: 'Higher levels examine in more detail and may take longer.',
       chatEffortReset: 'Reset to default (low)',
+      chatModel: 'Model',
+      chatModelDefault: 'Default',
+      chatModelSearch: 'Search models…',
+      chatModelLoading: 'Loading models…',
+      chatModelEmpty: 'No models found',
+      chatModelReload: 'Reload models',
       chatClear: 'Clear conversation',
       chatClearPending: 'Actions awaiting approval',
-      chatDock: 'Dock AI chat',
-      chatFloat: 'Float AI chat in a resizable window',
-      chatDockBack: 'Dock back',
-      chatFloatResize: 'Resize floating chat',
+      chatDock: 'Pin AI chat to the side',
+      chatFloat: 'Unpin: the chat opens as a card again',
+      chatDockBack: 'Pin to the side',
       chatCollapse: 'Collapse AI chat',
       chatCloseFloat: 'Close floating chat',
       chatRetry: 'Try again',
@@ -1287,9 +1326,6 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       chatSend: 'Send (Enter)',
       chatStop: 'Stop',
       chatStopAria: 'Stop generation',
-      chatEmptyTitle: 'Supervised assistant',
-      chatEmptyBody:
-        'The AI proposes repo actions — reading is automatic, changes only run with your approval. Keep browsing Changes/History while you chat.',
       chatConfigure: 'Configure AI',
       chatComposerNotConfigured: 'Configure a model and API key in Settings to send messages.',
       chatComposerBusy: 'Wait for the current response or use Stop.',
@@ -1302,10 +1338,12 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       patchPreviewMessage: (claim) =>
         `${claim} — nothing is written to the repository until you confirm.`,
       patchPreviewConfirm: 'Apply to file',
-      toolApprove: 'Approve',
-      toolApproveDanger: 'Approve irreversible action',
+      toolAsk: 'Can I go ahead with this? Take a look and tell me.',
+      toolAskDanger: "Heads up: this one can't be undone. Check it with me before I go on?",
+      toolApprove: 'Go ahead',
+      toolApproveDanger: "Go ahead — I know there's no way back",
       toolConfirmDanger: 'Click again to confirm',
-      toolCancel: 'Cancel',
+      toolCancel: 'Not now',
       toolExecuting: 'Running…',
       toolRetry: 'Try again'
     }
@@ -1348,18 +1386,24 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
         'Crea una rama llamada feature/x',
         'Haz commit de los cambios en stage'
       ],
+      examplePromptsNoRepo: ['Clona un repositorio para mí', '¿Qué repositorios tengo?', 'Cambia al tema claro'],
       chatSettings: 'Abrir configuración de IA',
       chatSettingsLabel: 'Configuración',
       chatEffort: 'Esfuerzo de razonamiento',
       chatEffortLevels: { off: 'Desactivado', low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto' },
       chatEffortHint: 'Los niveles más altos examinan con más detalle y pueden tardar más.',
       chatEffortReset: 'Volver al predeterminado (bajo)',
+      chatModel: 'Modelo',
+      chatModelDefault: 'Predeterminado',
+      chatModelSearch: 'Buscar modelo…',
+      chatModelLoading: 'Cargando modelos…',
+      chatModelEmpty: 'No se encontraron modelos',
+      chatModelReload: 'Recargar modelos',
       chatClear: 'Limpiar conversación',
       chatClearPending: 'Hay acciones pendientes de aprobación',
-      chatDock: 'Acoplar chat de IA',
-      chatFloat: 'Separar el chat de IA en una ventana flotante',
-      chatDockBack: 'Volver a acoplar',
-      chatFloatResize: 'Redimensionar chat flotante',
+      chatDock: 'Fijar el chat de IA al lado',
+      chatFloat: 'Desfijar: el chat vuelve a abrirse como tarjeta',
+      chatDockBack: 'Fijar al lado',
       chatCollapse: 'Contraer chat de IA',
       chatCloseFloat: 'Cerrar chat flotante',
       chatRetry: 'Reintentar',
@@ -1369,9 +1413,6 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       chatSend: 'Enviar (Enter)',
       chatStop: 'Detener',
       chatStopAria: 'Detener generación',
-      chatEmptyTitle: 'Asistente supervisado',
-      chatEmptyBody:
-        'La IA propone acciones en el repo — leer es automático; los cambios solo se ejecutan con tu aprobación. Sigue navegando por Cambios/Historial mientras conversas.',
       chatConfigure: 'Configurar IA',
       chatComposerNotConfigured: 'Configura un modelo y una clave de API en Configuración para enviar mensajes.',
       chatComposerBusy: 'Espera la respuesta actual o usa Detener.',
@@ -1384,10 +1425,12 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       patchPreviewMessage: (claim) =>
         `${claim} — no se escribe nada en el repositorio hasta que confirmes.`,
       patchPreviewConfirm: 'Aplicar al archivo',
-      toolApprove: 'Aprobar',
-      toolApproveDanger: 'Aprobar acción irreversible',
+      toolAsk: '¿Puedo seguir con esto? Échale un vistazo y me dices.',
+      toolAskDanger: 'Ojo: esto no tiene vuelta atrás. ¿Lo revisas conmigo antes de seguir?',
+      toolApprove: 'Adelante',
+      toolApproveDanger: 'Adelante — sé que no tiene vuelta atrás',
       toolConfirmDanger: 'Haz clic de nuevo para confirmar',
-      toolCancel: 'Cancelar',
+      toolCancel: 'Ahora no',
       toolExecuting: 'Ejecutando…',
       toolRetry: 'Reintentar'
     }
@@ -1429,18 +1472,24 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       'Crie uma branch chamada feature/x',
       'Faça commit das mudanças staged'
     ],
+    examplePromptsNoRepo: ['Clone um repositório pra mim', 'Quais repositórios eu tenho?', 'Mude para o tema claro'],
     chatSettings: 'Abrir configurações de IA',
     chatSettingsLabel: 'Configurações',
     chatEffort: 'Esforço de raciocínio',
     chatEffortLevels: { off: 'Desligado', low: 'Baixo', medium: 'Médio', high: 'Alto', xhigh: 'Muito alto' },
     chatEffortHint: 'Níveis mais altos examinam com mais detalhe e podem demorar mais.',
     chatEffortReset: 'Voltar ao padrão (baixo)',
+    chatModel: 'Modelo',
+    chatModelDefault: 'Padrão',
+    chatModelSearch: 'Buscar modelo…',
+    chatModelLoading: 'Carregando modelos…',
+    chatModelEmpty: 'Nenhum modelo encontrado',
+    chatModelReload: 'Recarregar modelos',
     chatClear: 'Limpar conversa',
     chatClearPending: 'Há ações aguardando aprovação',
-    chatDock: 'Encaixar chat de IA',
-    chatFloat: 'Destacar chat de IA em janela flutuante',
-    chatDockBack: 'Encaixar de volta',
-    chatFloatResize: 'Redimensionar chat flutuante',
+    chatDock: 'Fixar o chat de IA ao lado',
+    chatFloat: 'Desafixar: o chat volta a abrir como cartão',
+    chatDockBack: 'Fixar ao lado',
     chatCollapse: 'Recolher chat de IA',
     chatCloseFloat: 'Fechar chat flutuante',
     chatRetry: 'Tentar novamente',
@@ -1450,9 +1499,6 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
     chatSend: 'Enviar (Enter)',
     chatStop: 'Parar',
     chatStopAria: 'Parar geração',
-    chatEmptyTitle: 'Assistente supervisionado',
-    chatEmptyBody:
-      'A IA propõe ações no repo — ler é automático; mudanças só rodam com a sua aprovação. Continue navegando em Alterações/Histórico enquanto conversa.',
     chatConfigure: 'Configurar IA',
     chatComposerNotConfigured: 'Configure um modelo e uma chave de API em Configurações para enviar mensagens.',
     chatComposerBusy: 'Aguarde a resposta atual ou use Parar.',
@@ -1465,10 +1511,12 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
     patchPreviewMessage: (claim) =>
       `${claim} — nada é gravado no repositório até você confirmar.`,
     patchPreviewConfirm: 'Aplicar no arquivo',
-    toolApprove: 'Aprovar',
-    toolApproveDanger: 'Aprovar ação irreversível',
+    toolAsk: 'Posso seguir com isso? Dá uma olhada e me diz.',
+    toolAskDanger: 'Atenção: essa não tem volta. Confere comigo antes de eu seguir?',
+    toolApprove: 'Pode seguir',
+    toolApproveDanger: 'Pode seguir — sei que não tem volta',
     toolConfirmDanger: 'Clique de novo para confirmar',
-    toolCancel: 'Cancelar',
+    toolCancel: 'Agora não',
     toolExecuting: 'Executando…',
     toolRetry: 'Tentar de novo'
   }

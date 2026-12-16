@@ -16,7 +16,9 @@ const ptBR = {
     aiRules: 'Ações da IA',
     aiRulesHint: 'Regras e registro',
     diagnostics: 'Diagnóstico',
-    diagnosticsHint: 'Git, GitHub e IA'
+    diagnosticsHint: 'Git, GitHub e IA',
+    gitin: 'Gitin',
+    gitinHint: 'Aparência e cor do assistente'
   },
   github: {
     signOut: 'Sair',
@@ -72,7 +74,20 @@ const ptBR = {
       'Commits, branches e arquivos não são alterados, só a pasta muda. Feche editores e terminais abertos nessas pastas. Atalhos e scripts de fora do app que usem o caminho antigo precisarão ser atualizados.',
     move: (n: number) => (n === 1 ? 'Mover 1 repositório' : `Mover ${n} repositórios`),
     moving: 'Movendo…',
-    movedSummary: (n: number) => (n === 1 ? '1 repositório movido.' : `${n} repositórios movidos.`),
+    waitingForRepo: (repo: string) => `A pasta da conta é o repositório ${repo}, que não pôde ser movido`,
+    movingName: (name: string) => `Movendo ${name}…`,
+    checkingName: (name: string) => `Verificando ${name}…`,
+    suspectHeading: (n: number) => (n === 1 ? '1 com problema na verificação' : `${n} com problema na verificação`),
+    suspectNote: (problem: string) => `Movido, mas ${problem}`,
+    checkProblem: {
+      leftBehind: 'a pasta antiga ainda tem um repositório',
+      notRepository: 'o Git não reconhece o repositório na pasta nova',
+      headChanged: 'o commit atual (HEAD) mudou',
+      remoteChanged: 'o remoto origin mudou',
+      statusFails: 'o git status falha na pasta nova'
+    },
+    progress: (done: number, total: number) => `${done} de ${total}`,
+    movedSummary: (n: number) => (n === 0 ? 'Nenhum repositório movido' : n === 1 ? '1 repositório movido' : `${n} repositórios movidos`),
     failedHeading: (n: number) => (n === 1 ? '1 não pôde ser movido' : `${n} não puderam ser movidos`),
     recentError: (detail: string) => `As pastas foram movidas, mas não consegui atualizar a lista de recentes: ${detail}`,
     failure: {
@@ -87,6 +102,24 @@ const ptBR = {
   ai: {
     heading: 'IA',
     hint: 'Provedor, chave e modelo do assistente supervisionado.'
+  },
+  gitin: {
+    previewDark: 'No tema escuro',
+    previewLight: 'No tema claro',
+    look: 'Aparência',
+    lookAria: 'Aparência do Gitin',
+    glass: 'Vidro escuro',
+    pearl: 'Perolado',
+    white: 'Branco',
+    color: 'Cor dos olhos',
+    colorAria: 'Cor dos olhos do Gitin',
+    colorHint: 'A luz dos olhos e o brilho em volta dele. Quando precisa da sua atenção ou algo dá errado, ele muda de cor sozinho.',
+    colors: { default: 'Azul do app', cyan: 'Ciano', green: 'Verde', violet: 'Violeta', pink: 'Rosa', orange: 'Laranja' },
+    custom: 'Outra cor',
+    bodyColor: 'Cor do corpo',
+    bodyColorAria: 'Cor do corpo do Gitin',
+    bodyColorHint: 'Tons claros deixam os olhos em destaque.',
+    bodyColors: { default: 'Da aparência', mint: 'Menta', sky: 'Céu', lavender: 'Lavanda', peach: 'Pêssego', graphite: 'Grafite' }
   },
   appearance: {
     heading: 'Aparência',
@@ -294,7 +327,9 @@ const en: M = {
     aiRules: 'AI actions',
     aiRulesHint: 'Rules and log',
     diagnostics: 'Diagnostics',
-    diagnosticsHint: 'Git, GitHub and AI'
+    diagnosticsHint: 'Git, GitHub and AI',
+    gitin: 'Gitin',
+    gitinHint: 'How the assistant looks'
   },
   github: {
     signOut: 'Sign out',
@@ -349,7 +384,20 @@ const en: M = {
       'Commits, branches and files are not changed; only the folder does. Close editors and terminals open in these folders. Shortcuts and scripts outside the app that use the old path will need updating.',
     move: (n) => (n === 1 ? 'Move 1 repository' : `Move ${n} repositories`),
     moving: 'Moving…',
-    movedSummary: (n) => (n === 1 ? '1 repository moved.' : `${n} repositories moved.`),
+    waitingForRepo: (repo) => `The account folder is the repository ${repo}, which could not be moved`,
+    movingName: (name) => `Moving ${name}…`,
+    checkingName: (name) => `Checking ${name}…`,
+    suspectHeading: (n) => (n === 1 ? '1 failed the check' : `${n} failed the check`),
+    suspectNote: (problem) => `Moved, but ${problem}`,
+    checkProblem: {
+      leftBehind: 'the old folder still holds a repository',
+      notRepository: "Git doesn't recognize the repository in the new folder",
+      headChanged: 'the current commit (HEAD) changed',
+      remoteChanged: 'the origin remote changed',
+      statusFails: 'git status fails in the new folder'
+    },
+    progress: (done, total) => `${done} of ${total}`,
+    movedSummary: (n) => (n === 0 ? 'No repository moved' : n === 1 ? '1 repository moved' : `${n} repositories moved`),
     failedHeading: (n) => (n === 1 ? '1 could not be moved' : `${n} could not be moved`),
     recentError: (detail) => `The folders were moved, but the list of recents could not be updated: ${detail}`,
     failure: {
@@ -364,6 +412,24 @@ const en: M = {
   ai: {
     heading: 'AI',
     hint: 'Provider, key and model of the supervised assistant.'
+  },
+  gitin: {
+    previewDark: 'On the dark theme',
+    previewLight: 'On the light theme',
+    look: 'Look',
+    lookAria: "Gitin's look",
+    glass: 'Dark glass',
+    pearl: 'Pearl',
+    white: 'White',
+    color: 'Eye color',
+    colorAria: "Gitin's eye color",
+    colorHint: 'The light of its eyes and the glow around it. When it needs your attention or something goes wrong, it changes color on its own.',
+    colors: { default: 'App blue', cyan: 'Cyan', green: 'Green', violet: 'Violet', pink: 'Pink', orange: 'Orange' },
+    custom: 'Another color',
+    bodyColor: 'Body color',
+    bodyColorAria: "Gitin's body color",
+    bodyColorHint: 'Light shades keep the eyes standing out.',
+    bodyColors: { default: "The look's own", mint: 'Mint', sky: 'Sky', lavender: 'Lavender', peach: 'Peach', graphite: 'Graphite' }
   },
   appearance: {
     heading: 'Appearance',
@@ -568,7 +634,9 @@ const es: M = {
     aiRules: 'Acciones de la IA',
     aiRulesHint: 'Reglas y registro',
     diagnostics: 'Diagnóstico',
-    diagnosticsHint: 'Git, GitHub e IA'
+    diagnosticsHint: 'Git, GitHub e IA',
+    gitin: 'Gitin',
+    gitinHint: 'Aspecto y color del asistente'
   },
   github: {
     signOut: 'Cerrar sesión',
@@ -624,7 +692,20 @@ const es: M = {
       'Los commits, ramas y archivos no se modifican, solo cambia la carpeta. Cierra los editores y terminales abiertos en esas carpetas. Los accesos directos y scripts fuera de la app que usen la ruta antigua deberán actualizarse.',
     move: (n) => (n === 1 ? 'Mover 1 repositorio' : `Mover ${n} repositorios`),
     moving: 'Moviendo…',
-    movedSummary: (n) => (n === 1 ? '1 repositorio movido.' : `${n} repositorios movidos.`),
+    waitingForRepo: (repo) => `La carpeta de la cuenta es el repositorio ${repo}, que no se pudo mover`,
+    movingName: (name) => `Moviendo ${name}…`,
+    checkingName: (name) => `Verificando ${name}…`,
+    suspectHeading: (n) => (n === 1 ? '1 con problemas en la verificación' : `${n} con problemas en la verificación`),
+    suspectNote: (problem) => `Movido, pero ${problem}`,
+    checkProblem: {
+      leftBehind: 'la carpeta antigua todavía tiene un repositorio',
+      notRepository: 'Git no reconoce el repositorio en la carpeta nueva',
+      headChanged: 'el commit actual (HEAD) cambió',
+      remoteChanged: 'el remoto origin cambió',
+      statusFails: 'git status falla en la carpeta nueva'
+    },
+    progress: (done, total) => `${done} de ${total}`,
+    movedSummary: (n) => (n === 0 ? 'Ningún repositorio movido' : n === 1 ? '1 repositorio movido' : `${n} repositorios movidos`),
     failedHeading: (n) => (n === 1 ? '1 no se pudo mover' : `${n} no se pudieron mover`),
     recentError: (detail) => `Las carpetas se movieron, pero no se pudo actualizar la lista de recientes: ${detail}`,
     failure: {
@@ -639,6 +720,24 @@ const es: M = {
   ai: {
     heading: 'IA',
     hint: 'Proveedor, clave y modelo del asistente supervisado.'
+  },
+  gitin: {
+    previewDark: 'En el tema oscuro',
+    previewLight: 'En el tema claro',
+    look: 'Aspecto',
+    lookAria: 'Aspecto de Gitin',
+    glass: 'Vidrio oscuro',
+    pearl: 'Perlado',
+    white: 'Blanco',
+    color: 'Color de los ojos',
+    colorAria: 'Color de los ojos de Gitin',
+    colorHint: 'La luz de sus ojos y el brillo a su alrededor. Cuando necesita tu atención o algo sale mal, cambia de color solo.',
+    colors: { default: 'Azul de la app', cyan: 'Cian', green: 'Verde', violet: 'Violeta', pink: 'Rosa', orange: 'Naranja' },
+    custom: 'Otro color',
+    bodyColor: 'Color del cuerpo',
+    bodyColorAria: 'Color del cuerpo de Gitin',
+    bodyColorHint: 'Los tonos claros hacen resaltar los ojos.',
+    bodyColors: { default: 'El de la apariencia', mint: 'Menta', sky: 'Cielo', lavender: 'Lavanda', peach: 'Durazno', graphite: 'Grafito' }
   },
   appearance: {
     heading: 'Apariencia',

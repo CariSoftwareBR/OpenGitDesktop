@@ -78,6 +78,7 @@ import {
   resolveRepoPath,
   getGraphLog,
   getLogWithStats,
+  searchHistory,
   getCommitFileStats,
   getCommitRange,
   getRefsContaining,
@@ -113,6 +114,7 @@ import {
   setRepoGroupCollapsed
 } from './recentRepositories'
 import { scanForRepositories } from './repoScan'
+import { createBaseFolder, inspectBaseFolder, suggestBaseFolder } from './baseFolder'
 import { planReorganization, reorganizeRepositories } from './repoOrganize'
 import type { RepoMove } from '../shared/repoOrganize'
 import { assertNoBlockedSensitive, scanHistory, scanSensitive, type SensitiveScanScope } from './sensitiveScan'
@@ -296,6 +298,7 @@ export function registerIpcHandlers(): void {
     getGraphLog(cwd, limit, path, allBranches)
   )
   handle('git:logWithStats', (_e, cwd: string, limit?: number) => getLogWithStats(cwd, limit))
+  handle('git:searchHistory', (_e, cwd: string, query: string, limit?: number) => searchHistory(cwd, query, limit))
   handle('git:commitFileStats', (_e, cwd: string, ref: string) => getCommitFileStats(cwd, ref))
   handle('git:commitRange', (_e, cwd: string, head: string, base: string | null, limit?: number) =>
     getCommitRange(cwd, head, base, limit)
@@ -383,6 +386,9 @@ export function registerIpcHandlers(): void {
   )
   handle('fs:resolveRepoPath', (_e, cwd: string, path: string) => resolveRepoPath(cwd, path))
   handle('fs:pathExists', (_e, fullPath: string) => pathExists(fullPath))
+  handle('baseFolder:suggest', () => suggestBaseFolder())
+  handle('baseFolder:inspect', (_e, path: string) => inspectBaseFolder(path))
+  handle('baseFolder:create', (_e, path: string) => createBaseFolder(path))
 
   handle('git:addToGitIgnore', (_e, cwd: string, patterns: string[]) => addToGitIgnore(cwd, patterns))
   handle('git:stopTracking', (_e, cwd: string, paths: string[]) => stopTracking(cwd, paths))
@@ -467,6 +473,14 @@ export function registerIpcHandlers(): void {
   handle('github:listPullRequests', (_e, host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) =>
     githubApi.listPullRequests(host, owner, repo, state, headBranch)
   )
+  handle(
+    'github:searchPullRequests',
+    (_e, host: string, owner: string, repo: string, terms: string[], author?: string, state?: PullRequestState) =>
+      githubApi.searchPullRequests(host, owner, repo, terms, author, state)
+  )
+  handle('github:pullRequestsForCommit', (_e, host: string, owner: string, repo: string, sha: string) =>
+    githubApi.pullRequestsForCommit(host, owner, repo, sha)
+  )
   handle('github:getPullRequest', (_e, host: string, owner: string, repo: string, number: number) =>
     githubApi.getPullRequest(host, owner, repo, number)
   )
@@ -526,8 +540,11 @@ export function registerIpcHandlers(): void {
   )
 
   handle('repoOrganize:plan', (_e, rootPath: string) => planReorganization(rootPath))
-  handle('repoOrganize:apply', (_e, rootPath: string, confirmedMoves: RepoMove[]) =>
-    reorganizeRepositories(rootPath, confirmedMoves)
+  // Like the clone, progress goes only to the frame that asked for the moves.
+  handle('repoOrganize:apply', (event, rootPath: string, confirmedMoves: RepoMove[]) =>
+    reorganizeRepositories(rootPath, confirmedMoves, (progress) => {
+      if (!event.sender.isDestroyed()) event.sender.send('repoOrganize:progress', progress)
+    })
   )
   handle('recentRepos:list', () => listRecentRepositories())
   handle('recentRepos:add', (_e, path: string) => addRecentRepository(path))

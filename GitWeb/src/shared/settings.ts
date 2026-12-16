@@ -6,6 +6,15 @@ import type { IdentityProfile } from './identity'
  *  high-contrast variants are derived from prefers-contrast at apply time. */
 export type ColorSchemePreference = 'system' | 'dark' | 'light'
 
+/** How Gitin, the assistant, looks: dark glass, pearl white with glowing eyes, or white with dark eyes. */
+export const GITIN_LOOKS = ['glass', 'pearl', 'white'] as const
+export type GitinLook = (typeof GITIN_LOOKS)[number]
+
+/** A colour as `#rrggbb`, or null when it is not one. */
+export function sanitizeHexColor(value: unknown): string | null {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null
+}
+
 export interface AppSettings {
   lastRepositoryPath: string | null
   // When true, a successful commit is immediately followed by a push (and
@@ -39,6 +48,14 @@ export interface AppSettings {
   // Danger-tier AI actions (push, merge, delete branches…) need a second
   // click on the approval card.
   aiConfirmDanger: boolean
+  gitinLook: GitinLook
+  // The light of Gitin's eyes and glow as #rrggbb; null keeps the app's blue,
+  // which follows the theme.
+  gitinColor: string | null
+  // Gitin's body as #rrggbb; null keeps the look's own (white or dark glass).
+  gitinBodyColor: string | null
+  // True only on a fresh install, until the welcome screen is finished.
+  welcomePending: boolean
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -54,7 +71,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   cloneOrganizeByOwner: false,
   identityProfiles: [],
   aiProtectedBranches: [],
-  aiConfirmDanger: false
+  aiConfirmDanger: false,
+  gitinLook: 'pearl',
+  gitinColor: null,
+  gitinBodyColor: null,
+  welcomePending: false
 }
 
 export const MAX_PROTECTED_BRANCHES = 30
