@@ -406,12 +406,21 @@ export async function searchPullRequests(
   }))
 }
 
-/** The pull requests a commit came in through, its squash or merge commit included. */
+/**
+ * The pull requests a commit came in through, its squash or merge commit included.
+ * A commit GitHub doesn't have (only local, 422) came through none; any other
+ * failure is thrown, so it isn't mistaken for that.
+ */
 export async function pullRequestsForCommit(host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> {
   if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new Error(tMain().github.invalidCommit(sha))
   const token = await requireToken(host)
-  const prs = await request<ApiPullRequest[]>(host, `${repositoryPath(owner, repo)}/commits/${sha}/pulls`, token)
-  return prs.map(toPullRequest)
+  try {
+    const prs = await request<ApiPullRequest[]>(host, `${repositoryPath(owner, repo)}/commits/${sha}/pulls`, token)
+    return prs.map(toPullRequest)
+  } catch (err) {
+    if (err instanceof GitHubApiError && err.status === 422) return []
+    throw err
+  }
 }
 
 export async function getPullRequest(

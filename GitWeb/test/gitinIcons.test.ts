@@ -7,6 +7,8 @@ describe('Gitin icons in replies', () => {
     expect(splitIcons('Tá no escuro agora! :moon: Quer trocar?')).toEqual(['Tá no escuro agora! ', { icon: 'moon', text: ':moon:' }, ' Quer trocar?'])
     expect(splitIcons('Pronto 🎉')).toEqual(['Pronto ', { icon: 'party', text: '🎉' }])
     expect(splitIcons('Cuidado ⚠️ aqui')).toEqual(['Cuidado ', { icon: 'warning', text: '⚠️' }, ' aqui'])
+    // The skin tone goes with the icon, not after it as a loose swatch.
+    expect(splitIcons('Boa 👍🏽 ok')).toEqual(['Boa ', { icon: 'thumbs-up', text: '👍🏽' }, ' ok'])
   })
 
   it('leaves unknown codes, unknown emojis and times alone', () => {

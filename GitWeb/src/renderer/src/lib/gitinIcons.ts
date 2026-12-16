@@ -65,8 +65,9 @@ const EMOJI_CODES: Record<string, GitinIconCode> = {
 
 const CODES = new Set<string>(GITIN_ICON_CODES)
 // `:code:` standing on its own (not inside `std::x::y` or a time like 10:30:), or one
-// pictographic character with its optional variation selector.
-const TOKEN = /(?<![\w:]):([a-z-]+):(?![\w:])|(\p{Extended_Pictographic})️?/gu
+// pictographic character with its optional variation selector or skin tone (👍🏽),
+// taken along so the tone isn't left behind as a loose swatch.
+const TOKEN = /(?<![\w:]):([a-z-]+):(?![\w:])|(\p{Extended_Pictographic})(?:\uFE0F|\p{Emoji_Modifier})?/gu
 
 /** Text split into plain runs and icon codes, in order. */
 export function splitIcons(text: string): (string | { icon: GitinIconCode; text: string })[] {

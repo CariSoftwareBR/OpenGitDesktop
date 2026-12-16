@@ -1597,6 +1597,7 @@ function PullRequestDetail(): JSX.Element | null {
           aria-valuemin={MIN_HEADER_HEIGHT}
           aria-valuemax={MAX_HEADER_HEIGHT}
           aria-valuenow={headerHeight ?? MIN_HEADER_HEIGHT}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
           tabIndex={0}
           onPointerDown={handleHeaderResizeStart}
           onKeyDown={(e) => {
@@ -1646,6 +1647,7 @@ function PullRequestDetail(): JSX.Element | null {
             aria-valuemin={MIN_FILES_WIDTH}
             aria-valuemax={MAX_FILES_WIDTH}
             aria-valuenow={filesWidth}
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
             tabIndex={0}
             onPointerDown={handleFilesResizeStart}
             onKeyDown={(e) => {
@@ -1700,6 +1702,7 @@ function PullRequestDetail(): JSX.Element | null {
           aria-valuemin={MIN_COMMENTS_HEIGHT}
           aria-valuemax={MAX_COMMENTS_HEIGHT}
           aria-valuenow={commentsHeight}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
           tabIndex={0}
           onPointerDown={handleCommentsResizeStart}
           onKeyDown={(e) => {
@@ -2077,6 +2080,7 @@ function PullRequestsView(): JSX.Element {
             aria-valuemin={MIN_LIST_WIDTH}
             aria-valuemax={MAX_LIST_WIDTH}
             aria-valuenow={listWidth}
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
             tabIndex={0}
             onPointerDown={handleListResizeStart}
             onKeyDown={(e) => {

@@ -1,6 +1,6 @@
 import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
-import { mkdir, stat, unlink, writeFile } from 'fs/promises'
+import { mkdir, rm, stat, writeFile } from 'fs/promises'
 import { randomBytes } from 'crypto'
 import type { BaseFolderCheck } from '../shared/baseFolder'
 import { scanForRepositories } from './repoScan'
@@ -27,11 +27,13 @@ async function canWrite(folder: string): Promise<boolean> {
   const probe = join(folder, `.ogd-write-${randomBytes(4).toString('hex')}`)
   try {
     await writeFile(probe, '')
-    await unlink(probe)
-    return true
   } catch {
     return false
   }
+  // The write is the answer. An antivirus may hold the new file for a moment: rm retries
+  // (EBUSY, EPERM) so no probe is left behind in the user's folder.
+  await rm(probe, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined)
+  return true
 }
 
 export async function inspectBaseFolder(rawPath: string): Promise<BaseFolderCheck> {

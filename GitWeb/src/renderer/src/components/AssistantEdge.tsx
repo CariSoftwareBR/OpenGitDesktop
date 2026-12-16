@@ -109,6 +109,8 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
     if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     drag.current = { startX: e.clientX, moved: false }
+    // A new press starts clean, whatever an earlier one left armed.
+    swallowClick.current = false
   }
 
   function onPointerMove(e: PointerEvent<HTMLButtonElement>): void {
@@ -119,10 +121,11 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
     setPull(distance <= 80 ? distance : 80 + (distance - 80) * 0.25)
   }
 
-  function onPointerEnd(): void {
+  /** `click` is false on pointercancel, which is never followed by a click to swallow. */
+  function onPointerEnd(click: boolean): void {
     const moved = drag.current?.moved ?? false
     drag.current = null
-    swallowClick.current = moved
+    swallowClick.current = moved && click
     if (moved && ready) setPanelOpen(true)
     setPull(0)
   }
@@ -143,8 +146,8 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
         aria-label={`${t.gitin.name}: ${status} · ${t.openAiChat}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerEnd}
+        onPointerUp={() => onPointerEnd(true)}
+        onPointerCancel={() => onPointerEnd(false)}
         onClick={() => {
           if (swallowClick.current) swallowClick.current = false
           else setPanelOpen(true)

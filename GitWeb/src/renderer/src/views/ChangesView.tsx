@@ -1430,6 +1430,7 @@ function ChangesView(): JSX.Element {
           aria-valuemin={MIN_COMMIT_PANEL_HEIGHT}
           aria-valuemax={MAX_COMMIT_PANEL_HEIGHT}
           aria-valuenow={renderedPanelHeight}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
           tabIndex={0}
           onPointerDown={handleCommitPanelResizeStart}
           onKeyDown={(e) => {
@@ -1600,6 +1601,7 @@ function ChangesView(): JSX.Element {
           aria-valuemin={MIN_SIDEBAR_WIDTH}
           aria-valuemax={MAX_SIDEBAR_WIDTH}
           aria-valuenow={sidebarWidth}
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
           tabIndex={0}
           onPointerDown={handleResizeStart}
           onKeyDown={(e) => {

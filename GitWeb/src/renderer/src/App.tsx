@@ -282,6 +282,7 @@ function App(): JSX.Element {
       aria-valuemin={MIN_CHAT_WIDTH}
       aria-valuemax={MAX_CHAT_WIDTH}
       aria-valuenow={chatWidth}
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- an ARIA window splitter (separator with a value): focusable on purpose
       tabIndex={0}
       onPointerDown={handleChatResizeStart}
       onKeyDown={(e) => {

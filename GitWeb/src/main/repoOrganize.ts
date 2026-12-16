@@ -90,7 +90,10 @@ async function hasModuleWorktrees(gitDir: string): Promise<boolean> {
  */
 async function hasLinkedWorktrees(path: string): Promise<boolean> {
   let gitDir = join(path, '.git')
-  if (!statSync(gitDir).isDirectory()) {
+  // Gone since the scan, or a broken link: nothing there to link to, and one folder must not sink the whole plan.
+  const stat = statSync(gitDir, { throwIfNoEntry: false })
+  if (!stat) return false
+  if (!stat.isDirectory()) {
     const match = /^gitdir:\s*(.+)$/m.exec(await readFile(gitDir, 'utf8'))
     if (!match) return false
     gitDir = resolve(path, match[1].trim())
@@ -138,7 +141,8 @@ export async function planReorganization(rootPath: string): Promise<ReorganizePl
   const plan: ReorganizePlan = { root, rootIsRepository: false, moves: [], alreadyOrganized: 0, skipped: [] }
   if (hasGitDir(root)) return { ...plan, rootIsRepository: true }
 
-  const found = await scanForRepositories(root, SCAN_DEPTH)
+  // Every repository, not the first 200 of the open-folder list: the plan must cover the whole folder.
+  const found = await scanForRepositories(root, SCAN_DEPTH, Infinity)
   const remotes = await Promise.all(found.map((path) => getRemoteUrl(path).catch(() => null)))
 
   const candidates: RepoMove[] = []
