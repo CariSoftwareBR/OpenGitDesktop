@@ -155,7 +155,8 @@ export interface Api {
     repoChurn: (cwd: string, sinceDays: number | null, limit?: number) => Promise<RepoChurn>
     runLocalRebase: (cwd: string, steps: RebaseStep[], expectedHead: string) => Promise<LocalRebaseResult>
 
-    remoteUrl: (cwd: string, remoteName?: string) => Promise<string | null>
+    /** `strict`: a folder git could not read rejects instead of answering null (no remote). */
+    remoteUrl: (cwd: string, remoteName?: string, strict?: boolean) => Promise<string | null>
 
     getIdentity: (cwd: string) => Promise<{ local: GitIdentity; global: GitIdentity }>
     setIdentity: (cwd: string, scope: 'local' | 'global', values: { name?: string; email?: string }) => Promise<void>

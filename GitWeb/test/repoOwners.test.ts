@@ -18,6 +18,10 @@ describe('initial screen grouped by owner', () => {
     expect(isGitHubOwner('gitlab.com/acme')).toBe(false)
     expect(remoteOwner(null)).toBeNull()
     expect(remoteOwner('C:/repos/bare.git')).toBeNull()
+    // A port, or www., does not make another owner.
+    expect(remoteOwner('ssh://git@gitlab.example.com:2222/grupo/repo.git')).toBe(remoteOwner('git@gitlab.example.com:grupo/repo.git'))
+    expect(remoteOwner('ssh://git@github.com:22/acme/site.git')).toBe('acme')
+    expect(remoteOwner('https://www.github.com/acme/site.git')).toBe('acme')
   })
 
   it('groups by owner, alphabetical and without case, the ones without a remote last, and waits for unknown ones', () => {

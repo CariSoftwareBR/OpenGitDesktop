@@ -204,8 +204,8 @@ const api = {
     runLocalRebase: (cwd: string, steps: RebaseStep[], expectedHead: string): Promise<LocalRebaseResult> =>
       invoke('git:runLocalRebase', cwd, steps, expectedHead),
 
-    remoteUrl: (cwd: string, remoteName?: string): Promise<string | null> =>
-      invoke('git:remoteUrl', cwd, remoteName),
+    remoteUrl: (cwd: string, remoteName?: string, strict?: boolean): Promise<string | null> =>
+      invoke('git:remoteUrl', cwd, remoteName, strict),
 
     getIdentity: (cwd: string): Promise<{ local: GitIdentity; global: GitIdentity }> =>
       invoke('git:getIdentity', cwd),

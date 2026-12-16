@@ -11,6 +11,7 @@ const {
   checkoutRemoteBranch,
   cloneRepository,
   commit,
+  getRemoteUrl,
   getStatus,
   isCommitPublished,
   locateFileInHistory,
@@ -494,6 +495,18 @@ describe('detached HEAD and symlink reads', () => {
 
   afterEach(() => {
     rmSync(repo, { recursive: true, force: true })
+  })
+
+  it('tells a repository without origin from a folder git cannot read, when asked to', async () => {
+    expect(await getRemoteUrl(repo, 'origin', true)).toBeNull()
+    const plain = mkdtempSync(join(tmpdir(), 'ogd-plain-'))
+    try {
+      // Outside any repository (the temp folder is not in one): exit 128, not "no such remote".
+      await expect(getRemoteUrl(plain, 'origin', true)).rejects.toThrow()
+      expect(await getRemoteUrl(plain)).toBeNull()
+    } finally {
+      rmSync(plain, { recursive: true, force: true })
+    }
   })
 
   it('reports no branch when HEAD is detached', async () => {

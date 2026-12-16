@@ -247,6 +247,8 @@ function MoveToGroupMenu({
 
 /** `git remote get-url` is a short local process: a few at a time, not one per repository at once. */
 const OWNER_READ_CONCURRENCY = 4
+/** Owners read within this long after the first answer go on screen together, so the groups don't reshuffle one by one. */
+const OWNER_FLUSH_MS = 250
 
 function InitialView(): JSX.Element {
   const pendingMessages = useInboxStore(pendingMessageCount)
@@ -315,8 +317,9 @@ function InitialView(): JSX.Element {
     loadRecentRepos()
   }, [loadRecentRepos])
 
-  // Each path is asked once; every answer lands on its own, so a slow one (a network drive) holds up
-  // only itself, and switching modes or adding a repository does not throw away what was read.
+  // Each path is asked once while its folder is there (and again once a missing one is back). Answers go on
+  // screen in batches: together for a local list, a few at a time when one is slow (a network drive). Switching
+  // modes or adding a repository does not throw away what was read.
   const ownersAsked = useRef(new Set<string>())
   const mounted = useRef(true)
   useEffect(() => {
@@ -327,27 +330,38 @@ function InitialView(): JSX.Element {
   }, [])
   useEffect(() => {
     if (grouping !== 'auto') return
-    const fresh = recentRepos.filter((r) => !ownersAsked.current.has(r.path))
+    const askKey = (repo: (typeof recentRepos)[number]): string => (repo.missing ? `${repo.path}\0missing` : repo.path)
+    const fresh = recentRepos.filter((r) => !ownersAsked.current.has(askKey(r)))
     if (fresh.length === 0) return
-    for (const repo of fresh) ownersAsked.current.add(repo.path)
+    for (const repo of fresh) ownersAsked.current.add(askKey(repo))
+    let batch: Record<string, string | null> = {}
+    let timer: number | undefined
+    const flush = (): void => {
+      window.clearTimeout(timer)
+      timer = undefined
+      const answers = batch
+      batch = {}
+      if (mounted.current && Object.keys(answers).length > 0) setOwners((known) => ({ ...known, ...answers }))
+    }
     void runWithConcurrency(
       fresh,
       async (repo) => {
-        // A folder that is gone has no remote to read.
+        // A folder that is gone has no remote to read; it is read once it is back.
         const owner = repo.missing
           ? null
-          : await window.api.git.remoteUrl(repo.path).then(remoteOwner, () => {
-              // A failed read (a drive not mounted yet) is asked again the next time the list changes.
-              ownersAsked.current.delete(repo.path)
+          : await window.api.git.remoteUrl(repo.path, 'origin', true).then(remoteOwner, () => {
+              // A folder git could not read (a drive not mounted yet) is not "no remote": asked again the next time the list changes.
+              ownersAsked.current.delete(askKey(repo))
               return null
             })
-        if (mounted.current) setOwners((known) => ({ ...known, [repo.path]: owner }))
+        batch[repo.path] = owner
+        timer ??= window.setTimeout(flush, OWNER_FLUSH_MS)
       },
       OWNER_READ_CONCURRENCY
-    )
+    ).then(flush)
   }, [grouping, recentRepos])
   const ownerGroups = useMemo(() => (grouping === 'auto' ? groupByOwner(recentRepos, owners) : []), [grouping, recentRepos, owners])
-  const ownersPending = grouping === 'auto' ? recentRepos.filter((r) => owners[r.path] === undefined).length : 0
+  const ownersPending = useMemo(() => (grouping === 'auto' ? recentRepos.filter((r) => owners[r.path] === undefined) : []), [grouping, recentRepos, owners])
 
   // Keep the bench honest while it sits open: files edited in another program,
   // a commit from the terminal, a pull in another tool. Local state (git status
@@ -965,11 +979,6 @@ function InitialView(): JSX.Element {
             )
           ) : grouping === 'auto' ? (
             <div className="-mx-2 flex flex-col gap-1">
-              {ownersPending > 0 && (
-                <p className="flex items-center gap-2 px-2 py-1 text-caption text-tertiary-text" role="status">
-                  <Loader2 size={13} className="animate-spin" aria-hidden /> {t.readingOwners(ownersPending)}
-                </p>
-              )}
               {ownerGroups.map(({ owner, repos }) => {
                 const key = owner?.toLowerCase() ?? ''
                 return (
@@ -991,6 +1000,15 @@ function InitialView(): JSX.Element {
                   </RepoGroupSection>
                 )
               })}
+              {/* Still on screen while their owner is read, after the groups so those don't move under them. */}
+              {ownersPending.length > 0 && (
+                <div className="flex flex-col gap-0.5">
+                  <p className="flex items-center gap-2 px-2 py-1 text-caption text-tertiary-text" role="status">
+                    <Loader2 size={13} className="animate-spin" aria-hidden /> {t.readingOwners(ownersPending.length)}
+                  </p>
+                  <ul className="flex flex-col gap-0.5">{ownersPending.map(renderRepoCard)}</ul>
+                </div>
+              )}
             </div>
           ) : (
             <div className="-mx-2 flex flex-col gap-1">

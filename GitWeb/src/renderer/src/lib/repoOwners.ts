@@ -40,7 +40,9 @@ export function saveCollapsedOwners(keys: Set<string>): void {
 export function remoteOwner(url: string | null): string | null {
   const remote = url ? parseRemoteUrl(url) : null
   if (!remote) return null
-  return remote.host.toLowerCase() === 'github.com' ? remote.owner : `${remote.host}/${remote.owner}`
+  // The same server by SSH on its own port, or as www.github.com, is the same owner.
+  const host = remote.host.toLowerCase().replace(/:\d+$/, '')
+  return host === 'github.com' || host === 'www.github.com' ? remote.owner : `${host}/${remote.owner}`
 }
 
 /** A github.com owner from remoteOwner: those, and only those, carry no host. */

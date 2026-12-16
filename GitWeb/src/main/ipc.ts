@@ -318,7 +318,7 @@ export function registerIpcHandlers(): void {
     runLocalRebase(cwd, steps, expectedHead)
   )
 
-  handle('git:remoteUrl', (_e, cwd: string, remoteName?: string) => getRemoteUrl(cwd, remoteName))
+  handle('git:remoteUrl', (_e, cwd: string, remoteName?: string, strict?: boolean) => getRemoteUrl(cwd, remoteName, strict))
 
   handle('git:getIdentity', (_e, cwd: string) => getGitIdentity(cwd))
   // Also what the AI's set_git_identity uses: a global write must keep the
