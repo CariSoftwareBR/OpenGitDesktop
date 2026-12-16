@@ -699,7 +699,7 @@ describe('issues', () => {
   })
 
   it('lists issues with labels, assignees and comments, searching by any of the terms', async () => {
-    api.github.listIssues.mockResolvedValue([issue])
+    api.github.listIssues.mockResolvedValue({ issues: [issue], more: false })
     const result = await executeToolCall({ id: 'c', name: 'list_issues', arguments: { terms: 'login, auth', labels: 'bug' } })
     expect(api.github.listIssues).toHaveBeenCalledWith('github.com', 'acme', 'site', {
       state: 'open',
@@ -709,6 +709,31 @@ describe('issues', () => {
       author: undefined
     })
     expect(result).toContain('#5 [open] Login falha — @ana, 2026-12-10 [bug] → @me (2 comentário(s))')
+    expect(result).not.toContain('primeira página')
+  })
+
+  it('says when the list is only the first page', async () => {
+    api.github.listIssues.mockResolvedValue({ issues: [issue], more: true })
+    const result = await executeToolCall({ id: 'c', name: 'list_issues', arguments: {} })
+    expect(result).toContain('só a primeira página')
+  })
+
+  it('reads only the newest comments, and counts the rest', async () => {
+    api.github.getIssue.mockResolvedValue({
+      issue: { ...issue, comments: 45 },
+      comments: Array.from({ length: 30 }, (_, i) => ({ id: i, authorLogin: 'ana', body: `c${i + 15}`, createdAt: '2026-12-11T00:00:00Z' }))
+    })
+    const result = String(await executeToolCall({ id: 'c', name: 'read_issue', arguments: { issue_number: '5' } }))
+    expect(api.github.getIssue).toHaveBeenLastCalledWith('github.com', 'acme', 'site', 5, 30)
+    expect(result).toContain('(45)')
+    expect(result).toMatch(/15/)
+  })
+
+  it('prepares a card from the issue alone, without its comments', async () => {
+    const { prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+    api.github.getIssue.mockResolvedValue({ issue, comments: [] })
+    await prepareToolCall({ id: 'c', name: 'comment_issue', arguments: { issue_number: '5', body: 'oi' } })
+    expect(api.github.getIssue).toHaveBeenLastCalledWith('github.com', 'acme', 'site', 5)
   })
 
   it('closes as not planned, and refuses an issue already in that state', async () => {
@@ -728,6 +753,7 @@ describe('read_ci_failure', () => {
     api.github.getPullRequest.mockResolvedValue({ number: 9, headRef: 'feature', headSha: 'abc1234def' })
     api.github.getCiFailures.mockResolvedValue({
       sha: 'abc1234def',
+      unread: 0,
       pending: ['lint'],
       failures: [
         {
@@ -748,5 +774,14 @@ describe('read_ci_failure', () => {
     expect(result).toContain('- src/a.ts:3 expected 2 to be 3')
     expect(result).toContain('```\n##[error]AssertionError\n```')
     expect(result).toContain('Ainda rodando: lint')
+    expect(result).not.toContain('não foram lidos')
+  })
+
+  it('does not say nothing failed about checks it did not read, and refuses a bad PR number', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    api.github.getCiFailures.mockResolvedValue({ sha: 'abc1234def', pending: [], failures: [], unread: 120 })
+    const result = String(await executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { ref: 'main' } }))
+    expect(result).toContain('mais 120 checks que não foram lidos')
+    await expect(executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { pull_request_number: '7.5' } })).rejects.toThrow(/pull_request_number/)
   })
 })

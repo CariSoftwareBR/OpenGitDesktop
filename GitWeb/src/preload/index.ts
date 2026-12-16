@@ -59,6 +59,7 @@ import type {
   Issue,
   IssueCloseReason,
   IssueFilters,
+  IssueList,
   IssueState,
   ForkResult,
   ForkSource,
@@ -374,10 +375,10 @@ const api = {
       author?: string,
       state?: PullRequestState
     ): Promise<PullRequestSearchHit[]> => invoke('github:searchPullRequests', host, owner, repo, terms, author, state),
-    listIssues: (host: string, owner: string, repo: string, filters: IssueFilters): Promise<Issue[]> =>
+    listIssues: (host: string, owner: string, repo: string, filters: IssueFilters): Promise<IssueList> =>
       invoke('github:listIssues', host, owner, repo, filters),
-    getIssue: (host: string, owner: string, repo: string, number: number): Promise<{ issue: Issue; comments: PullRequestComment[] }> =>
-      invoke('github:getIssue', host, owner, repo, number),
+    getIssue: (host: string, owner: string, repo: string, number: number, lastComments?: number): Promise<{ issue: Issue; comments: PullRequestComment[] }> =>
+      invoke('github:getIssue', host, owner, repo, number, lastComments),
     createIssue: (host: string, owner: string, repo: string, input: CreateIssueInput): Promise<Issue> =>
       invoke('github:createIssue', host, owner, repo, input),
     setIssueState: (host: string, owner: string, repo: string, number: number, state: IssueState, reason?: IssueCloseReason): Promise<void> =>

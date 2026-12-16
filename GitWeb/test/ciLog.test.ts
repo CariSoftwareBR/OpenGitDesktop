@@ -23,6 +23,15 @@ describe('ciLogExcerpt', () => {
     expect(excerpt).not.toContain('Post job cleanup')
   })
 
+  it('keeps what follows a last real error when the runner never wrote its exit line', () => {
+    const log = [stamp('##[error]Unhandled exception'), stamp('   at Main()'), stamp('   at Run()'), ...Array.from({ length: 60 }, (_, i) => stamp(`tail ${i}`))].join('\n')
+    const excerpt = ciLogExcerpt(log)
+    expect(excerpt).toContain('##[error]Unhandled exception\n   at Main()\n   at Run()')
+    expect(excerpt).toContain('tail 37')
+    expect(excerpt).not.toContain('tail 38')
+    expect(excerpt.endsWith('\n…')).toBe(true)
+  })
+
   it('takes the end of a log with no error marker, and the end when it is too long', () => {
     expect(ciLogExcerpt([stamp('a'), stamp('b'), ''].join('\n'))).toBe('a\nb')
     const long = ciLogExcerpt(Array.from({ length: 50 }, (_, i) => `line ${i} ${'x'.repeat(40)}`).join('\n'), 100)

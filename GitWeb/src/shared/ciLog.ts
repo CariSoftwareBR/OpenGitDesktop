@@ -13,13 +13,15 @@ export function isExitCodeNotice(text: string): boolean {
   return EXIT_CODE.test(text)
 }
 const LINES_BEFORE = 120
+/** After a real error, what follows it (a stack trace, a test's output) until the runner's own exit line. */
+const LINES_AFTER = 40
 const DEFAULT_MAX_CHARS = 6000
 
 /**
  * The lines leading up to the job's last real error (not the runner's "exit
- * code" line), through the end of the error block. Without an error marker,
- * the end of the log. Over `maxChars`, the end is kept: that is where the
- * error is.
+ * code" line), through the end of the error block, and the lines after it up
+ * to the exit line. Without an error marker, the end of the log. Over
+ * `maxChars`, the end is kept: that is where the error is.
  */
 export function ciLogExcerpt(log: string, maxChars = DEFAULT_MAX_CHARS): string {
   const lines = log
@@ -32,13 +34,16 @@ export function ciLogExcerpt(log: string, maxChars = DEFAULT_MAX_CHARS): string 
   const real = errors.filter((i) => !isExitCodeNotice(lines[i]))
   const anchor = real.length > 0 ? real[real.length - 1] : (errors[errors.length - 1] ?? lines.length - 1)
   const start = Math.max(0, anchor - LINES_BEFORE)
-  const end = errors.length > 0 ? errors[errors.length - 1] + 1 : lines.length
+  const last = errors[errors.length - 1]
+  // A log the runner closed ends on its exit line; one cut short (a killed runner) keeps what came after the error.
+  const end = last === undefined ? lines.length : isExitCodeNotice(lines[last]) ? last + 1 : Math.min(lines.length, last + 1 + LINES_AFTER)
 
   let text = lines.slice(start, end).join('\n')
   let cut = start > 0
+  const cutAfter = end < lines.length && !(last !== undefined && isExitCodeNotice(lines[last]))
   if (text.length > maxChars) {
     text = text.slice(text.length - maxChars)
     cut = true
   }
-  return cut ? `…\n${text}` : text
+  return `${cut ? '…\n' : ''}${text}${cutAfter ? '\n…' : ''}`
 }

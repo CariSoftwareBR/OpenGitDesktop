@@ -22,13 +22,19 @@ interface CollaboratorStoreState {
 
   /** true when the list of the repository on screen was read now (by this read or a newer one that took over); false when it could not be. */
   load: () => Promise<boolean>
-  /** Resolves true when the person was invited or added, so the view can clear the field. */
-  add: (input: string, role?: RepositoryRole) => Promise<boolean>
-  remove: (login: string) => Promise<void>
-  cancelInvitation: (id: number, login: string) => Promise<void>
-  changeRole: (login: string, role: RepositoryRole) => Promise<void>
+  /** A refused username sets fieldError and resolves null; the view clears the field once it is done. */
+  add: (input: string, role?: RepositoryRole) => Promise<WriteOutcome>
+  remove: (login: string) => Promise<WriteOutcome>
+  cancelInvitation: (id: number, login: string) => Promise<WriteOutcome>
+  changeRole: (login: string, role: RepositoryRole) => Promise<WriteOutcome>
   clearFieldError: () => void
 }
+
+/**
+ * What one write did, as its own result rather than the shared banner another write may have changed:
+ * done with its message, failed with why, or null when it never started (no repository, or another write running).
+ */
+export type WriteOutcome = { done: string } | { failed: string } | null
 
 /** What one write needs: where it goes, and how to record its outcome once it lands. */
 interface WriteScope {
@@ -83,9 +89,9 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
    * user may have moved on by the time it lands, so the list is only touched if
    * it is still this session's, and a banner about another repository names it.
    */
-  async function save(write: (scope: WriteScope) => Promise<void>): Promise<boolean> {
+  async function save(write: (scope: WriteScope) => Promise<void>): Promise<WriteOutcome> {
     const { remote, user } = usePullRequestStore.getState()
-    if (!remote || !user || get().isSaving) return false
+    if (!remote || !user || get().isSaving) return null
     const key = sessionKeyOf(remote, user.login)
     const describe = (message: string): string =>
       currentSessionKey() === key ? message : `${remote.owner}/${remote.repo}: ${message}`
@@ -93,17 +99,22 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
     loadGeneration++
     set({ isSaving: true, isLoading: false })
     usePullRequestStore.setState({ error: null, successMessage: null })
+    let done = ''
     try {
       await write({
         remote,
         patch: (change) =>
           set((state) => (state.sessionKey === key && state.data ? { data: { ...state.data, ...change(state.data) } } : {})),
-        reportSuccess: (message) => usePullRequestStore.setState({ successMessage: describe(message) })
+        reportSuccess: (message) => {
+          done = describe(message)
+          usePullRequestStore.setState({ successMessage: done })
+        }
       })
-      return true
+      return { done }
     } catch (err) {
-      usePullRequestStore.setState({ error: describe(describeError(err)) })
-      return false
+      const failed = describe(describeError(err))
+      usePullRequestStore.setState({ error: failed })
+      return { failed }
     } finally {
       set({ isSaving: false })
     }
@@ -159,7 +170,7 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
       const checked = checkNewCollaborator(input, get().data)
       if ('error' in checked) {
         set({ fieldError: checked.error })
-        return false
+        return null
       }
       const { login } = checked
 
@@ -193,7 +204,7 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
       const t = getT().collaborators
       // On an organization, a team or the org itself can still grant access this call can't see.
       const isOrg = get().data?.ownerKind === 'org'
-      await save(async ({ remote, patch, reportSuccess }) => {
+      return save(async ({ remote, patch, reportSuccess }) => {
         await window.api.github.removeCollaborator(remote.host, remote.owner, remote.repo, login)
         patch((current) => ({ collaborators: current.collaborators.filter((c) => c.login !== login) }))
         reportSuccess(isOrg ? t.directAccessRemoved(login) : t.removed(login))
@@ -201,7 +212,7 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
     },
 
     cancelInvitation: async (id, login) => {
-      await save(async ({ remote, patch, reportSuccess }) => {
+      return save(async ({ remote, patch, reportSuccess }) => {
         await window.api.github.cancelRepositoryInvitation(remote.host, remote.owner, remote.repo, id)
         patch((current) => ({ invitations: current.invitations.filter((i) => i.id !== id) }))
         reportSuccess(getT().collaborators.inviteCancelled(login))
@@ -209,7 +220,7 @@ export const useCollaboratorStore = create<CollaboratorStoreState>((set, get) =>
     },
 
     changeRole: async (login, role) => {
-      await save(async ({ remote, patch, reportSuccess }) => {
+      return save(async ({ remote, patch, reportSuccess }) => {
         const t = getT().collaborators
         const result = await window.api.github.addCollaborator(remote.host, remote.owner, remote.repo, login, role)
         if (result.kind === 'invited') {

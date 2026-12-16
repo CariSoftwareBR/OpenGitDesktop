@@ -102,6 +102,12 @@ export interface Issue {
   htmlUrl: string
 }
 
+/** A page of issues; `more` when GitHub has others past it. */
+export interface IssueList {
+  issues: Issue[]
+  more: boolean
+}
+
 export interface IssueFilters {
   state: IssueState | 'all'
   /** Words to find in the title or body: any of them. */
@@ -140,6 +146,8 @@ export interface CiFailureReport {
   /** Checks still queued or running. */
   pending: string[]
   failures: CheckFailure[]
+  /** Checks on the commit beyond the pages read: a report with none failed is then not the whole story. */
+  unread: number
 }
 
 /** A check run or a commit status on the PR's head commit, in one shape. */

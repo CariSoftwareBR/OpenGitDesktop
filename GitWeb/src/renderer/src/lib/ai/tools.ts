@@ -26,7 +26,7 @@ import {
   type RepositoryRole,
   type RepositorySearchSort
 } from '../../../../shared/github'
-import { checkNewCollaborator, sessionKeyOf, useCollaboratorStore } from '../../store/collaboratorStore'
+import { checkNewCollaborator, sessionKeyOf, useCollaboratorStore, type WriteOutcome } from '../../store/collaboratorStore'
 import type { InboxStoreState as InboxState } from '../../store/inboxStore'
 import { searchTerms } from '../../../../shared/historySearch'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
@@ -483,18 +483,16 @@ function requireLogin(input: string | undefined): string {
   return login
 }
 
-/**
- * The store records a write's outcome in the pull request store's banners
- * instead of throwing it: this turns them back into a result or an error.
- */
-async function collaboratorWrite(write: () => Promise<void>): Promise<string> {
-  usePullRequestStore.setState({ error: null, successMessage: null })
-  await write()
-  const { error, successMessage } = usePullRequestStore.getState()
-  if (error) throw new Error(error)
-  if (!successMessage) throw new Error(getT().tools.collabFailed)
-  return successMessage
+/** A collaborator write's own outcome as the tool's result, or its error. */
+async function collaboratorWrite(write: () => Promise<WriteOutcome>): Promise<string> {
+  const outcome = await write()
+  if (!outcome) throw new Error(useCollaboratorStore.getState().fieldError ?? getT().tools.collabNotStarted)
+  if ('failed' in outcome) throw new Error(outcome.failed)
+  return outcome.done
 }
+
+/** read_issue shows the newest comments of a long conversation, and only those are read. */
+const SHOWN_ISSUE_COMMENTS = 30
 
 function issueNumberArg(raw: string | undefined): number {
   const number = Number(raw)
@@ -2655,11 +2653,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (!fresh) {
         throw new Error(t.collabListStale(useCollaboratorStore.getState().loadError ?? usePullRequestStore.getState().error ?? t.collabFailed))
       }
-      if (!(await collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined))) {
-        // The store keeps a refusal for the screen's field and a failure for the shell's banner instead of throwing them.
-        throw new Error(useCollaboratorStore.getState().fieldError ?? usePullRequestStore.getState().error ?? t.collabFailed)
-      }
-      return usePullRequestStore.getState().successMessage ?? getT().collaborators.invited(a.username)
+      return collaboratorWrite(() => collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined))
     }
 
     case 'change_collaborator_role':
@@ -2688,9 +2682,13 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         forkName = fork.fullName
       }
       if (!a.destination) return t.forkCreated(forkName)
+      useRepoStore.setState({ error: null })
       const outcome = await repo.cloneRepository(cloneFrom, a.destination, { upstreamUrl, upstreamBranch })
       // The fork exists from here on: a failed clone is retried as a clone of it, never as a second fork.
       if (outcome !== 'ok') throw new Error(t.forkCloneFailed(forkName, outcome === 'cancelled' ? t.cloneCancelled : (useRepoStore.getState().error ?? t.cloneFailed)))
+      // The clone worked; linking the original is reported on the banner when it didn't.
+      const upstreamError = useRepoStore.getState().error
+      if (upstreamError) return t.forkClonedNoUpstream(forkName, displayFolder(a.destination), upstreamError)
       return t.forkCloned(forkName, displayFolder(a.destination))
     }
 
@@ -2700,19 +2698,20 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       for (const login of [a.assignee, a.author]) {
         if (login?.trim() && !isGitHubLogin(login.trim().replace(/^@/, ''))) throw new Error(getT().main.github.invalidLogin(login))
       }
-      const issues = await window.api.github.listIssues(host, owner, repoName, {
+      const { issues, more } = await window.api.github.listIssues(host, owner, repoName, {
         state,
         terms: listArg(a.terms),
         labels: a.labels?.trim() || undefined,
         assignee: a.assignee?.trim().replace(/^@/, '') || undefined,
         author: a.author?.trim().replace(/^@/, '') || undefined
       })
-      return issues.length === 0 ? t.issuesNone : [t.issuesHeader(issues.length), ...issues.map(issueLine)].join('\n')
+      if (issues.length === 0) return t.issuesNone
+      return [t.issuesHeader(issues.length), ...issues.map(issueLine), ...(more ? [t.issuesMore] : [])].join('\n')
     }
 
     case 'read_issue': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
-      const { issue, comments } = await window.api.github.getIssue(host, owner, repoName, issueNumberArg(a.issue_number))
+      const { issue, comments } = await window.api.github.getIssue(host, owner, repoName, issueNumberArg(a.issue_number), SHOWN_ISSUE_COMMENTS)
       const lines = [
         issueLine(issue),
         ...(issue.state === 'closed' && issue.stateReason ? [t.issueClosedAs(issue.stateReason)] : []),
@@ -2721,10 +2720,11 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         t.descriptionHeader,
         issue.body ? truncate(issue.body.trim(), 4000) : t.noDescription,
         '',
-        t.commentsHeader(comments.length)
+        t.commentsHeader(issue.comments)
       ]
-      for (const c of comments.slice(-30)) lines.push(`- ${c.authorLogin}, ${c.createdAt.slice(0, 10)}: ${truncate(c.body.replace(/\s+/g, ' ').trim(), 600)}`)
-      if (comments.length > 30) lines.push(t.olderComments(comments.length - 30))
+      const shown = comments.slice(-SHOWN_ISSUE_COMMENTS)
+      for (const c of shown) lines.push(`- ${c.authorLogin}, ${c.createdAt.slice(0, 10)}: ${truncate(c.body.replace(/\s+/g, ' ').trim(), 600)}`)
+      if (issue.comments > shown.length) lines.push(t.olderComments(issue.comments - shown.length))
       return lines.join('\n')
     }
 
@@ -2753,8 +2753,10 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { host, owner, repo: repoName } = requireGitHubRemote()
       let ref: string
       let what: string
-      if (Number(a.pull_request_number)) {
-        const prData = await window.api.github.getPullRequest(host, owner, repoName, Number(a.pull_request_number))
+      if (a.pull_request_number?.trim()) {
+        const number = Number(a.pull_request_number)
+        if (!Number.isInteger(number) || number <= 0) throw new Error(t.paramRequired('pull_request_number'))
+        const prData = await window.api.github.getPullRequest(host, owner, repoName, number)
         ref = prData.headSha
         what = `PR #${prData.number} (${prData.headRef})`
       } else {
@@ -2776,6 +2778,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         else if (!f.summary && f.annotations.length === 0) lines.push(t.ciNoDetails)
       }
       if (report.pending.length > 0) lines.push('', t.ciPending(report.pending.join(', ')))
+      if (report.unread > 0) lines.push('', t.ciUnread(report.unread))
       return lines.join('\n')
     }
 

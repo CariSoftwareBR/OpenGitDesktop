@@ -821,7 +821,7 @@ function installBrowserApiStub(): void {
             (!author || pr.authorLogin === author) &&
             (terms.length === 0 || terms.some((t) => pr.title.toLowerCase().includes(t)))
         ),
-      listIssues: async () => [],
+      listIssues: async () => ({ issues: [], more: false }),
       getIssue: async () => {
         throw new Error(GITHUB_UNAVAILABLE)
       },
@@ -831,7 +831,7 @@ function installBrowserApiStub(): void {
       setIssueState: async () => {
         throw new Error(GITHUB_UNAVAILABLE)
       },
-      getCiFailures: async (_host, _owner, _repo, ref) => ({ sha: ref, pending: [], failures: [] }),
+      getCiFailures: async (_host, _owner, _repo, ref) => ({ sha: ref, pending: [], failures: [], unread: 0 }),
       // The demo history's first commit came in through the first demo PR.
       pullRequestsForCommit: async (_host, _owner, _repo, sha) => (demoGithub() && sha === demoGraph[0]?.hash ? DEMO_PRS.slice(0, 1) : []),
       getPullRequest: async (_host, _owner, _repo, number) => {

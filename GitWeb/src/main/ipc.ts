@@ -497,7 +497,9 @@ export function registerIpcHandlers(): void {
   handle('github:listIssues', (_e, host: string, owner: string, repo: string, filters: IssueFilters) =>
     githubApi.listIssues(host, owner, repo, filters)
   )
-  handle('github:getIssue', (_e, host: string, owner: string, repo: string, number: number) => githubApi.getIssue(host, owner, repo, number))
+  handle('github:getIssue', (_e, host: string, owner: string, repo: string, number: number, lastComments?: number) =>
+    githubApi.getIssue(host, owner, repo, number, lastComments)
+  )
   handle('github:createIssue', (_e, host: string, owner: string, repo: string, input: CreateIssueInput) =>
     githubApi.createIssue(host, owner, repo, input)
   )

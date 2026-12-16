@@ -624,6 +624,7 @@ const ptBR = {
   collabFailed: 'Não deu para concluir a mudança de acesso.',
   collabRemoteChanged: (approved: string) =>
     `O repositório aberto não é mais ${approved}, o do cartão aprovado. Nada foi mudado no GitHub; abra ${approved} e peça de novo.`,
+  collabNotStarted: 'A mudança não foi feita: outra mudança de acesso estava em andamento ou não há repositório do GitHub aberto. Tente de novo.',
   collabNoRoles: 'Este é um repositório pessoal: no GitHub ele não tem papéis, todo colaborador pode escrever.',
   collabNotCollaborator: (login: string) => `@${login} não é colaborador deste repositório. Para dar acesso, use add_collaborator.`,
   collabLocked: {
@@ -650,12 +651,15 @@ const ptBR = {
   forkStars: (n: number) => `${n} estrelas`,
   forkUpstream: 'Remote upstream',
   forkNoClone: 'Não clonar, só criar o fork',
-  forkCreated: (name: string) => `Fork criado: https://github.com/${name}`,
+  forkCreated: (name: string) => `Fork pronto (o GitHub devolve o que já existia, se houver): https://github.com/${name}`,
+  forkClonedNoUpstream: (name: string, folder: string, error: string) =>
+    `Fork ${name} clonado em ${folder} e aberto no app, mas SEM o original como upstream: ${error}`,
   forkCloned: (name: string, folder: string) => `Fork ${name} clonado em ${folder}, com o original como upstream, e aberto no app.`,
   forkCloneFailed: (name: string, reason: string) =>
     `O fork ${name} existe no GitHub, mas o clone não terminou: ${reason}. Para tentar de novo, chame fork_repository outra vez: ele clona o fork que já existe.`,
   issuesNone: 'Nenhuma issue com esses filtros.',
   issuesHeader: (n: number) => `Issues (${n}, da mais nova):`,
+  issuesMore: '(Tem mais issues além destas: esta é só a primeira página. Filtre por termos, rótulo, autor ou responsável para achar as outras.)',
   issueComments: (n: number) => `${n} comentário(s)`,
   issueClosedAs: (reason: string) => `Fechada como: ${reason}`,
   olderComments: (n: number) => `(+${n} comentários mais antigos não mostrados)`,
@@ -676,6 +680,7 @@ const ptBR = {
   issueStateChanged: (number: number, closed: boolean) => `Issue #${number} ${closed ? 'fechada' : 'reaberta'}.`,
   ciHeader: (what: string, sha: string) => `Checks de ${what}, commit ${sha}:`,
   ciNoFailures: 'Nenhum check falhou nesse commit.',
+  ciUnread: (n: number) => `Atenção: o commit tem mais ${n} check${n === 1 ? '' : 's'} que não foram lidos; abra o commit no GitHub para ver todos.`,
   ciFailedSteps: (steps: string) => `Passos que falharam: ${steps}`,
   ciAnnotations: 'Erros apontados nos arquivos:',
   ciLogHeader: 'Trecho do log em volta do erro:',
@@ -1308,6 +1313,7 @@ const en: M = {
   collabFailed: 'Could not finish the access change.',
   collabRemoteChanged: (approved) =>
     `The open repository is no longer ${approved}, the one on the approved card. Nothing was changed on GitHub; open ${approved} and ask again.`,
+  collabNotStarted: 'Nothing was changed: another access change was in progress or no GitHub repository is open. Try again.',
   collabNoRoles: 'This is a personal repository: on GitHub it has no roles, every collaborator can write.',
   collabNotCollaborator: (login) => `@${login} is not a collaborator on this repository. To give access, use add_collaborator.`,
   collabLocked: {
@@ -1333,12 +1339,14 @@ const en: M = {
   forkStars: (n) => `${n} stars`,
   forkUpstream: 'Upstream remote',
   forkNoClone: 'Do not clone, only create the fork',
-  forkCreated: (name) => `Fork created: https://github.com/${name}`,
+  forkCreated: (name) => `Fork ready (GitHub hands back the existing one, if any): https://github.com/${name}`,
+  forkClonedNoUpstream: (name, folder, error) => `Fork ${name} cloned into ${folder} and opened in the app, but WITHOUT the original as upstream: ${error}`,
   forkCloned: (name, folder) => `Fork ${name} cloned into ${folder}, with the original as upstream, and opened in the app.`,
   forkCloneFailed: (name, reason) =>
     `The fork ${name} exists on GitHub, but the clone did not finish: ${reason}. To try again, call fork_repository again: it clones the existing fork.`,
   issuesNone: 'No issues match these filters.',
   issuesHeader: (n) => `Issues (${n}, newest first):`,
+  issuesMore: '(There are more issues than these: this is only the first page. Filter by terms, label, author or assignee to find the others.)',
   issueComments: (n) => `${n} comment(s)`,
   issueClosedAs: (reason) => `Closed as: ${reason}`,
   olderComments: (n) => `(+${n} older comments not shown)`,
@@ -1359,6 +1367,7 @@ const en: M = {
   issueStateChanged: (number, closed) => `Issue #${number} ${closed ? 'closed' : 'reopened'}.`,
   ciHeader: (what, sha) => `Checks of ${what}, commit ${sha}:`,
   ciNoFailures: 'No check failed on this commit.',
+  ciUnread: (n) => `Note: the commit has ${n} more check${n === 1 ? '' : 's'} that were not read; open the commit on GitHub to see them all.`,
   ciFailedSteps: (steps) => `Failed steps: ${steps}`,
   ciAnnotations: 'Errors pinned to files:',
   ciLogHeader: 'Log around the error:',
@@ -1999,6 +2008,7 @@ const es: M = {
   collabFailed: 'No se pudo completar el cambio de acceso.',
   collabRemoteChanged: (approved) =>
     `El repositorio abierto ya no es ${approved}, el de la tarjeta aprobada. No se cambió nada en GitHub; abre ${approved} y pídelo de nuevo.`,
+  collabNotStarted: 'No se cambió nada: había otro cambio de acceso en curso o no hay un repositorio de GitHub abierto. Inténtalo de nuevo.',
   collabNoRoles: 'Es un repositorio personal: en GitHub no tiene roles, todo colaborador puede escribir.',
   collabNotCollaborator: (login) => `@${login} no es colaborador de este repositorio. Para darle acceso, usa add_collaborator.`,
   collabLocked: {
@@ -2024,12 +2034,14 @@ const es: M = {
   forkStars: (n) => `${n} estrellas`,
   forkUpstream: 'Remote upstream',
   forkNoClone: 'No clonar, solo crear el fork',
-  forkCreated: (name) => `Fork creado: https://github.com/${name}`,
+  forkCreated: (name) => `Fork listo (GitHub devuelve el que ya existía, si lo hay): https://github.com/${name}`,
+  forkClonedNoUpstream: (name, folder, error) => `Fork ${name} clonado en ${folder} y abierto en la app, pero SIN el original como upstream: ${error}`,
   forkCloned: (name, folder) => `Fork ${name} clonado en ${folder}, con el original como upstream, y abierto en la app.`,
   forkCloneFailed: (name, reason) =>
     `El fork ${name} existe en GitHub, pero el clon no terminó: ${reason}. Para reintentar, llama de nuevo a fork_repository: clona el fork existente.`,
   issuesNone: 'Ninguna issue con esos filtros.',
   issuesHeader: (n) => `Issues (${n}, de la más nueva):`,
+  issuesMore: '(Hay más issues además de estas: es solo la primera página. Filtra por términos, etiqueta, autor o responsable para encontrar las demás.)',
   issueComments: (n) => `${n} comentario(s)`,
   issueClosedAs: (reason) => `Cerrada como: ${reason}`,
   olderComments: (n) => `(+${n} comentarios más antiguos no mostrados)`,
@@ -2050,6 +2062,7 @@ const es: M = {
   issueStateChanged: (number, closed) => `Issue #${number} ${closed ? 'cerrada' : 'reabierta'}.`,
   ciHeader: (what, sha) => `Checks de ${what}, commit ${sha}:`,
   ciNoFailures: 'Ningún check falló en ese commit.',
+  ciUnread: (n) => `Atención: el commit tiene ${n} check${n === 1 ? '' : 's'} más que no se leyeron; abre el commit en GitHub para verlos todos.`,
   ciFailedSteps: (steps) => `Pasos que fallaron: ${steps}`,
   ciAnnotations: 'Errores señalados en archivos:',
   ciLogHeader: 'Parte del log alrededor del error:',

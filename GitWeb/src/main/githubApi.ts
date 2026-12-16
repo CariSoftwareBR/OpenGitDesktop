@@ -23,6 +23,7 @@ import type {
   Issue,
   IssueCloseReason,
   IssueFilters,
+  IssueList,
   IssueState,
   MergeMethod,
   PullRequest,
@@ -761,13 +762,20 @@ export async function listPullRequestComments(
 }
 
 /** The conversation of an issue or a pull request: both are issues to GitHub. */
+interface ApiIssueComment {
+  id: number
+  user: { login: string } | null
+  body: string
+  created_at: string
+}
+
+function toIssueComment(c: ApiIssueComment): PullRequestComment {
+  return { id: c.id, authorLogin: c.user?.login ?? '', body: c.body, createdAt: c.created_at }
+}
+
 async function readIssueComments(host: string, owner: string, repo: string, number: number, token: string): Promise<PullRequestComment[]> {
-  const comments = await requestAll<{ id: number; user: { login: string } | null; body: string; created_at: string }>(
-    host,
-    `${repositoryPath(owner, repo)}/issues/${number}/comments?per_page=100`,
-    token
-  )
-  return comments.map((c) => ({ id: c.id, authorLogin: c.user?.login ?? '', body: c.body, createdAt: c.created_at }))
+  const comments = await requestAll<ApiIssueComment>(host, `${repositoryPath(owner, repo)}/issues/${number}/comments?per_page=100`, token)
+  return comments.map(toIssueComment)
 }
 
 /** Posts on the conversation of a pull request or an issue: GitHub has one endpoint for both. */
@@ -1062,7 +1070,7 @@ const ISSUE_PAGE = 50
  * way to match words; otherwise the list endpoint. Both count pull requests as
  * issues, and those are left out.
  */
-export async function listIssues(host: string, owner: string, repo: string, filters: IssueFilters): Promise<Issue[]> {
+export async function listIssues(host: string, owner: string, repo: string, filters: IssueFilters): Promise<IssueList> {
   const token = await requireToken(host)
   for (const login of [filters.assignee, filters.author]) {
     if (login && !isGitHubLogin(login)) throw new Error(tMain().github.invalidLogin(login))
@@ -1075,30 +1083,47 @@ export async function listIssues(host: string, owner: string, repo: string, filt
     for (const label of labels) parts.push(`label:"${label.replace(/"/g, '')}"`)
     if (filters.assignee) parts.push(`assignee:${filters.assignee}`)
     if (filters.author) parts.push(`author:${filters.author}`)
-    const found = await request<{ items: ApiIssue[] }>(
+    const found = await request<{ total_count: number; items: ApiIssue[] }>(
       host,
       `/search/issues?q=${encodeURIComponent(parts.join(' '))}&sort=created&order=desc&per_page=${ISSUE_PAGE}`,
       token
     )
-    return found.items.map(toIssue)
+    return { issues: found.items.map(toIssue), more: found.total_count > found.items.length }
   }
   const params = new URLSearchParams({ state: filters.state, per_page: String(ISSUE_PAGE), sort: 'created', direction: 'desc' })
   if (labels.length > 0) params.set('labels', labels.join(','))
   if (filters.assignee) params.set('assignee', filters.assignee)
   if (filters.author) params.set('creator', filters.author)
   const list = await request<ApiIssue[]>(host, `${repositoryPath(owner, repo)}/issues?${params}`, token)
-  return list.filter((issue) => !issue.pull_request).map(toIssue)
+  // A full page, even one thinned by the pull requests taken out, may have a next one.
+  return { issues: list.filter((issue) => !issue.pull_request).map(toIssue), more: list.length === ISSUE_PAGE }
 }
 
-/** One issue and its conversation. A number that is a pull request is refused: those have their own tools. */
-export async function getIssue(host: string, owner: string, repo: string, number: number): Promise<{ issue: Issue; comments: PullRequestComment[] }> {
+/**
+ * One issue and up to its `lastComments` newest comments (none by default). A
+ * number that is a pull request is refused: those have their own tools.
+ */
+export async function getIssue(
+  host: string,
+  owner: string,
+  repo: string,
+  number: number,
+  lastComments = 0
+): Promise<{ issue: Issue; comments: PullRequestComment[] }> {
   const token = await requireToken(host)
-  const [issue, comments] = await Promise.all([
-    request<ApiIssue>(host, `${repositoryPath(owner, repo)}/issues/${number}`, token),
-    readIssueComments(host, owner, repo, number, token)
-  ])
+  const issue = await request<ApiIssue>(host, `${repositoryPath(owner, repo)}/issues/${number}`, token)
   if (issue.pull_request) throw new Error(tMain().github.issueIsPullRequest(number))
-  return { issue: toIssue(issue), comments }
+  if (lastComments <= 0 || issue.comments === 0) return { issue: toIssue(issue), comments: [] }
+  // Oldest first, a page at a time: the newest are on the last page, and the one before it when that page is short.
+  const perPage = 100
+  const lastPage = Math.ceil(issue.comments / perPage)
+  const firstPage = Math.max(1, lastPage - Math.ceil(lastComments / perPage))
+  const pages = await Promise.all(
+    Array.from({ length: lastPage - firstPage + 1 }, (_, i) =>
+      request<ApiIssueComment[]>(host, `${repositoryPath(owner, repo)}/issues/${number}/comments?per_page=${perPage}&page=${firstPage + i}`, token)
+    )
+  )
+  return { issue: toIssue(issue), comments: pages.flat().slice(-lastComments).map(toIssueComment) }
 }
 
 export async function createIssue(host: string, owner: string, repo: string, input: CreateIssueInput): Promise<Issue> {
@@ -1127,7 +1152,12 @@ export async function setIssueState(
 
 // --- CI failures --------------------------------------------------------------
 
-const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure'])
+// A cancelled check also leaves the commit red, and saying nothing failed would hide it.
+const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out', 'startup_failure', 'cancelled'])
+/** The log's end is where the error is; a bigger log is cut down to it before it is read line by line. */
+const LOG_TAIL_CHARS = 2_000_000
+/** Pages of check runs read for one commit: past that, the report says it saw only part. */
+const MAX_CHECK_RUN_PAGES = 5
 /** Logs are read for the first few failures only: each one is a download. */
 const MAX_FAILURE_DETAILS = 3
 const MAX_ANNOTATIONS = 20
@@ -1145,7 +1175,8 @@ async function readJobLog(host: string, owner: string, repo: string, jobId: numb
   if (!response.ok) {
     throw new GitHubApiError(response.status === 404 || response.status === 410 ? tMain().github.ciLogGone : tMain().github.requestRejected(response.status), response.status)
   }
-  return response.text()
+  const log = await response.text()
+  return log.length > LOG_TAIL_CHARS ? log.slice(log.length - LOG_TAIL_CHARS) : log
 }
 
 async function describeFailedRun(host: string, owner: string, repo: string, run: ApiCheckRun, token: string, withDetails: boolean): Promise<CheckFailure> {
@@ -1157,10 +1188,11 @@ async function describeFailedRun(host: string, owner: string, repo: string, run:
   // Each part is allowed to fail on its own: a token without Actions access still gets the annotations.
   const [annotations, job, log] = await Promise.allSettled([
     run.output?.annotations_count
-      ? request<{ path: string; start_line: number | null; annotation_level: string; message: string }[]>(
+      ? requestAll<{ path: string; start_line: number | null; annotation_level: string; message: string }>(
           host,
-          `${base}/check-runs/${run.id}/annotations?per_page=50`,
-          token
+          `${base}/check-runs/${run.id}/annotations?per_page=100`,
+          token,
+          3
         )
       : Promise.resolve([]),
     // An Actions check run has the same id as its job.
@@ -1190,11 +1222,22 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
   const token = await requireToken(host)
   const base = repositoryPath(owner, repo)
   const path = encodeURIComponent(ref)
-  const [runs, statuses] = await Promise.all([
-    request<{ check_runs: ApiCheckRun[] }>(host, `${base}/commits/${path}/check-runs?per_page=100`, token),
-    request<{ sha: string; statuses: ApiCommitStatus[] }>(host, `${base}/commits/${path}/status?per_page=100`, token)
+  const readRuns = async (): Promise<{ runs: ApiCheckRun[]; total: number }> => {
+    const runs: ApiCheckRun[] = []
+    let total = 0
+    for (let page = 1; page <= MAX_CHECK_RUN_PAGES; page++) {
+      const found = await request<{ total_count: number; check_runs: ApiCheckRun[] }>(host, `${base}/commits/${path}/check-runs?per_page=100&page=${page}`, token)
+      total = found.total_count
+      runs.push(...found.check_runs)
+      if (found.check_runs.length < 100 || runs.length >= total) break
+    }
+    return { runs, total }
+  }
+  const [checks, statuses] = await Promise.all([
+    readRuns(),
+    request<{ sha: string; total_count: number; statuses: ApiCommitStatus[] }>(host, `${base}/commits/${path}/status?per_page=100`, token)
   ])
-  const latest = latestCheckRuns(runs.check_runs)
+  const latest = latestCheckRuns(checks.runs)
   const failedRuns = latest.filter((r) => r.status === 'completed' && r.conclusion !== null && FAILED_CONCLUSIONS.has(r.conclusion))
   const failures = await Promise.all(failedRuns.map((r, i) => describeFailedRun(host, owner, repo, r, token, i < MAX_FAILURE_DETAILS)))
   for (const s of statuses.statuses) {
@@ -1207,7 +1250,8 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
       ...latest.filter((r) => r.status !== 'completed').map((r) => r.name),
       ...statuses.statuses.filter((s) => s.state === 'pending').map((s) => s.context)
     ],
-    failures
+    failures,
+    unread: Math.max(0, checks.total - checks.runs.length) + Math.max(0, (statuses.total_count ?? 0) - statuses.statuses.length)
   }
 }
 
