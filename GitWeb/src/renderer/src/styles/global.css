@@ -2869,13 +2869,15 @@
     animation-delay: 220ms;
   }
 
-  /* Gitin on the right edge while the chat is closed. */
+  /* Gitin in the work area while the chat is closed: its corner by default,
+     wherever the user dragged it otherwise (AssistantEdge sets --orb-right/--orb-bottom). */
   .edge-orb {
     /* Own layer, so a moving part never nudges as its animation ends (see .gitin). */
     will-change: transform, translate, scale;
     position: absolute;
-    right: 18px;
-    bottom: 22px;
+    /* Its corner; keep in step with ORB_HOME (lib/orbPosition.ts). */
+    right: var(--orb-right, 18px);
+    bottom: var(--orb-bottom, 22px);
     z-index: 20;
     display: grid;
     place-items: center;
@@ -2883,10 +2885,11 @@
     cursor: pointer;
     touch-action: none;
     user-select: none;
-    transform: translateX(calc(var(--pull, 0px) * -1));
     scale: var(--orb-scale, 1);
+    /* Going back to its corner, or inside a smaller window, it glides there. */
     transition:
-      transform 560ms cubic-bezier(0.32, 0.72, 0, 1),
+      right 560ms cubic-bezier(0.32, 0.72, 0, 1),
+      bottom 560ms cubic-bezier(0.32, 0.72, 0, 1),
       scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
     animation:
       gitin-in 760ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards,
@@ -2896,14 +2899,13 @@
     outline: 2px solid var(--color-focus-border);
     outline-offset: 4px;
   }
-  .edge-orb[data-pulling] {
+  /* Picked up: it follows the pointer at once, a little bigger. */
+  .edge-orb[data-dragging] {
     cursor: grabbing;
+    --orb-scale: 1.08;
     transition: scale 420ms cubic-bezier(0.32, 0.72, 0, 1);
   }
-  .edge-orb[data-ready] {
-    --orb-scale: 1.08;
-  }
-  .edge-orb:active:not([data-pulling]) {
+  .edge-orb:active:not([data-dragging]) {
     --orb-scale: 0.9;
   }
   /* Hidden while the chat is open; it reappears at once when the sheet has folded back into it. */
@@ -2927,6 +2929,11 @@
       0 8px 20px -8px rgb(0 0 0 / 0.7);
     animation: pop 420ms var(--ease-out-expo) backwards;
     pointer-events: none;
+  }
+  .edge-orb[data-side='left'] .gitin-typing {
+    right: auto;
+    left: calc(100% + 8px);
+    border-radius: 11px 11px 11px 3px;
   }
   .gitin-typing span {
     width: 4px;

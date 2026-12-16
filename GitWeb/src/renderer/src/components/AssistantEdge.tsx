@@ -1,11 +1,12 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { countPendingGates, useAiStore, type ChatUiMessage } from '../store/aiStore'
 import { useT } from '../lib/i18n'
 import { prefersReducedMotion } from '../lib/disintegrate'
+import { clampOrb, dropOrb, loadOrbPosition, ORB_HOME, saveOrbPosition, type Box, type OrbPosition } from '../lib/orbPosition'
 import { GitinFace, useGitinLife, useGitinMood, useGitinStatus } from './Gitin'
 
-/** Pull distance at which letting go opens the chat. */
-const OPEN_PULL = 52
+/** How far the pointer must move before a press becomes a drag (and stops being a click). */
+const DRAG_START = 4
 
 const SPRING = 'cubic-bezier(0.32, 0.72, 0, 1)'
 const EXPO = 'cubic-bezier(0.16, 1, 0.3, 1)'
@@ -26,6 +27,13 @@ function revealFrames(sheet: HTMLElement, orb: HTMLElement | null): [Keyframe, K
   return [{ clipPath: `circle(${o.width / 2}px at ${cx}px ${cy}px)` }, { clipPath: `circle(${r}px at ${cx}px ${cy}px)` }]
 }
 
+/** The work area the orb moves in (its offset parent) and the orb's own size. */
+function measure(orb: HTMLElement | null): { area: Box; orb: Box } | null {
+  const area = orb?.offsetParent
+  if (!orb || !(area instanceof HTMLElement)) return null
+  return { area: { width: area.clientWidth, height: area.clientHeight }, orb: { width: orb.offsetWidth, height: orb.offsetHeight } }
+}
+
 interface Props {
   /** The chat is open over the work (not pinned beside it). */
   open: boolean
@@ -35,9 +43,10 @@ interface Props {
 }
 
 /**
- * Gitin on the right edge of the work area while the chat is closed, and the
- * sheet the chat opens in, which grows out of it as a circle and folds back into
- * it. Hovering does nothing; a click or a pull to the left opens it.
+ * Gitin in the work area while the chat is closed, and the sheet the chat opens
+ * in, which grows out of it as a circle and folds back into it. Hovering does
+ * nothing; a click opens it. Dragging moves it anywhere in the work area, and
+ * it stays there; let go near its corner, it goes back home.
  */
 export default function AssistantEdge({ open, width, label, children }: Props): JSX.Element {
   const t = useT().common
@@ -46,15 +55,19 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   const isBusy = useAiStore((s) => s.isBusy)
   const pending = useAiStore((s) => countPendingGates(s.messages))
   const lastReply = useAiStore((s) => lastReplyId(s.messages))
-  const [pull, setPull] = useState(0)
+  // null: its own corner, as the stylesheet places it.
+  const [position, setPosition] = useState<OrbPosition | null>(loadOrbPosition)
+  const [dragging, setDragging] = useState(false)
+  const [areaWidth, setAreaWidth] = useState(0)
   const [closing, setClosing] = useState(false)
   const [shownOpen, setShownOpen] = useState(open)
   const [seenReply, setSeenReply] = useState(lastReply)
   const sheetRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const orbRef = useRef<HTMLButtonElement>(null)
-  const drag = useRef<{ startX: number; moved: boolean } | null>(null)
-  // A pull that fell short must not turn into a click when the pointer lets go.
+  // `last` is where the drag has the orb now: state may not have caught up when the pointer lets go.
+  const drag = useRef<{ x: number; y: number; from: OrbPosition; last: OrbPosition; moved: boolean } | null>(null)
+  // A drag must not turn into a click when the pointer lets go.
   const swallowClick = useRef(false)
 
   useGitinLife()
@@ -69,7 +82,21 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   if (panelOpen && seenReply !== lastReply) setSeenReply(lastReply)
   const mood = useGitinMood(!panelOpen && !isBusy && lastReply !== null && lastReply !== seenReply)
   const status = useGitinStatus(mood)
-  const ready = pull >= OPEN_PULL
+
+  // A smaller window (or a wider pinned chat) must not leave it outside the work area.
+  useEffect(() => {
+    function keepInside(): void {
+      const measured = measure(orbRef.current)
+      if (!measured) return
+      setAreaWidth(measured.area.width)
+      setPosition((p) => (p ? clampOrb(p, measured.area, measured.orb) : p))
+    }
+    keepInside()
+    const area = orbRef.current?.offsetParent
+    const observer = new ResizeObserver(keepInside)
+    if (area) observer.observe(area)
+    return () => observer.disconnect()
+  }, [])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -108,26 +135,37 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
   function onPointerDown(e: PointerEvent<HTMLButtonElement>): void {
     if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { startX: e.clientX, moved: false }
+    const from = position ?? ORB_HOME
+    drag.current = { x: e.clientX, y: e.clientY, from, last: from, moved: false }
     // A new press starts clean, whatever an earlier one left armed.
     swallowClick.current = false
   }
 
   function onPointerMove(e: PointerEvent<HTMLButtonElement>): void {
-    if (!drag.current) return
-    const distance = Math.max(0, drag.current.startX - e.clientX)
-    if (distance > 3) drag.current.moved = true
-    // Past the threshold the orb gives way slowly, like a rubber band.
-    setPull(distance <= 80 ? distance : 80 + (distance - 80) * 0.25)
+    const d = drag.current
+    if (!d) return
+    const dx = e.clientX - d.x
+    const dy = e.clientY - d.y
+    if (!d.moved && Math.hypot(dx, dy) < DRAG_START) return
+    d.moved = true
+    setDragging(true)
+    const measured = measure(orbRef.current)
+    const next = { right: d.from.right - dx, bottom: d.from.bottom - dy }
+    d.last = measured ? clampOrb(next, measured.area, measured.orb) : next
+    setPosition(d.last)
   }
 
   /** `click` is false on pointercancel, which is never followed by a click to swallow. */
   function onPointerEnd(click: boolean): void {
-    const moved = drag.current?.moved ?? false
+    const d = drag.current
     drag.current = null
-    swallowClick.current = moved && click
-    if (moved && ready) setPanelOpen(true)
-    setPull(0)
+    swallowClick.current = Boolean(d?.moved) && click
+    setDragging(false)
+    if (!d?.moved) return
+    const measured = measure(orbRef.current)
+    const placed = measured ? dropOrb(d.last, measured.area, measured.orb) : d.last
+    setPosition(placed)
+    saveOrbPosition(placed)
   }
 
   return (
@@ -136,13 +174,14 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
         ref={orbRef}
         type="button"
         className="edge-orb"
-        data-pulling={pull > 0 || undefined}
-        data-ready={ready || undefined}
+        data-dragging={dragging || undefined}
+        // In the left half, the typing bubble goes on its right, inside the area.
+        data-side={position && areaWidth > 0 && position.right > areaWidth / 2 ? 'left' : undefined}
         data-hidden={panelOpen || closing || undefined}
         tabIndex={panelOpen ? -1 : 0}
         // Hidden while the chat is open: out of the focus order and of screen readers.
         inert={panelOpen || closing || undefined}
-        style={{ '--pull': `${pull}px` } as CSSProperties}
+        style={(position ? { '--orb-right': `${position.right}px`, '--orb-bottom': `${position.bottom}px` } : {}) as CSSProperties}
         aria-label={`${t.gitin.name}: ${status} · ${t.openAiChat}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -153,7 +192,7 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
           else setPanelOpen(true)
         }}
       >
-        <GitinFace mood={mood} gaze live happy={ready} />
+        <GitinFace mood={mood} gaze live happy={dragging} />
         {mood === 'working' && (
           <span className="gitin-typing" aria-hidden>
             <span />
