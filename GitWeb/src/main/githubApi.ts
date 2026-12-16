@@ -43,6 +43,7 @@ import type {
   RepositorySearchSort,
   RepositoryStar,
   ReviewDecision,
+  ActionVersions,
   Workflow,
   WorkflowDispatchForm,
   WorkflowJob,
@@ -1442,6 +1443,23 @@ export async function listWorkflows(host: string, owner: string, repo: string): 
   return workflows
     .map((w) => ({ id: w.id, name: w.name, path: w.path, state: w.state, url: w.html_url }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+}
+
+/** What versions an action has now: the model's own knowledge of them goes stale. */
+export async function getActionVersions(host: string, action: string): Promise<ActionVersions> {
+  const token = await requireToken(host)
+  const [owner, repo] = action.split('/')
+  const base = repositoryPath(owner, repo)
+  const [release, tags] = await Promise.all([
+    // 404 when the action publishes no releases: its tags still say what exists.
+    request<{ tag_name: string }>(host, `${base}/releases/latest`, token).catch(() => null),
+    request<{ ref: string }[]>(host, `${base}/git/matching-refs/tags/v`, token)
+  ])
+  const majors = tags
+    .map((t) => t.ref.replace('refs/tags/', ''))
+    .filter((tag) => /^v\d+$/.test(tag))
+    .sort((a, b) => Number(b.slice(1)) - Number(a.slice(1)))
+  return { action: `${owner}/${repo}`, latest: release?.tag_name ?? null, majors }
 }
 
 /** Whether the workflow, as it is on `ref`, can be run by hand, and what it asks for. GitHub runs that version of the file. */

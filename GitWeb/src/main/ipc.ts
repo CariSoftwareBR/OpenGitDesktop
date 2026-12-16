@@ -531,6 +531,7 @@ export function registerIpcHandlers(): void {
     githubApi.setWorkflowEnabled(host, owner, repo, workflowId, enabled)
   )
   handle('github:checkWorkflowFile', (_e, text: string) => checkWorkflowFile(text))
+  handle('github:getActionVersions', (_e, host: string, action: string) => githubApi.getActionVersions(host, action))
   handle('github:pullRequestsForCommit', (_e, host: string, owner: string, repo: string, sha: string) =>
     githubApi.pullRequestsForCommit(host, owner, repo, sha)
   )

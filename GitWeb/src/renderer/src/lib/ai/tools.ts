@@ -17,6 +17,7 @@ import {
   parseForkTarget,
   REPOSITORY_ROLES,
   sanitizeRepositoryName,
+  actionRepository,
   userSearchQuery,
   type Issue,
   type IssueCloseReason,
@@ -470,6 +471,10 @@ function assertManageable(person: RepositoryCollaborator, data: RepositoryCollab
   const lock = collaboratorLock(person, { canAdminister: data.canAdminister, owner: data.ownerLogin, viewer })
   if (lock === 'notAdmin') throw new Error(getT().collaborators.readOnly)
   if (lock) throw new Error(getT().tools.collabLocked[lock](person.login))
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }
 
 /** Lines prefixed with their number ("12 | text"), the way the model reads files. */
@@ -2196,7 +2201,6 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { host, owner, repo: repoName } = requireGitHubRemote()
       // Both sides at once: GitHub's text search, and the local commits that touched the matching paths.
       // Either may fail alone; the other side still answers, and the failure is said.
-      const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
       const [byText, history] = await Promise.all([
         window.api.github.searchPullRequests(host, owner, repoName, terms).then(
           (found) => ({ found, error: null }),
@@ -2530,6 +2534,20 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         t.identityLine('Local', identity.local.name ?? t.notConfigured, identity.local.email ?? t.notConfigured),
         t.identityLine('Global', identity.global.name ?? t.notConfigured, identity.global.email ?? t.notConfigured)
       ].join('\n')
+    }
+
+    case 'check_action_versions': {
+      const actions = [...new Set(String(a.actions ?? '').split(',').map(actionRepository).filter((x): x is string => x !== null))].slice(0, 10)
+      if (actions.length === 0) throw new Error(t.actionVersionsNone)
+      const lines = await Promise.all(
+        actions.map((action) =>
+          window.api.github.getActionVersions('github.com', action).then(
+            (v) => t.actionVersionsLine(v.action, v.latest, v.majors.slice(0, 6).join(', ')),
+            (err) => t.actionVersionsFailed(action, errorText(err))
+          )
+        )
+      )
+      return lines.join('\n')
     }
 
     case 'read_workflow_draft': {

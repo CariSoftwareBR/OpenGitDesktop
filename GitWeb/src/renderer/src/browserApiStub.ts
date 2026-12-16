@@ -852,6 +852,7 @@ function installBrowserApiStub(): void {
         throw new Error(GITHUB_UNAVAILABLE)
       },
       checkWorkflowFile: async () => ({ ok: true }),
+      getActionVersions: async (_host: string, action: string) => ({ action, latest: null, majors: [] }),
       // The demo history's first commit came in through the first demo PR.
       pullRequestsForCommit: async (_host, _owner, _repo, sha) => (demoGithub() && sha === demoGraph[0]?.hash ? DEMO_PRS.slice(0, 1) : []),
       getPullRequest: async (_host, _owner, _repo, number) => {

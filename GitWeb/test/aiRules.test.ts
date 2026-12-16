@@ -62,6 +62,8 @@ describe('protected branches', () => {
     expect(big).not.toContain('xxxxxxxxxx')
     expect(big).toContain('A sua última alteração está no editor agora')
     expect(formatRepoContext('pt-BR', base)).not.toContain('editor de workflow')
+    expect(formatRepoContext('pt-BR', base)).not.toContain('check_action_versions')
+    expect(formatRepoContext('pt-BR', { ...base, onActionsTab: true })).toContain('Nunca diga que uma versão não existe ou está errada só pelo que lembra')
   })
 })
 

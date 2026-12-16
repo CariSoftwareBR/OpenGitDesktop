@@ -5,7 +5,7 @@ vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 
 const { httpFetch } = await import('../src/main/httpFetch')
-const { listWorkflowRuns, rerunWorkflowRun, cancelWorkflowRun, listWorkflows, getWorkflowDispatch, dispatchWorkflow, setWorkflowEnabled } = await import(
+const { listWorkflowRuns, rerunWorkflowRun, cancelWorkflowRun, listWorkflows, getWorkflowDispatch, dispatchWorkflow, setWorkflowEnabled, getActionVersions } = await import(
   '../src/main/githubApi'
 )
 const { workflowFileName } = await import('../src/renderer/src/lib/workflowTemplates')
@@ -48,6 +48,11 @@ beforeEach(() => {
           { id: 1, name: 'Build', path: '.github/workflows/build.yml', state: 'active', html_url: 'u1' }
         ]
       })
+    }
+    if (url.pathname === '/repos/actions/checkout/releases/latest') return Response.json({ tag_name: 'v7.0.1' })
+    if (url.pathname === '/repos/acme/no-releases/releases/latest') return Response.json({ message: 'Not Found' }, { status: 404 })
+    if (url.pathname.endsWith('/git/matching-refs/tags/v')) {
+      return Response.json(['v4', 'v4.2.0', 'v10', 'v7', 'v7.0.1', 'v5', 'very-old'].map((tag) => ({ ref: `refs/tags/${tag}` })))
     }
     if (url.pathname.includes('/contents/')) {
       const yaml = 'on:\n  workflow_dispatch:\n    inputs:\n      level:\n        required: true\njobs: {}\n'
@@ -137,6 +142,24 @@ describe('elapsed', () => {
     expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T10:03:12Z')).toBe('3m 12s')
     expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T11:04:59Z')).toBe('1h 4m')
     expect(elapsed('2026-12-16T10:00:00Z', null, Date.parse('2026-12-16T10:00:09Z'))).toBe('9s')
+  })
+})
+
+describe('action versions', () => {
+  it('reads the latest release and the major tags, newest first', async () => {
+    expect(await getActionVersions('github.com', 'actions/checkout')).toEqual({ action: 'actions/checkout', latest: 'v7.0.1', majors: ['v10', 'v7', 'v5', 'v4'] })
+  })
+
+  it('still lists the tags of an action without releases', async () => {
+    expect(await getActionVersions('github.com', 'acme/no-releases')).toEqual({ action: 'acme/no-releases', latest: null, majors: ['v10', 'v7', 'v5', 'v4'] })
+  })
+
+  it('takes the repository out of what a step uses', async () => {
+    const { actionRepository } = await import('../src/shared/github')
+    expect(actionRepository('actions/checkout@v7')).toBe('actions/checkout')
+    expect(actionRepository(' github/codeql-action/init@v3 ')).toBe('github/codeql-action')
+    expect(actionRepository('./local-action')).toBeNull()
+    expect(actionRepository('docker://alpine')).toBeNull()
   })
 })
 

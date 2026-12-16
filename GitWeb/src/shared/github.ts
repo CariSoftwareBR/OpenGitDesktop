@@ -246,6 +246,23 @@ export interface WorkflowDispatchForm {
 /** Whether a workflow file is well formed; `line` is 1-based when known. */
 export type WorkflowCheck = { ok: true } | { ok: false; message: string; line: number | null }
 
+/** The versions of a GitHub Action (the `uses:` of a workflow step), as GitHub has them now. */
+export interface ActionVersions {
+  /** owner/repo. */
+  action: string
+  /** Tag of the latest release, or null when it has none. */
+  latest: string | null
+  /** Major tags ("v7", "v6"…), newest first. */
+  majors: string[]
+}
+
+/** "actions/checkout@v4" or "github/codeql-action/init@v3" → "actions/checkout", "github/codeql-action"; null when it is not one. */
+export function actionRepository(uses: string): string | null {
+  const [owner, repo] = uses.trim().split('@')[0].split('/')
+  // Owners are letters, digits and hyphens: "./local" and "docker://x" are not on GitHub.
+  return owner && repo && /^[a-z\d-]+$/i.test(owner) && /^[\w.-]+$/.test(repo) ? `${owner}/${repo}` : null
+}
+
 /** A check run or a commit status on the PR's head commit, in one shape. */
 export interface PullRequestCheck {
   name: string

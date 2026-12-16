@@ -108,6 +108,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   comment_issue: MessageSquarePlus,
   set_issue_state: CircleCheckBig,
   read_ci_failure: Bug,
+  check_action_versions: Tags,
   read_workflow_draft: FileSearch,
   edit_workflow_draft: FilePenLine,
   list_all_repos: FolderGit2,

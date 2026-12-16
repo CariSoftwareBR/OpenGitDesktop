@@ -54,6 +54,7 @@ import type {
   CiFailureReport,
   Workflow,
   WorkflowCheck,
+  ActionVersions,
   WorkflowDispatchForm,
   WorkflowJob,
   WorkflowRunFilter,
@@ -320,6 +321,7 @@ export interface Api {
     setWorkflowEnabled: (host: string, owner: string, repo: string, workflowId: number, enabled: boolean) => Promise<void>
     /** Whether a workflow file would load on GitHub; checked in main, where the YAML parser lives. */
     checkWorkflowFile: (text: string) => Promise<WorkflowCheck>
+    getActionVersions: (host: string, action: string) => Promise<ActionVersions>
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>

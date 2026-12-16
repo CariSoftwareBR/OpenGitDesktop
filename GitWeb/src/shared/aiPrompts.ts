@@ -48,6 +48,25 @@ export interface RepoContextInput {
   protectedBranches?: string[]
   /** The workflow file open in the Actions editor, if any. */
   workflowDraft?: WorkflowDraftContext | null
+  /** The user is on the Actions tab (runs, workflows or the workflow editor). */
+  onActionsTab?: boolean
+}
+
+/**
+ * On the Actions tab: what the model knows about action versions is frozen at
+ * its training. Told nothing, it called actions/checkout@v7 "a likely bug, v7
+ * does not exist" while the repository's own workflows ran green on it.
+ */
+function formatActionsTab(language: AiLanguage, onActionsTab: boolean | undefined): string[] {
+  if (!onActionsTab) return []
+  return [
+    pick(language, {
+      'pt-BR':
+        '- O usuário está na aba Actions. O que você sabe sobre versões de actions (actions/checkout, actions/setup-node…) pode estar desatualizado: novas versões saem depois do seu treino. Nunca diga que uma versão não existe ou está errada só pelo que lembra. As versões que os workflows deste repositório já usam e que rodam com sucesso existem. Para saber a mais recente, ou antes de sugerir mudar uma versão, consulte com check_action_versions.',
+      en: "- The user is on the Actions tab. What you know about action versions (actions/checkout, actions/setup-node…) may be out of date: new versions come out after your training. Never say a version does not exist or is wrong from memory alone. The versions this repository's workflows already use and run successfully exist. To know the latest, or before suggesting a version change, look it up with check_action_versions.",
+      es: '- El usuario está en la pestaña Actions. Lo que sabes de versiones de actions (actions/checkout, actions/setup-node…) puede estar desactualizado: salen versiones nuevas después de tu entrenamiento. Nunca digas que una versión no existe o está mal solo por lo que recuerdas. Las versiones que los workflows de este repositorio ya usan y que corren con éxito existen. Para saber la más reciente, o antes de sugerir cambiar una versión, consúltala con check_action_versions.'
+    })
+  ]
 }
 
 /** Past this, the draft is not copied into every request: the model reads it with read_workflow_draft. */
@@ -206,6 +225,7 @@ export function formatRepoContext(language: AiLanguage, repo: RepoContextInput):
     `- ${labels.branch}: ${repo.branch}`,
     `- ${labels.upstream}: ${upstreamInfo}`,
     ...formatProtectedBranches(language, repo.protectedBranches ?? []),
+    ...formatActionsTab(language, repo.onActionsTab),
     ...formatWorkflowDraft(language, repo.workflowDraft),
     '',
     labels.status,

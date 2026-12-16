@@ -293,7 +293,8 @@ function buildRepoContext(language: AiLanguage): string {
     lastCommits,
     caseCollisions: repo.status?.caseCollisions,
     protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? [],
-    workflowDraft: workflowDraftContext()
+    workflowDraft: workflowDraftContext(),
+    onActionsTab: repo.view === 'actions'
   })
 }
 

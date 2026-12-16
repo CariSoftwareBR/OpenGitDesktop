@@ -21,6 +21,10 @@ const api = {
     getIssue: vi.fn(),
     setIssueState: vi.fn(async () => undefined),
     getCiFailures: vi.fn(),
+    getActionVersions: vi.fn(async (_host: string, action: string) => {
+      if (action === 'acme/gone') throw new Error('Not Found')
+      return { action, latest: 'v7.0.1', majors: ['v7', 'v6', 'v5', 'v4', 'v3', 'v2', 'v1'] }
+    }),
     checkWorkflowFile: vi.fn(async (text: string) =>
       text.includes('[') ? { ok: false, line: 2, message: 'O YAML não está válido: x' } : { ok: true }
     )
@@ -867,5 +871,23 @@ describe('workflow draft tools', () => {
     store.update({ text: 'c\n' })
     expect(useWorkflowDraftStore.getState().beforeGitin).toBeNull()
     store.close()
+  })
+})
+
+describe('check_action_versions', () => {
+  it('looks every action up on github.com, once each, and says which could not be read', async () => {
+    const result = await executeToolCall({
+      id: 'c',
+      name: 'check_action_versions',
+      arguments: { actions: 'actions/checkout@v4, actions/checkout, acme/gone, ./local' }
+    })
+    expect(result).toBe(
+      'actions/checkout: release mais recente v7.0.1; versões principais: v7, v6, v5, v4, v3, v2\nacme/gone: não deu para consultar (Not Found)'
+    )
+    expect(api.github.getActionVersions).toHaveBeenCalledWith('github.com', 'actions/checkout')
+  })
+
+  it('refuses when no action is named', async () => {
+    await expect(executeToolCall({ id: 'c', name: 'check_action_versions', arguments: { actions: './local' } })).rejects.toThrow(/dono\/repositório/)
   })
 })

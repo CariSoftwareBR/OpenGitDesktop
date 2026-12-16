@@ -55,6 +55,7 @@ import type {
   CiFailureReport,
   Workflow,
   WorkflowCheck,
+  ActionVersions,
   WorkflowDispatchForm,
   WorkflowJob,
   WorkflowRunFilter,
@@ -408,6 +409,7 @@ const api = {
     setWorkflowEnabled: (host: string, owner: string, repo: string, workflowId: number, enabled: boolean): Promise<void> =>
       invoke('github:setWorkflowEnabled', host, owner, repo, workflowId, enabled),
     checkWorkflowFile: (text: string): Promise<WorkflowCheck> => invoke('github:checkWorkflowFile', text),
+    getActionVersions: (host: string, action: string): Promise<ActionVersions> => invoke('github:getActionVersions', host, action),
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> =>
       invoke('github:pullRequestsForCommit', host, owner, repo, sha),
     getPullRequest: (host: string, owner: string, repo: string, number: number): Promise<PullRequest> =>
