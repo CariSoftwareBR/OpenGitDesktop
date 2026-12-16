@@ -527,7 +527,10 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
 
   // Runs and jobs still going are read again until they finish.
   // Only on the runs list, and one round at a time: a slow answer does not stack requests behind it.
-  const somethingRuns = mode === 'runs' && (runs.some((r) => isActive(r.status)) || (jobs ?? []).some((j) => isActive(j.status)))
+  // The selected run counts too when it is off the page, so it is read again until it ends.
+  const somethingRuns =
+    mode === 'runs' &&
+    (runs.some((r) => isActive(r.status)) || (selectedRun !== null && isActive(selectedRun.status)) || (jobs ?? []).some((j) => isActive(j.status)))
   const polling = useRef(false)
   useEffect(() => {
     if (!somethingRuns) return

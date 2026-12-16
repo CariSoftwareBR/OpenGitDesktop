@@ -24,4 +24,11 @@ describe('the selected run', () => {
     expect(github.getWorkflowRun).toHaveBeenCalledWith('github.com', 'o', 'r', 7)
     expect(useActionsStore.getState().selectedRun).toMatchObject({ id: 7, status: 'completed' })
   })
+
+  it('keeps the last known state when that read fails', async () => {
+    github.listWorkflowRuns.mockResolvedValueOnce({ total: 21, runs: [run(9, 'queued')] })
+    github.getWorkflowRun.mockRejectedValueOnce(new Error('rede'))
+    await useActionsStore.getState().load(true)
+    expect(useActionsStore.getState().selectedRun).toMatchObject({ id: 7, status: 'completed' })
+  })
 })

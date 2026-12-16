@@ -222,8 +222,9 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
           // Off the page now, the selected run is read on its own, so its state and buttons stay current.
           const { selectedRunId } = get()
           if (selectedRunId !== null && !result.runs.some((r) => r.id === selectedRunId)) {
+            // A failed read keeps the last known state; the next poll tries again.
             const run = await window.api.github.getWorkflowRun(where.host, where.owner, where.repo, selectedRunId).catch(() => null)
-            if (run && get().selectedRunId === run.id) set({ selectedRun: run })
+            if (run && generation === runsGeneration && get().selectedRunId === run.id) set({ selectedRun: run })
           }
         }
       } catch (err) {
