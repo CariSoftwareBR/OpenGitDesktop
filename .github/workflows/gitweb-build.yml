@@ -6,8 +6,10 @@ name: OpenGitDesktop Build
 on:
   pull_request:
     branches: [main, master]
+    # A PR that only changes documentation (.md) has nothing to build.
     paths:
       - 'GitWeb/**'
+      - '!GitWeb/**/*.md'
       - '.github/workflows/gitweb-build.yml'
   # Manual run: the only path that keeps the installers as artifacts.
   # pull_request only proves the build works — see the upload step below.
