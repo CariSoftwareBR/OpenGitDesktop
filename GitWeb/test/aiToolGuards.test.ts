@@ -598,7 +598,7 @@ describe('collaborator access changes', () => {
     const prepared = await prepare('change_collaborator_role', { username: '@Ana', role: 'maintain' })
     expect(prepared.preview.severity).toBe('danger')
     expect(prepared.preview.fields.map((f) => f.value)).toEqual(['acme/site', '@ana', 'Leitura → Manutenção'])
-    expect(prepared.resolvedArgs).toEqual({ username: 'ana', role: 'maintain' })
+    expect(prepared.resolvedArgs).toEqual({ username: 'ana', role: 'maintain', remote: 'github.com/acme/site' })
     await expect(prepare('change_collaborator_role', { username: 'ana', role: 'read' })).rejects.toThrow(/já tem o papel Leitura/)
     await expect(prepare('change_collaborator_role', { username: 'me', role: 'read' })).rejects.toThrow(/própria conta do usuário/)
     await expect(prepare('change_collaborator_role', { username: 'team-member', role: 'read' })).rejects.toThrow(/vem da organização ou de um time/)
@@ -609,14 +609,32 @@ describe('collaborator access changes', () => {
 
   it('removes a collaborator, or cancels the invitation of someone only invited', async () => {
     const removal = await prepare('remove_collaborator', { username: 'ana' })
-    expect(removal.resolvedArgs).toEqual({ username: 'ana', invitation_id: '' })
+    expect(removal.resolvedArgs).toEqual({ username: 'ana', invitation_id: '', remote: 'github.com/acme/site' })
     const cancel = await prepare('remove_collaborator', { username: 'bia' })
-    expect(cancel.resolvedArgs).toEqual({ username: 'bia', invitation_id: '7' })
+    expect(cancel.resolvedArgs).toEqual({ username: 'bia', invitation_id: '7', remote: 'github.com/acme/site' })
     await expect(prepare('remove_collaborator', { username: 'caio' })).rejects.toThrow(/nem convite pendente/)
 
     const result = await executeToolCall({ id: 'c', name: 'remove_collaborator', arguments: cancel.resolvedArgs })
     expect(api.github.cancelRepositoryInvitation).toHaveBeenCalledWith('github.com', 'acme', 'site', 7)
     expect(result).toMatch(/bia/)
+  })
+
+  it('changes nothing when another repository was opened after the card', async () => {
+    const prepared = await prepare('remove_collaborator', { username: 'ana' })
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'outro' } } as never)
+    await expect(executeToolCall({ id: 'c', name: 'remove_collaborator', arguments: prepared.resolvedArgs })).rejects.toThrow(/não é mais github.com\/acme\/site/)
+    expect(api.github.removeCollaborator).not.toHaveBeenCalled()
+  })
+
+  it("does not give the invite form's error as the reason a removal did not start", async () => {
+    const { useCollaboratorStore } = await import('../src/renderer/src/store/collaboratorStore')
+    const prepared = await prepare('remove_collaborator', { username: 'ana' })
+    useCollaboratorStore.setState({ isSaving: true, fieldError: '@ana já tem acesso direto' })
+    try {
+      await expect(executeToolCall({ id: 'c', name: 'remove_collaborator', arguments: prepared.resolvedArgs })).rejects.toThrow(/outra mudança de acesso/)
+    } finally {
+      useCollaboratorStore.setState({ isSaving: false, fieldError: null })
+    }
   })
 })
 
@@ -764,9 +782,13 @@ describe('read_ci_failure', () => {
           annotations: ['src/a.ts:3 expected 2 to be 3'],
           annotationsLeftOut: 4,
           logExcerpt: '##[error]AssertionError',
-          logError: null
-        }
-      ]
+          logError: null,
+          detailsSkipped: false
+        },
+        { name: 'build', url: null, summary: null, failedSteps: [], annotations: [], annotationsLeftOut: 0, logExcerpt: null, logError: null, detailsSkipped: true }
+      ],
+      checksError: null,
+      statusesError: null
     })
     const result = String(await executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { pull_request_number: '9' } }))
     expect(api.github.getCiFailures).toHaveBeenCalledWith('github.com', 'acme', 'site', 'abc1234def')
@@ -777,13 +799,21 @@ describe('read_ci_failure', () => {
     expect(result).toContain('```\n##[error]AssertionError\n```')
     expect(result).toContain('Ainda rodando: lint')
     expect(result).not.toContain('não foram lidos')
+    expect(result).toMatch(/## build\nPassos, anotações e log não foram baixados/)
+    expect(result).not.toContain('não deu detalhes')
   })
 
   it('does not say nothing failed about checks it did not read, and refuses a bad PR number', async () => {
     usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
-    api.github.getCiFailures.mockResolvedValue({ sha: 'abc1234def', pending: [], failures: [], unread: 120 })
+    api.github.getCiFailures.mockResolvedValue({ sha: 'abc1234def', pending: [], failures: [], unread: 120, checksError: null, statusesError: null })
     const result = String(await executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { ref: 'main' } }))
     expect(result).toContain('mais 120 checks que não foram lidos')
+    expect(result).toContain('Nenhum dos checks lidos falhou')
+    expect(result).not.toContain('Nenhum check falhou')
+    api.github.getCiFailures.mockResolvedValue({ sha: 'abc1234def', pending: [], failures: [], unread: 0, checksError: null, statusesError: 'Forbidden' })
+    const partial = String(await executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { ref: 'main' } }))
+    expect(partial).toContain('Nenhum dos checks lidos falhou')
+    expect(partial).toContain('Não deu para ler os statuses desse commit, só os check runs: Forbidden')
     await expect(executeToolCall({ id: 'c', name: 'read_ci_failure', arguments: { pull_request_number: '7.5' } })).rejects.toThrow(/pull_request_number/)
   })
 })

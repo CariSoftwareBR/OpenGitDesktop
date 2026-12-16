@@ -140,6 +140,8 @@ export interface CheckFailure {
   logExcerpt: string | null
   /** Why the log could not be read, when it was looked for. */
   logError: string | null
+  /** Steps, annotations and log were not fetched: only the first few failures get them. */
+  detailsSkipped: boolean
 }
 
 export interface CiFailureReport {
@@ -150,6 +152,10 @@ export interface CiFailureReport {
   failures: CheckFailure[]
   /** Checks on the commit beyond the pages read: a report with none failed is then not the whole story. */
   unread: number
+  /** Why the check runs could not be read; the commit statuses are still reported. */
+  checksError: string | null
+  /** Why the commit statuses could not be read; the check runs are still reported. */
+  statusesError: string | null
 }
 
 /** A check run or a commit status on the PR's head commit, in one shape. */

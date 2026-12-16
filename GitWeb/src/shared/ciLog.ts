@@ -21,7 +21,9 @@ const DEFAULT_MAX_CHARS = 6000
  * The lines leading up to the job's last real error (not the runner's "exit
  * code" line), through the end of the error block, and the lines after it up
  * to the exit line. Without an error marker, the end of the log. Over
- * `maxChars`, the end is kept: that is where the error is.
+ * `maxChars`, the error line is kept with what follows it, and what led to it
+ * fills the rest: keeping only the end would leave a long dump's tail and
+ * the exit line.
  */
 export function ciLogExcerpt(log: string, maxChars = DEFAULT_MAX_CHARS): string {
   const lines = log
@@ -40,10 +42,16 @@ export function ciLogExcerpt(log: string, maxChars = DEFAULT_MAX_CHARS): string 
 
   let text = lines.slice(start, end).join('\n')
   let cut = start > 0
-  const cutAfter = end < lines.length && !(last !== undefined && isExitCodeNotice(lines[last]))
+  let cutAfter = end < lines.length && !(last !== undefined && isExitCodeNotice(lines[last]))
   if (text.length > maxChars) {
-    text = text.slice(text.length - maxChars)
     cut = true
+    text = lines.slice(anchor, end).join('\n')
+    if (text.length > maxChars) {
+      text = text.slice(0, maxChars)
+      cutAfter = true
+    }
+    // Whole lines before the error, nearest first, as long as they fit.
+    for (let i = anchor - 1; i >= start && text.length + lines[i].length + 1 <= maxChars; i--) text = `${lines[i]}\n${text}`
   }
   return `${cut ? '…\n' : ''}${text}${cutAfter ? '\n…' : ''}`
 }

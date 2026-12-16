@@ -658,6 +658,8 @@ const ptBR = {
   forkCloneFailed: (name: string, reason: string) =>
     `O fork ${name} existe no GitHub, mas o clone não terminou: ${reason}. Para tentar de novo, chame fork_repository outra vez: ele clona o fork que já existe.`,
   issuesNone: 'Nenhuma issue com esses filtros.',
+  issuesNoneYet:
+    'Nenhuma issue entre os itens mais novos: eram todos pull requests, e há mais além deles. Filtre por termos, rótulo, autor ou responsável para achar issues mais antigas.',
   issuesHeader: (n: number) => `Issues (${n}, da mais nova):`,
   issuesMore: '(Tem mais issues além destas: esta é só a primeira página. Filtre por termos, rótulo, autor ou responsável para achar as outras.)',
   issueComments: (n: number) => `${n} comentário(s)`,
@@ -680,6 +682,10 @@ const ptBR = {
   issueStateChanged: (number: number, closed: boolean) => `Issue #${number} ${closed ? 'fechada' : 'reaberta'}.`,
   ciHeader: (what: string, sha: string) => `Checks de ${what}, commit ${sha}:`,
   ciNoFailures: 'Nenhum check falhou nesse commit.',
+  ciNoFailuresRead: 'Nenhum dos checks lidos falhou, mas nem todos foram lidos (veja abaixo): pode haver falha entre os outros.',
+  ciChecksError: (error: string) => `Não deu para ler os check runs desse commit, só os statuses: ${error}`,
+  ciStatusesError: (error: string) => `Não deu para ler os statuses desse commit, só os check runs: ${error}`,
+  ciDetailsSkipped: 'Passos, anotações e log não foram baixados: só as primeiras falhas são detalhadas. Abra o link para ver.',
   ciUnread: (n: number) => `Atenção: o commit tem mais ${n} check${n === 1 ? '' : 's'} que não foram lidos; abra o commit no GitHub para ver todos.`,
   ciFailedSteps: (steps: string) => `Passos que falharam: ${steps}`,
   ciAnnotations: 'Erros apontados nos arquivos:',
@@ -1346,6 +1352,8 @@ const en: M = {
   forkCloneFailed: (name, reason) =>
     `The fork ${name} exists on GitHub, but the clone did not finish: ${reason}. To try again, call fork_repository again: it clones the existing fork.`,
   issuesNone: 'No issues match these filters.',
+  issuesNoneYet:
+    'No issues among the newest items: they were all pull requests, and there are more past them. Filter by terms, label, author or assignee to find older issues.',
   issuesHeader: (n) => `Issues (${n}, newest first):`,
   issuesMore: '(There are more issues than these: this is only the first page. Filter by terms, label, author or assignee to find the others.)',
   issueComments: (n) => `${n} comment(s)`,
@@ -1368,6 +1376,10 @@ const en: M = {
   issueStateChanged: (number, closed) => `Issue #${number} ${closed ? 'closed' : 'reopened'}.`,
   ciHeader: (what, sha) => `Checks of ${what}, commit ${sha}:`,
   ciNoFailures: 'No check failed on this commit.',
+  ciNoFailuresRead: 'None of the checks read failed, but not all were read (see below): one of the others may have.',
+  ciChecksError: (error) => `Could not read this commit's check runs, only its statuses: ${error}`,
+  ciStatusesError: (error) => `Could not read this commit's statuses, only its check runs: ${error}`,
+  ciDetailsSkipped: 'Steps, annotations and log were not downloaded: only the first few failures are detailed. Open the link to see them.',
   ciUnread: (n) => `Note: the commit has ${n} more check${n === 1 ? '' : 's'} that were not read; open the commit on GitHub to see them all.`,
   ciFailedSteps: (steps) => `Failed steps: ${steps}`,
   ciAnnotations: 'Errors pinned to files:',
@@ -2042,6 +2054,8 @@ const es: M = {
   forkCloneFailed: (name, reason) =>
     `El fork ${name} existe en GitHub, pero el clon no terminó: ${reason}. Para reintentar, llama de nuevo a fork_repository: clona el fork existente.`,
   issuesNone: 'Ninguna issue con esos filtros.',
+  issuesNoneYet:
+    'Ninguna issue entre los elementos más nuevos: eran todos pull requests, y hay más después de ellos. Filtra por términos, etiqueta, autor o responsable para encontrar issues más antiguas.',
   issuesHeader: (n) => `Issues (${n}, de la más nueva):`,
   issuesMore: '(Hay más issues además de estas: es solo la primera página. Filtra por términos, etiqueta, autor o responsable para encontrar las demás.)',
   issueComments: (n) => `${n} comentario(s)`,
@@ -2064,6 +2078,10 @@ const es: M = {
   issueStateChanged: (number, closed) => `Issue #${number} ${closed ? 'cerrada' : 'reabierta'}.`,
   ciHeader: (what, sha) => `Checks de ${what}, commit ${sha}:`,
   ciNoFailures: 'Ningún check falló en ese commit.',
+  ciNoFailuresRead: 'Ninguno de los checks leídos falló, pero no se leyeron todos (ver abajo): puede haber una falla entre los demás.',
+  ciChecksError: (error) => `No se pudieron leer los check runs de ese commit, solo los statuses: ${error}`,
+  ciStatusesError: (error) => `No se pudieron leer los statuses de ese commit, solo los check runs: ${error}`,
+  ciDetailsSkipped: 'Pasos, anotaciones y log no se descargaron: solo se detallan las primeras fallas. Abre el enlace para verlos.',
   ciUnread: (n) => `Atención: el commit tiene ${n} check${n === 1 ? '' : 's'} más que no se leyeron; abre el commit en GitHub para verlos todos.`,
   ciFailedSteps: (steps) => `Pasos que fallaron: ${steps}`,
   ciAnnotations: 'Errores señalados en archivos:',

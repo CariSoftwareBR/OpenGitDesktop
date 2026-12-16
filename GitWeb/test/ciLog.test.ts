@@ -32,6 +32,19 @@ describe('ciLogExcerpt', () => {
     expect(excerpt.endsWith('\n…')).toBe(true)
   })
 
+  it('keeps the error line when what follows it is longer than the budget', () => {
+    const log = [
+      ...Array.from({ length: 20 }, (_, i) => stamp(`build ${i}`)),
+      stamp('##[error]Snapshot mismatch in test/view.test.ts'),
+      ...Array.from({ length: 40 }, (_, i) => stamp(`- dump ${i} ${'y'.repeat(200)}`)),
+      stamp('##[error]Process completed with exit code 1.')
+    ].join('\n')
+    const excerpt = ciLogExcerpt(log)
+    expect(excerpt.startsWith('…\n##[error]Snapshot mismatch')).toBe(true)
+    expect(excerpt.endsWith('\n…')).toBe(true)
+    expect(excerpt.length).toBeLessThanOrEqual(6000 + 4)
+  })
+
   it('takes the end of a log with no error marker, and the end when it is too long', () => {
     expect(ciLogExcerpt([stamp('a'), stamp('b'), ''].join('\n'))).toBe('a\nb')
     const long = ciLogExcerpt(Array.from({ length: 50 }, (_, i) => `line ${i} ${'x'.repeat(40)}`).join('\n'), 100)

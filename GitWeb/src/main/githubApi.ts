@@ -1064,6 +1064,8 @@ function toIssue(issue: ApiIssue): Issue {
 }
 
 const ISSUE_PAGE = 50
+/** Pages of the repository's issues and pull requests read to fill one page of issues. */
+const ISSUE_SCAN_PAGES = 4
 
 /**
  * Issues of owner/repo, newest first. With terms it is GitHub's search, the only
@@ -1094,9 +1096,18 @@ export async function listIssues(host: string, owner: string, repo: string, filt
   if (labels.length > 0) params.set('labels', labels.join(','))
   if (filters.assignee) params.set('assignee', filters.assignee)
   if (filters.author) params.set('creator', filters.author)
-  const list = await request<ApiIssue[]>(host, `${repositoryPath(owner, repo)}/issues?${params}`, token)
-  // A full page, even one thinned by the pull requests taken out, may have a next one.
-  return { issues: list.filter((issue) => !issue.pull_request).map(toIssue), more: list.length === ISSUE_PAGE }
+  // This list mixes in pull requests: a page of them alone would read as "no issues", so the next pages are read too.
+  const issues: ApiIssue[] = []
+  let more = false
+  for (let page = 1; page <= ISSUE_SCAN_PAGES && issues.length < ISSUE_PAGE; page++) {
+    params.set('page', String(page))
+    const list = await request<ApiIssue[]>(host, `${repositoryPath(owner, repo)}/issues?${params}`, token)
+    issues.push(...list.filter((issue) => !issue.pull_request))
+    // A full page, even one thinned by the pull requests taken out, may have a next one.
+    more = list.length === ISSUE_PAGE
+    if (!more) break
+  }
+  return { issues: issues.slice(0, ISSUE_PAGE).map(toIssue), more: more || issues.length > ISSUE_PAGE }
 }
 
 /**
@@ -1160,6 +1171,8 @@ const LOG_TAIL_BYTES = 2_000_000
 const MAX_CHECK_RUN_PAGES = 5
 /** Logs are read for the first few failures only: each one is a download. */
 const MAX_FAILURE_DETAILS = 3
+/** A log of hundreds of MB takes longer than an API call's 30 s to come down, even keeping only its end. */
+const LOG_TIMEOUT_MS = 180_000
 const MAX_ANNOTATIONS = 20
 
 /**
@@ -1172,7 +1185,9 @@ async function readJobLog(host: string, owner: string, repo: string, jobId: numb
   })
   const location = response.headers.get('location')
   // Only the end is kept as it downloads: that is where the error is, and a log can be hundreds of MB.
-  if (response.status >= 300 && response.status < 400 && location) response = await httpFetch(location, undefined, { keepLastBytes: LOG_TAIL_BYTES })
+  if (response.status >= 300 && response.status < 400 && location) {
+    response = await httpFetch(location, undefined, { keepLastBytes: LOG_TAIL_BYTES, timeoutMs: LOG_TIMEOUT_MS })
+  }
   if (!response.ok) {
     throw new GitHubApiError(response.status === 404 || response.status === 410 ? tMain().github.ciLogGone : tMain().github.requestRejected(response.status), response.status)
   }
@@ -1181,7 +1196,17 @@ async function readJobLog(host: string, owner: string, repo: string, jobId: numb
 
 async function describeFailedRun(host: string, owner: string, repo: string, run: ApiCheckRun, token: string, withDetails: boolean): Promise<CheckFailure> {
   const summary = [run.output?.title, run.output?.summary].filter(Boolean).join(' — ') || null
-  const failure: CheckFailure = { name: run.name, url: run.html_url, summary, failedSteps: [], annotations: [], annotationsLeftOut: 0, logExcerpt: null, logError: null }
+  const failure: CheckFailure = {
+    name: run.name,
+    url: run.html_url,
+    summary,
+    failedSteps: [],
+    annotations: [],
+    annotationsLeftOut: 0,
+    logExcerpt: null,
+    logError: null,
+    detailsSkipped: !withDetails
+  }
   if (!withDetails) return failure
   const base = repositoryPath(owner, repo)
   const isActions = run.app?.slug === 'github-actions'
@@ -1207,7 +1232,8 @@ async function describeFailedRun(host: string, owner: string, repo: string, run:
     failure.annotationsLeftOut = failing.length - failure.annotations.length + unread
   }
   if (job.status === 'fulfilled' && job.value) {
-    failure.failedSteps = (job.value.steps ?? []).filter((step) => step.conclusion === 'failure').map((step) => step.name)
+    // A step cut off by a timeout or a cancellation ends that way, not as "failure".
+    failure.failedSteps = (job.value.steps ?? []).filter((step) => step.conclusion !== null && FAILED_CONCLUSIONS.has(step.conclusion)).map((step) => step.name)
   }
   if (log.status === 'fulfilled') failure.logExcerpt = log.value ? ciLogExcerpt(log.value) : null
   else failure.logError = String(log.reason?.message ?? log.reason)
@@ -1234,16 +1260,32 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
     }
     return { runs, total }
   }
-  const [checks, statuses] = await Promise.all([
+  // Each list is allowed to fail on its own (a token without Checks access still reads statuses): the report says which.
+  const [checksRead, statusesRead] = await Promise.allSettled([
     readRuns(),
     request<{ sha: string; total_count: number; statuses: ApiCommitStatus[] }>(host, `${base}/commits/${path}/status?per_page=100`, token)
   ])
+  if (checksRead.status === 'rejected' && statusesRead.status === 'rejected') throw checksRead.reason
+  const reason = (read: PromiseSettledResult<unknown>): string | null =>
+    read.status === 'rejected' ? (read.reason instanceof Error ? read.reason.message : String(read.reason)) : null
+  const checks = checksRead.status === 'fulfilled' ? checksRead.value : { runs: [], total: 0 }
+  const statuses = statusesRead.status === 'fulfilled' ? statusesRead.value : { sha: '', total_count: 0, statuses: [] }
   const latest = latestCheckRuns(checks.runs)
   const failedRuns = latest.filter((r) => r.status === 'completed' && r.conclusion !== null && FAILED_CONCLUSIONS.has(r.conclusion))
   const failures = await Promise.all(failedRuns.map((r, i) => describeFailedRun(host, owner, repo, r, token, i < MAX_FAILURE_DETAILS)))
   for (const s of statuses.statuses) {
     if (s.state !== 'failure' && s.state !== 'error') continue
-    failures.push({ name: s.context, url: s.target_url, summary: s.description ?? null, failedSteps: [], annotations: [], annotationsLeftOut: 0, logExcerpt: null, logError: null })
+    failures.push({
+      name: s.context,
+      url: s.target_url,
+      summary: s.description ?? null,
+      failedSteps: [],
+      annotations: [],
+      annotationsLeftOut: 0,
+      logExcerpt: null,
+      logError: null,
+      detailsSkipped: false
+    })
   }
   return {
     sha: statuses.sha || latest[0]?.head_sha || ref,
@@ -1252,7 +1294,9 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
       ...statuses.statuses.filter((s) => s.state === 'pending').map((s) => s.context)
     ],
     failures,
-    unread: Math.max(0, checks.total - checks.runs.length) + Math.max(0, (statuses.total_count ?? 0) - statuses.statuses.length)
+    unread: Math.max(0, checks.total - checks.runs.length) + Math.max(0, (statuses.total_count ?? 0) - statuses.statuses.length),
+    checksError: reason(checksRead),
+    statusesError: reason(statusesRead)
   }
 }
 

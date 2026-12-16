@@ -48,11 +48,24 @@ describe('getIssue', () => {
 })
 
 describe('listIssues', () => {
-  it('says a full page may have more', async () => {
-    serve({ '/repos/acme/site/issues': [...Array.from({ length: 49 }, () => apiIssue(0)), { ...apiIssue(0), pull_request: {} }] })
+  it('fills a page of issues past the pull requests taken out, and says a full page may have more', async () => {
+    // Every page is 49 issues and a pull request.
+    const asked = serve({ '/repos/acme/site/issues': [...Array.from({ length: 49 }, () => apiIssue(0)), { ...apiIssue(0), pull_request: {} }] })
     const list = await listIssues('github.com', 'acme', 'site', { state: 'open' })
-    expect(list.issues).toHaveLength(49)
+    expect(list.issues).toHaveLength(50)
     expect(list.more).toBe(true)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('reads on past a first page of pull requests only', async () => {
+    const asked = serve({
+      '/repos/acme/site/issues?state=open&per_page=50&sort=created&direction=desc&page=1': Array.from({ length: 50 }, () => ({ ...apiIssue(0), pull_request: {} })),
+      '/repos/acme/site/issues?state=open&per_page=50&sort=created&direction=desc&page=2': [apiIssue(0)]
+    })
+    const list = await listIssues('github.com', 'acme', 'site', { state: 'open' })
+    expect(list.issues).toHaveLength(1)
+    expect(list.more).toBe(false)
+    expect(asked).toHaveLength(2)
   })
 })
 
@@ -68,5 +81,25 @@ describe('getCiFailures', () => {
     const report = await getCiFailures('github.com', 'acme', 'site', 'main')
     expect(report.failures.map((f) => f.name)).toEqual(['job2'])
     expect(report.unread).toBe(128)
+  })
+
+  it('keeps the check runs when the statuses are refused, and says so', async () => {
+    serve({ '/repos/acme/site/commits/main/check-runs': { total_count: 1, check_runs: [run(2, 'failure')] } })
+    const report = await getCiFailures('github.com', 'acme', 'site', 'main')
+    expect(report.failures.map((f) => f.name)).toEqual(['job2'])
+    expect(report.checksError).toBeNull()
+    expect(report.statusesError).toBeTruthy()
+  })
+
+  it('marks the failures past the first few as not detailed, and names a step that timed out', async () => {
+    const actions = (id: number) => ({ ...run(id, 'timed_out'), app: { slug: 'github-actions' } })
+    serve({
+      '/repos/acme/site/commits/main/check-runs': { total_count: 4, check_runs: [1, 2, 3, 4].map(actions) },
+      '/repos/acme/site/commits/main/status': { sha: 'abc', total_count: 0, statuses: [] },
+      ...Object.fromEntries([1, 2, 3].map((id) => [`/repos/acme/site/actions/jobs/${id}`, { steps: [{ name: 'Build', conclusion: 'success' }, { name: 'Test', conclusion: 'timed_out' }] }]))
+    })
+    const report = await getCiFailures('github.com', 'acme', 'site', 'main')
+    expect(report.failures.map((f) => f.detailsSkipped)).toEqual([false, false, false, true])
+    expect(report.failures[0].failedSteps).toEqual(['Test'])
   })
 })

@@ -483,10 +483,19 @@ function requireLogin(input: string | undefined): string {
   return login
 }
 
-/** A collaborator write's own outcome as the tool's result, or its error. */
-async function collaboratorWrite(write: () => Promise<WriteOutcome>): Promise<string> {
+/**
+ * A collaborator write's own outcome as the tool's result, or its error. `approvedRemote` is the repository
+ * on the card: the write goes to the one open when it starts, checked here right before. `refusal` is why a
+ * write that never started was refused, for the one that keeps a reason (add's form field).
+ */
+async function collaboratorWrite(
+  approvedRemote: string | undefined,
+  write: () => Promise<WriteOutcome>,
+  refusal: () => string | null = () => null
+): Promise<string> {
+  requireApprovedRemote(approvedRemote)
   const outcome = await write()
-  if (!outcome) throw new Error(useCollaboratorStore.getState().fieldError ?? getT().tools.collabNotStarted)
+  if (!outcome) throw new Error(refusal() ?? getT().tools.collabNotStarted)
   if ('failed' in outcome) throw new Error(outcome.failed)
   return outcome.done
 }
@@ -1390,7 +1399,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'change_collaborator_role': {
       const c = getT().collaborators
-      const { owner, repo } = requireGitHubRemote()
+      const { host, owner, repo } = requireGitHubRemote()
       const data = await administeredCollaborators()
       if (data.ownerKind !== 'org') throw new Error(t.collabNoRoles)
       if (!(REPOSITORY_ROLES as readonly string[]).includes(a.role ?? '')) throw new Error(t.collabRoleArg)
@@ -1411,12 +1420,12 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           ],
           ...(role === 'admin' && { warning: t.collabAdminWarning })
         },
-        resolvedArgs: { username: person.login, role }
+        resolvedArgs: { username: person.login, role, remote: remoteKey({ host, owner, repo }) }
       }
     }
 
     case 'remove_collaborator': {
-      const { owner, repo } = requireGitHubRemote()
+      const { host, owner, repo } = requireGitHubRemote()
       const data = await administeredCollaborators()
       const login = requireLogin(a.username)
       const { roleLabel } = await inboxModule()
@@ -1433,7 +1442,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
             ],
             warning: data.ownerKind === 'org' ? t.collabRemoveOrgWarning : t.collabRemoveWarning
           },
-          resolvedArgs: { username: person.login, invitation_id: '' }
+          resolvedArgs: { username: person.login, invitation_id: '', remote: remoteKey({ host, owner, repo }) }
         }
       }
       const invitation = data.invitations.find((i) => sameLogin(i.login, login))
@@ -1447,7 +1456,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
             { label: getT().collaborators.roleLabel, value: roleLabel(invitation.role) }
           ]
         },
-        resolvedArgs: { username: invitation.login ?? login, invitation_id: String(invitation.id) }
+        resolvedArgs: { username: invitation.login ?? login, invitation_id: String(invitation.id), remote: remoteKey({ host, owner, repo }) }
       }
     }
 
@@ -2653,15 +2662,19 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (!fresh) {
         throw new Error(t.collabListStale(useCollaboratorStore.getState().loadError ?? usePullRequestStore.getState().error ?? t.collabFailed))
       }
-      return collaboratorWrite(() => collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined))
+      return collaboratorWrite(
+        a.remote,
+        () => collaborators.add(a.username, (a.role || undefined) as RepositoryRole | undefined),
+        () => useCollaboratorStore.getState().fieldError
+      )
     }
 
     case 'change_collaborator_role':
-      return collaboratorWrite(() => useCollaboratorStore.getState().changeRole(a.username, a.role as RepositoryRole))
+      return collaboratorWrite(a.remote, () => useCollaboratorStore.getState().changeRole(a.username, a.role as RepositoryRole))
 
     case 'remove_collaborator': {
       const collaborators = useCollaboratorStore.getState()
-      return collaboratorWrite(() =>
+      return collaboratorWrite(a.remote, () =>
         a.invitation_id ? collaborators.cancelInvitation(Number(a.invitation_id), a.username) : collaborators.remove(a.username)
       )
     }
@@ -2705,7 +2718,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         assignee: a.assignee?.trim().replace(/^@/, '') || undefined,
         author: a.author?.trim().replace(/^@/, '') || undefined
       })
-      if (issues.length === 0) return t.issuesNone
+      if (issues.length === 0) return more ? t.issuesNoneYet : t.issuesNone
       return [t.issuesHeader(issues.length), ...issues.map(issueLine), ...(more ? [t.issuesMore] : [])].join('\n')
     }
 
@@ -2767,7 +2780,9 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       }
       const report = await window.api.github.getCiFailures(host, owner, repoName, ref)
       const lines = [t.ciHeader(what, report.sha.slice(0, 7))]
-      if (report.failures.length === 0) lines.push(t.ciNoFailures)
+      // With some checks not read, "none failed" is only about the ones that were.
+      const partial = report.unread > 0 || report.checksError !== null || report.statusesError !== null
+      if (report.failures.length === 0) lines.push(partial ? t.ciNoFailuresRead : t.ciNoFailures)
       for (const f of report.failures) {
         lines.push('', `## ${f.name}${f.url ? ` — ${f.url}` : ''}`)
         if (f.summary) lines.push(truncate(f.summary.trim(), 800))
@@ -2776,10 +2791,13 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         if (f.annotationsLeftOut > 0) lines.push(t.ciAnnotationsLeftOut(f.annotationsLeftOut))
         if (f.logExcerpt) lines.push(t.ciLogHeader, '```', f.logExcerpt, '```')
         else if (f.logError) lines.push(t.ciLogError(f.logError))
+        else if (f.detailsSkipped) lines.push(t.ciDetailsSkipped)
         else if (!f.summary && f.annotations.length === 0) lines.push(t.ciNoDetails)
       }
       if (report.pending.length > 0) lines.push('', t.ciPending(report.pending.join(', ')))
       if (report.unread > 0) lines.push('', t.ciUnread(report.unread))
+      if (report.checksError) lines.push('', t.ciChecksError(report.checksError))
+      if (report.statusesError) lines.push('', t.ciStatusesError(report.statusesError))
       return lines.join('\n')
     }
 
