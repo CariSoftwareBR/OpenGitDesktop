@@ -8,6 +8,7 @@ import { prefersReducedMotion } from '../lib/disintegrate'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
 import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveProgress } from '../../../shared/repoOrganize'
+import { sleep } from '../../../shared/sleep'
 
 /** How long a folder shows as "moving" at least: renames take milliseconds, and a run must still read as a sequence. */
 const STEP_MS = { min: 60, max: 160, total: 1800 }
@@ -17,10 +18,6 @@ type MoveState = 'idle' | 'queued' | RepoMoveProgress['state']
 /** Paths in the lists read better from the chosen folder down. */
 function fromRoot(path: string, root: string): string {
   return path.toLowerCase().startsWith(root.toLowerCase()) ? path.slice(root.length).replace(/^[\\/]+/, '') : path
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((done) => setTimeout(done, ms))
 }
 
 function PathRow({ path, note }: { path: string; note: string }): JSX.Element {

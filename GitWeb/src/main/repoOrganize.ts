@@ -2,10 +2,11 @@ import { randomUUID } from 'crypto'
 import { existsSync, statSync } from 'fs'
 import { mkdir, readFile, readdir, realpath, rename, rmdir } from 'fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path'
-import { getRemoteUrl, readGit } from './gitProcess'
+import { firstErrorLine, getRemoteUrl, readGit } from './gitProcess'
 import { listRecentRepositories, moveRecentRepositories } from './recentRepositories'
 import { scanForRepositories } from './repoScan'
 import { ownerFolders, parseRemoteUrl } from '../shared/remoteOwner'
+import { sleep } from '../shared/sleep'
 import type {
   ReorganizePlan,
   ReorganizeResult,
@@ -176,10 +177,6 @@ export async function planReorganization(rootPath: string): Promise<ReorganizePl
   return plan
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((done) => setTimeout(done, ms))
-}
-
 function isLockError(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException)?.code
   return code === 'EBUSY' || code === 'EPERM' || code === 'EACCES'
@@ -248,10 +245,6 @@ interface RepoSnapshot {
   statusError: string | null
 }
 
-function firstLine(text: string): string | undefined {
-  return text.split(/\r?\n/).find((line) => line.trim())?.trim()
-}
-
 async function snapshot(path: string): Promise<RepoSnapshot> {
   const [head, origin, status] = await Promise.all([
     readGit(['rev-parse', '--verify', '--quiet', 'HEAD'], path),
@@ -261,7 +254,7 @@ async function snapshot(path: string): Promise<RepoSnapshot> {
   return {
     head: head.exitCode === 0 ? head.stdout.trim() : null,
     origin,
-    statusError: status.exitCode === 0 ? null : (firstLine(status.stderr) ?? `exit ${status.exitCode}`)
+    statusError: status.exitCode === 0 ? null : firstErrorLine(status.stderr, `exit ${status.exitCode}`)
   }
 }
 
@@ -271,7 +264,7 @@ async function checkMoved(move: RepoMove, before: RepoSnapshot | null): Promise<
   if (existsSync(join(move.from, '.git'))) return { problem: 'leftBehind' }
   try {
     const top = await readGit(['rev-parse', '--show-toplevel'], move.to)
-    if (top.exitCode !== 0) return { problem: 'notRepository', detail: firstLine(top.stderr) }
+    if (top.exitCode !== 0) return { problem: 'notRepository', detail: firstErrorLine(top.stderr, '') || undefined }
     // Git reports the physical path: under a symlinked root (macOS /var → /private/var) only the real one matches.
     const found = resolve(top.stdout.trim())
     if (!samePath(found, move.to) && !samePath(found, await realpath(move.to))) {

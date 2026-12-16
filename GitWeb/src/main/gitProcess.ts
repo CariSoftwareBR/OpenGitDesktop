@@ -1422,7 +1422,7 @@ async function countAheadBehind(
   return { ahead, behind }
 }
 
-function firstErrorLine(value: string, fallback: string): string {
+export function firstErrorLine(value: string, fallback: string): string {
   const line = value
     .split('\n')
     .map((l) => l.trim())
