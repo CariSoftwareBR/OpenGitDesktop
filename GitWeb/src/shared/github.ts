@@ -158,6 +158,63 @@ export interface CiFailureReport {
   statusesError: string | null
 }
 
+/** Which runs the Actions tab lists: all of them, the failed ones, or those queued or running. */
+export type WorkflowRunFilter = 'all' | 'failure' | 'active'
+
+export const WORKFLOW_RUNS_PER_PAGE = 20
+
+/** One run of a GitHub Actions workflow. */
+export interface WorkflowRun {
+  id: number
+  /** The workflow's name ("CI"). */
+  workflow: string
+  /** What the run is about: the commit message's first line, or the pull request's title. */
+  title: string
+  number: number
+  attempt: number
+  /** What started it: push, pull_request, schedule, workflow_dispatch… */
+  event: string
+  /** 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending'. */
+  status: string
+  /** 'success' | 'failure' | 'cancelled' | 'skipped' | 'timed_out' | 'action_required' | …; null until it finishes. */
+  conclusion: string | null
+  branch: string | null
+  sha: string
+  actor: string | null
+  createdAt: string
+  /** When this attempt started: later than createdAt after a re-run. */
+  startedAt: string
+  updatedAt: string
+  url: string
+}
+
+export interface WorkflowRunPage {
+  /** Runs matching the filter, across every page. */
+  total: number
+  runs: WorkflowRun[]
+}
+
+export interface WorkflowStep {
+  number: number
+  name: string
+  status: string
+  conclusion: string | null
+  startedAt: string | null
+  completedAt: string | null
+}
+
+/** One job of a run, with its steps. */
+export interface WorkflowJob {
+  id: number
+  name: string
+  status: string
+  conclusion: string | null
+  startedAt: string | null
+  completedAt: string | null
+  url: string | null
+  steps: WorkflowStep[]
+}
+
 /** A check run or a commit status on the PR's head commit, in one shape. */
 export interface PullRequestCheck {
   name: string

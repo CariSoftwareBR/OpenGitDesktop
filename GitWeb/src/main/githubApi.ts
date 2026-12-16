@@ -42,10 +42,14 @@ import type {
   RepositorySearchResult,
   RepositorySearchSort,
   RepositoryStar,
-  ReviewDecision
+  ReviewDecision,
+  WorkflowJob,
+  WorkflowRun,
+  WorkflowRunFilter,
+  WorkflowRunPage
 } from '../shared/github'
-import { isGitHubLogin } from '../shared/github'
-import { ciLogExcerpt, isExitCodeNotice } from '../shared/ciLog'
+import { isGitHubLogin, WORKFLOW_RUNS_PER_PAGE } from '../shared/github'
+import { ciLogExcerpt, ciLogText, isExitCodeNotice } from '../shared/ciLog'
 
 // Every GitHub REST call runs here, in main, so the access token never crosses
 // the IPC boundary. The renderer names a host (plus owner/repo) and gets back
@@ -1298,6 +1302,126 @@ export async function getCiFailures(host: string, owner: string, repo: string, r
     checksError: reason(checksRead),
     statusesError: reason(statusesRead)
   }
+}
+
+// --- Actions --------------------------------------------------------------------
+
+interface ApiWorkflowRun {
+  id: number
+  name: string | null
+  display_title?: string | null
+  run_number: number
+  run_attempt?: number
+  event: string
+  status: string | null
+  conclusion: string | null
+  head_branch: string | null
+  head_sha: string
+  actor?: { login: string } | null
+  created_at: string
+  run_started_at?: string | null
+  updated_at: string
+  html_url: string
+}
+
+interface ApiWorkflowJob {
+  id: number
+  name: string
+  status: string
+  conclusion: string | null
+  started_at: string | null
+  completed_at: string | null
+  html_url: string | null
+  steps?: { number: number; name: string; status: string; conclusion: string | null; started_at?: string | null; completed_at?: string | null }[]
+}
+
+function toWorkflowRun(run: ApiWorkflowRun): WorkflowRun {
+  return {
+    id: run.id,
+    workflow: run.name ?? '',
+    title: run.display_title ?? '',
+    number: run.run_number,
+    attempt: run.run_attempt ?? 1,
+    event: run.event,
+    status: run.status ?? 'queued',
+    conclusion: run.conclusion,
+    branch: run.head_branch,
+    sha: run.head_sha,
+    actor: run.actor?.login ?? null,
+    createdAt: run.created_at,
+    startedAt: run.run_started_at ?? run.created_at,
+    updatedAt: run.updated_at,
+    url: run.html_url
+  }
+}
+
+/** The repository's workflow runs, newest first, a page at a time; `branch` narrows them to one branch. */
+export async function listWorkflowRuns(
+  host: string,
+  owner: string,
+  repo: string,
+  filter: WorkflowRunFilter,
+  branch: string | null,
+  page: number
+): Promise<WorkflowRunPage> {
+  const token = await requireToken(host)
+  // GitHub filters one status at a time, and "running" is two of them.
+  const statuses = filter === 'failure' ? ['failure'] : filter === 'active' ? ['in_progress', 'queued'] : [null]
+  const pages = await Promise.all(
+    statuses.map((status) => {
+      const query = new URLSearchParams({ per_page: String(WORKFLOW_RUNS_PER_PAGE), page: String(page) })
+      if (status) query.set('status', status)
+      if (branch) query.set('branch', branch)
+      return request<{ total_count: number; workflow_runs: ApiWorkflowRun[] }>(host, `${repositoryPath(owner, repo)}/actions/runs?${query}`, token)
+    })
+  )
+  const runs = pages
+    .flatMap((p) => p.workflow_runs)
+    .map(toWorkflowRun)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  // For runs still going, GitHub's total lags behind the list (it counted one
+  // that had just finished and listed none), and those lists fit one page.
+  return { total: filter === 'active' ? runs.length : pages.reduce((sum, p) => sum + p.total_count, 0), runs }
+}
+
+/** The jobs of a run's latest attempt, with their steps. */
+export async function listWorkflowJobs(host: string, owner: string, repo: string, runId: number): Promise<WorkflowJob[]> {
+  const token = await requireToken(host)
+  const { jobs } = await request<{ jobs: ApiWorkflowJob[] }>(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/jobs?per_page=100`, token)
+  return jobs.map((job) => ({
+    id: job.id,
+    name: job.name,
+    status: job.status,
+    conclusion: job.conclusion,
+    startedAt: job.started_at,
+    completedAt: job.completed_at,
+    url: job.html_url,
+    steps: (job.steps ?? []).map((step) => ({
+      number: step.number,
+      name: step.name,
+      status: step.status,
+      conclusion: step.conclusion,
+      startedAt: step.started_at ?? null,
+      completedAt: step.completed_at ?? null
+    }))
+  }))
+}
+
+/** A job's log, cleaned for reading. */
+export async function getJobLog(host: string, owner: string, repo: string, jobId: number): Promise<string> {
+  const token = await requireToken(host)
+  return ciLogText(await readJobLog(host, owner, repo, jobId, token))
+}
+
+/** Runs the workflow again: every job, or only those that failed. */
+export async function rerunWorkflowRun(host: string, owner: string, repo: string, runId: number, onlyFailed: boolean): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/${onlyFailed ? 'rerun-failed-jobs' : 'rerun'}`, token, { method: 'POST' })
+}
+
+export async function cancelWorkflowRun(host: string, owner: string, repo: string, runId: number): Promise<void> {
+  const token = await requireToken(host)
+  await request(host, `${repositoryPath(owner, repo)}/actions/runs/${runId}/cancel`, token, { method: 'POST' })
 }
 
 // --- Collaborators ------------------------------------------------------------

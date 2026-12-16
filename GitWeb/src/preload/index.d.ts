@@ -52,6 +52,9 @@ import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../sha
 import type {
   BranchRules,
   CiFailureReport,
+  WorkflowJob,
+  WorkflowRunFilter,
+  WorkflowRunPage,
   CreateIssueInput,
   CreatePullRequestInput,
   ForkInput,
@@ -303,6 +306,11 @@ export interface Api {
     setIssueState: (host: string, owner: string, repo: string, number: number, state: IssueState, reason?: IssueCloseReason) => Promise<void>
     /** What failed on a commit or branch and why, with the log around the error for GitHub Actions. */
     getCiFailures: (host: string, owner: string, repo: string, ref: string) => Promise<CiFailureReport>
+    listWorkflowRuns: (host: string, owner: string, repo: string, filter: WorkflowRunFilter, branch: string | null, page: number) => Promise<WorkflowRunPage>
+    listWorkflowJobs: (host: string, owner: string, repo: string, runId: number) => Promise<WorkflowJob[]>
+    getJobLog: (host: string, owner: string, repo: string, jobId: number) => Promise<string>
+    rerunWorkflowRun: (host: string, owner: string, repo: string, runId: number, onlyFailed: boolean) => Promise<void>
+    cancelWorkflowRun: (host: string, owner: string, repo: string, runId: number) => Promise<void>
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>

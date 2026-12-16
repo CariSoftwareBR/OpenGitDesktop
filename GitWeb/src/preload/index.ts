@@ -53,6 +53,9 @@ import type { DeviceFlowPollResult, DeviceFlowStart, OAuthAppInfo } from '../sha
 import type {
   BranchRules,
   CiFailureReport,
+  WorkflowJob,
+  WorkflowRunFilter,
+  WorkflowRunPage,
   CreateIssueInput,
   CreatePullRequestInput,
   ForkInput,
@@ -385,6 +388,15 @@ const api = {
       invoke('github:setIssueState', host, owner, repo, number, state, reason),
     getCiFailures: (host: string, owner: string, repo: string, ref: string): Promise<CiFailureReport> =>
       invoke('github:getCiFailures', host, owner, repo, ref),
+    listWorkflowRuns: (host: string, owner: string, repo: string, filter: WorkflowRunFilter, branch: string | null, page: number): Promise<WorkflowRunPage> =>
+      invoke('github:listWorkflowRuns', host, owner, repo, filter, branch, page),
+    listWorkflowJobs: (host: string, owner: string, repo: string, runId: number): Promise<WorkflowJob[]> =>
+      invoke('github:listWorkflowJobs', host, owner, repo, runId),
+    getJobLog: (host: string, owner: string, repo: string, jobId: number): Promise<string> => invoke('github:getJobLog', host, owner, repo, jobId),
+    rerunWorkflowRun: (host: string, owner: string, repo: string, runId: number, onlyFailed: boolean): Promise<void> =>
+      invoke('github:rerunWorkflowRun', host, owner, repo, runId, onlyFailed),
+    cancelWorkflowRun: (host: string, owner: string, repo: string, runId: number): Promise<void> =>
+      invoke('github:cancelWorkflowRun', host, owner, repo, runId),
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> =>
       invoke('github:pullRequestsForCommit', host, owner, repo, sha),
     getPullRequest: (host: string, owner: string, repo: string, number: number): Promise<PullRequest> =>

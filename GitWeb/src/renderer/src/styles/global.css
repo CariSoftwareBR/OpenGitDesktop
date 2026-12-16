@@ -4135,7 +4135,9 @@
   .merge-box.is-blocked {
     --tone: var(--color-danger-red);
   }
-  .merge-box.is-warning {
+  .merge-box.is-warning,
+  .pr-state.is-warning,
+  .pr-state-dot.is-warning {
     --tone: var(--color-warning-amber);
   }
 
@@ -4268,6 +4270,64 @@
   .pr-count-chip.is-open {
     color: var(--color-success-green);
     background: var(--color-success-green-soft);
+  }
+}
+
+/* ── Actions ──────────────────────────────────────────────────────────────
+   Runs, jobs and steps take the pull request tones (success green, failure
+   red, cancelled and skipped neutral) plus Warning Amber while they run. The
+   log reads like a terminal: step headers lead, errors carry Danger Red. */
+@layer components {
+  .run-state-icon {
+    --tone: var(--color-success-green);
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--tone);
+  }
+  .run-state-icon.is-draft {
+    --tone: var(--color-tertiary-text);
+  }
+  .run-state-icon.is-closed {
+    --tone: var(--color-danger-red);
+  }
+  .run-state-icon.is-warning {
+    --tone: var(--color-warning-amber);
+  }
+
+  .run-branch-toggle {
+    @apply inline-flex h-7 w-fit max-w-full items-center gap-1.5 rounded-pill border border-default-border px-2.5 text-meta text-secondary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text;
+  }
+  .run-branch-toggle.is-on {
+    @apply border-command-blue/40 bg-command-blue-soft text-command-blue;
+  }
+
+  .ci-log-line {
+    display: flex;
+    align-items: center;
+    line-height: 20px;
+    color: var(--color-secondary-text);
+  }
+  .ci-log-line:hover {
+    background: var(--color-hover-overlay);
+  }
+  .ci-log-gutter {
+    flex-shrink: 0;
+    padding-right: 1.5ch;
+    text-align: right;
+    color: var(--color-diff-gutter-ink);
+    user-select: none;
+  }
+  .ci-log-line.is-group {
+    color: var(--color-primary-text);
+    font-weight: 600;
+  }
+  .ci-log-line.is-error {
+    color: var(--color-danger-red);
+    background: var(--color-danger-red-soft);
+  }
+  .ci-log-line.is-warning {
+    color: var(--color-warning-amber);
+    background: var(--color-warning-amber-soft);
   }
 }
 

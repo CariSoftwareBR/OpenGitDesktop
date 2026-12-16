@@ -4,6 +4,7 @@ import settings from './messages/settings'
 import common from './messages/common'
 import topBar from './messages/topBar'
 import about from './messages/about'
+import actions from './messages/actions'
 import initial from './messages/initial'
 import changes from './messages/changes'
 import history from './messages/history'
@@ -30,6 +31,7 @@ export * from './locales'
 // `en`/`es` against the pt-BR object, so a missing or extra key fails typecheck.
 const namespaces = {
   about,
+  actions,
   aiSettings,
   changes,
   clone,

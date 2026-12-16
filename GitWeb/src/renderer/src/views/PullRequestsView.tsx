@@ -277,7 +277,7 @@ const REVIEW_TONE = {
   neutral: { medallion: 'border-command-blue/30 bg-command-blue-soft text-command-blue', verdict: 'text-secondary-text' }
 } as const
 
-function BranchChip({ name }: { name: string }): JSX.Element {
+export function BranchChip({ name }: { name: string }): JSX.Element {
   return (
     <span className="inline-flex min-w-0 items-center gap-1 rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 font-mono text-[12px] leading-4 text-primary-text">
       <GitBranch size={11} className="shrink-0 text-tertiary-text" aria-hidden />

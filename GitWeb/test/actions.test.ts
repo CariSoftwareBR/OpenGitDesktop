@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WorkflowJob } from '../src/shared/github'
+
+vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'), saveSecret: vi.fn(), deleteSecret: vi.fn() }))
+vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
+
+const { httpFetch } = await import('../src/main/httpFetch')
+const { listWorkflowRuns, rerunWorkflowRun, cancelWorkflowRun } = await import('../src/main/githubApi')
+const { elapsed } = await import('../src/renderer/src/lib/relativeTime')
+
+function apiRun(id: number, created: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    name: 'CI',
+    display_title: `run ${id}`,
+    run_number: id,
+    run_attempt: 1,
+    event: 'push',
+    status: 'completed',
+    conclusion: 'success',
+    head_branch: 'main',
+    head_sha: 'abc',
+    actor: { login: 'dev' },
+    created_at: created,
+    run_started_at: created,
+    updated_at: created,
+    html_url: `https://github.com/o/r/actions/runs/${id}`,
+    ...extra
+  }
+}
+
+const calls: { url: URL; method: string }[] = []
+
+beforeEach(() => {
+  calls.length = 0
+  vi.mocked(httpFetch).mockReset()
+  vi.mocked(httpFetch).mockImplementation(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input))
+    calls.push({ url, method: init?.method ?? 'GET' })
+    const status = url.searchParams.get('status')
+    const body = url.pathname.endsWith('/actions/runs')
+      ? status === 'in_progress'
+        ? { total_count: 1, workflow_runs: [apiRun(2, '2026-12-16T10:00:00Z', { status: 'in_progress', conclusion: null })] }
+        : status === 'queued'
+          ? { total_count: 1, workflow_runs: [apiRun(3, '2026-12-16T11:00:00Z', { status: 'queued', conclusion: null, run_started_at: undefined })] }
+          : { total_count: 40, workflow_runs: [apiRun(1, '2026-12-16T09:00:00Z')] }
+      : {}
+    return new Response(JSON.stringify(body), { status: url.pathname.endsWith('/actions/runs') ? 200 : 201, headers: { 'content-type': 'application/json' } })
+  })
+})
+
+describe('listWorkflowRuns', () => {
+  it('maps a page of runs and narrows it by branch', async () => {
+    const page = await listWorkflowRuns('github.com', 'o', 'r', 'all', 'feature/x', 2)
+    expect(page.total).toBe(40)
+    expect(page.runs).toEqual([
+      expect.objectContaining({ id: 1, workflow: 'CI', title: 'run 1', number: 1, attempt: 1, branch: 'main', actor: 'dev', status: 'completed', conclusion: 'success' })
+    ])
+    const query = calls[0].url.searchParams
+    expect(query.get('branch')).toBe('feature/x')
+    expect(query.get('page')).toBe('2')
+    expect(query.has('status')).toBe(false)
+  })
+
+  it('lists queued and running runs together, newest first', async () => {
+    const page = await listWorkflowRuns('github.com', 'o', 'r', 'active', null, 1)
+    expect(calls.map((c) => c.url.searchParams.get('status')).sort()).toEqual(['in_progress', 'queued'])
+    expect(page.total).toBe(2)
+    expect(page.runs.map((r) => r.id)).toEqual([3, 2])
+    // A run that has not started yet counts from when it was created.
+    expect(page.runs[0].startedAt).toBe('2026-12-16T11:00:00Z')
+  })
+})
+
+describe('re-run and cancel', () => {
+  it('posts to the endpoint for the chosen action', async () => {
+    await rerunWorkflowRun('github.com', 'o', 'r', 7, true)
+    await rerunWorkflowRun('github.com', 'o', 'r', 7, false)
+    await cancelWorkflowRun('github.com', 'o', 'r', 7)
+    expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
+      'POST /repos/o/r/actions/runs/7/rerun-failed-jobs',
+      'POST /repos/o/r/actions/runs/7/rerun',
+      'POST /repos/o/r/actions/runs/7/cancel'
+    ])
+  })
+})
+
+describe('pickJob', () => {
+  const job = (id: number, status: string, conclusion: string | null): WorkflowJob => ({
+    id,
+    name: `job ${id}`,
+    status,
+    conclusion,
+    startedAt: null,
+    completedAt: null,
+    url: null,
+    steps: []
+  })
+
+  it('reads a log only from a finished job that ran a step', async () => {
+    const { hasLog } = await import('../src/renderer/src/store/actionsStore')
+    const step = { number: 1, name: 'Set up job', status: 'completed', conclusion: 'success', startedAt: null, completedAt: null }
+    expect(hasLog({ ...job(1, 'completed', 'failure'), steps: [step] })).toBe(true)
+    expect(hasLog(job(2, 'completed', 'cancelled'))).toBe(false)
+    expect(hasLog({ ...job(3, 'in_progress', null), steps: [step] })).toBe(false)
+  })
+
+  it('opens the failed job first, then one still running, then the first', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined })
+    const { pickJob } = await import('../src/renderer/src/store/actionsStore')
+    expect(pickJob([job(1, 'completed', 'success'), job(2, 'completed', 'failure')])?.id).toBe(2)
+    expect(pickJob([job(1, 'completed', 'success'), job(2, 'in_progress', null)])?.id).toBe(2)
+    expect(pickJob([job(1, 'completed', 'success'), job(2, 'completed', 'skipped')])?.id).toBe(1)
+    expect(pickJob([job(1, 'completed', 'success'), job(2, 'completed', 'cancelled')])?.id).toBe(2)
+    expect(pickJob([])).toBeNull()
+  })
+})
+
+describe('elapsed', () => {
+  it('reads seconds, minutes and hours', () => {
+    expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T10:00:45Z')).toBe('45s')
+    expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T10:03:12Z')).toBe('3m 12s')
+    expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T11:04:59Z')).toBe('1h 4m')
+    expect(elapsed('2026-12-16T10:00:00Z', null, Date.parse('2026-12-16T10:00:09Z'))).toBe('9s')
+  })
+})

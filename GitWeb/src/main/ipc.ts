@@ -111,7 +111,8 @@ import type {
   PublishRepositoryInput,
   PullRequestState,
   RepositoryRole,
-  RepositorySearchSort
+  RepositorySearchSort,
+  WorkflowRunFilter
 } from '../shared/github'
 import { openDirectoryDialog } from './dialogs'
 import {
@@ -509,6 +510,15 @@ export function registerIpcHandlers(): void {
       githubApi.setIssueState(host, owner, repo, number, state, reason)
   )
   handle('github:getCiFailures', (_e, host: string, owner: string, repo: string, ref: string) => githubApi.getCiFailures(host, owner, repo, ref))
+  handle('github:listWorkflowRuns', (_e, host: string, owner: string, repo: string, filter: WorkflowRunFilter, branch: string | null, page: number) =>
+    githubApi.listWorkflowRuns(host, owner, repo, filter, branch, page)
+  )
+  handle('github:listWorkflowJobs', (_e, host: string, owner: string, repo: string, runId: number) => githubApi.listWorkflowJobs(host, owner, repo, runId))
+  handle('github:getJobLog', (_e, host: string, owner: string, repo: string, jobId: number) => githubApi.getJobLog(host, owner, repo, jobId))
+  handle('github:rerunWorkflowRun', (_e, host: string, owner: string, repo: string, runId: number, onlyFailed: boolean) =>
+    githubApi.rerunWorkflowRun(host, owner, repo, runId, onlyFailed)
+  )
+  handle('github:cancelWorkflowRun', (_e, host: string, owner: string, repo: string, runId: number) => githubApi.cancelWorkflowRun(host, owner, repo, runId))
   handle('github:pullRequestsForCommit', (_e, host: string, owner: string, repo: string, sha: string) =>
     githubApi.pullRequestsForCommit(host, owner, repo, sha)
   )

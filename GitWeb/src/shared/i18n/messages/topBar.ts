@@ -104,6 +104,7 @@ const ptBR = {
     history: 'Histórico',
     stash: 'Stash',
     pullRequests: 'Pull Requests',
+    actions: 'Actions',
     collaborators: 'Colaboradores',
     dashboard: 'Dashboard',
     settings: 'Configurações'
@@ -238,6 +239,7 @@ const en: M = {
     history: 'History',
     stash: 'Stash',
     pullRequests: 'Pull Requests',
+    actions: 'Actions',
     collaborators: 'Collaborators',
     dashboard: 'Dashboard',
     settings: 'Settings'
@@ -368,6 +370,7 @@ const es: M = {
     history: 'Historial',
     stash: 'Stash',
     pullRequests: 'Pull Requests',
+    actions: 'Actions',
     collaborators: 'Colaboradores',
     dashboard: 'Panel',
     settings: 'Configuración'
