@@ -65,7 +65,7 @@ src/
 │  └─ i18n/       # idiomas y diccionarios de traducción (pt-BR, en, es)
 └─ renderer/
    └─ src/
-      ├─ views/       # Initial, Changes, History, Stashes, PullRequests, Collaborators, Dashboard, Messages, Settings, About, AiChat
+      ├─ views/       # Initial, Changes, History, Stashes, PullRequests, Collaborators, Dashboard, Messages, Settings, About, AiChat, Welcome
       ├─ components/  # TopBar, DiffViewer, ConflictResolver, …
       ├─ store/       # estado global (zustand): repo, pull requests, colaboradores, sesión de GitHub, mensajes, configuración, IA
       └─ lib/         # github.ts (tipos y lectura de remotes; la API corre en main/githubApi.ts), ai/ (providers, tools, commit message, skills/)
@@ -81,7 +81,10 @@ src/
 - Sincronización: fetch/pull/push/publicar rama que se adapta al estado ahead/behind/upstream.
 - Pull Requests: inicio de sesión con OAuth Device Flow (GitHub.com) o PAT (GitHub.com o Enterprise), listar, crear, ver archivos/comentarios, fusionar, cerrar/reabrir.
 - Colaboradores: ver quién tiene acceso, invitar por usuario, cancelar invitaciones, quitar personas y cambiar permisos (en repositorios de organización), desde la app.
-- Chat de IA con herramientas (crear/cambiar/fusionar rama, commit, push/pull/fetch, stash, listar/crear PR) en el repositorio abierto, y también verificación, fetch y pull en lote en los repositorios recientes. Toda acción que cambia algo pide aprobación antes de ejecutarse; las de lectura se ejecutan directamente.
+- Gitin, el asistente de IA: vive en el borde derecho de la app (clic o arrastre para abrirlo; el alfiler fija el chat junto a tu trabajo) y también en la pantalla inicial, sin repositorio abierto, cuando la IA está configurada. Tiene herramientas para ramas, commits, push/pull/fetch, stash, tags, worktrees, pull requests (listar, buscar, revisar, comentar, fusionar), Mensajes, clonación, tema y verificación, fetch y pull en lote en los repositorios recientes; también busca en el historial y en los PRs por tema. Toda acción que cambia algo pide aprobación antes de ejecutarse; las de lectura se ejecutan directamente. El modelo se puede cambiar en el propio chat.
+- Aspecto de Gitin en Configuración › Gitin: vidrio oscuro, perlado (predeterminado) o blanco, con color de ojos y de cuerpo y vista previa en los temas oscuro y claro.
+- Bienvenida en el primer uso: idioma, tema, carpeta de repositorios, GitHub, IA y aspecto de Gitin. Solo aparece en una instalación sin nada configurado.
+- Reorganizar repositorios (Configuración): mueve los repositorios del equipo a carpeta › cuenta › repositorio, muestra el plan antes, el progreso de cada uno y comprueba que cada carpeta llegó completa.
 - Interfaz, mensajes del proceso principal y respuestas de la IA en portugués (Brasil), inglés o español — sigue el idioma del sistema por defecto y se puede cambiar al instante en Configuración.
 - Tema claro/oscuro que sigue al sistema o se elige en Configuración (Sistema/Oscuro/Claro), y soporte de alto contraste (Windows High Contrast Mode / `prefers-contrast`).
 

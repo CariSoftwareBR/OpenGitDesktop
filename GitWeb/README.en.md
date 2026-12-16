@@ -65,7 +65,7 @@ src/
 │  └─ i18n/       # locales and translation dictionaries (pt-BR, en, es)
 └─ renderer/
    └─ src/
-      ├─ views/       # Initial, Changes, History, Stashes, PullRequests, Collaborators, Dashboard, Messages, Settings, About, AiChat
+      ├─ views/       # Initial, Changes, History, Stashes, PullRequests, Collaborators, Dashboard, Messages, Settings, About, AiChat, Welcome
       ├─ components/  # TopBar, DiffViewer, ConflictResolver, …
       ├─ store/       # global state (zustand): repo, pull requests, collaborators, GitHub sign-in, messages, settings, AI
       └─ lib/         # github.ts (types and remote parsing; the API runs in main/githubApi.ts), ai/ (providers, tools, commit message, skills/)
@@ -81,7 +81,10 @@ src/
 - Sync: fetch/pull/push/publish branch that adapts to the ahead/behind/upstream state.
 - Pull Requests: sign in with OAuth Device Flow (GitHub.com) or PAT (GitHub.com or Enterprise), list, create, view files/comments, merge, close/reopen.
 - Collaborators: see who has access, invite by username, cancel invitations, remove people and change permissions (on organization repositories), right in the app.
-- AI chat with tools (create/switch/merge branch, commit, push/pull/fetch, stash, list/create PR) on the open repository, plus batch check, fetch and pull across the recent repositories. Every action that changes something asks for approval before it runs; read-only ones run right away.
+- Gitin, the AI assistant: it lives on the right edge of the app (click or pull to open; the pin keeps the chat beside your work) and also on the start screen, with no repository open, once the AI is set up. It has tools for branches, commits, push/pull/fetch, stash, tags, worktrees, pull requests (list, search, review, comment, merge), Messages, cloning, the theme, and batch check, fetch and pull across the recent repositories; it also searches the history and the PRs by subject. Every action that changes something asks for approval before it runs; read-only ones run right away. The model can be switched right in the chat.
+- Gitin's look in Settings › Gitin: dark glass, pearl (default) or white, with eye and body colors and a live preview in the dark and light themes.
+- Welcome screen on first run: language, theme, repositories folder, GitHub, AI and Gitin's look. It only shows up on an install with nothing set up yet.
+- Reorganize repositories (Settings): moves the repositories on your computer into folder › account › repository, shows the plan first, the progress of each one, and checks that every folder arrived whole.
 - Interface, main-process messages and AI answers in Portuguese (Brazil), English or Spanish — following the system language by default, switchable live in Settings.
 - Light/dark theme that follows the system or is picked in Settings (System/Dark/Light), and high-contrast support (Windows High Contrast Mode / `prefers-contrast`).
 

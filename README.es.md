@@ -26,6 +26,13 @@
 <br>
 <br>
 
+<h3 align="center">Conoce a Gitin, tu asistente</h3>
+
+<img src="docs/readme/gitin-es.svg" alt="Conoce a Gitin, el asistente con cara: mira alrededor, piensa, espera tu OK, celebra el push y duerme la siesta cuando no hay nada que hacer. Pregunta antes de cada acción, encuentra cosas en el historial y en los pull requests por tema, vive en el borde de la app y viene en vidrio oscuro, perlado o blanco" width="100%">
+
+<br>
+<br>
+
 <h3 align="center">Un cliente Git completo — IA opcional</h3>
 
 <img src="docs/readme/showcase-es.png" alt="OpenGitDesktop en temas oscuro y claro: historial con grafo de ramas y cambios con +/− por archivo y el diff" width="100%">
