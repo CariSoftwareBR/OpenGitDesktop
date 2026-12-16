@@ -473,8 +473,10 @@ export function registerIpcHandlers(): void {
   handle('github:listPullRequests', (_e, host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) =>
     githubApi.listPullRequests(host, owner, repo, state, headBranch)
   )
-  handle('github:searchPullRequests', (_e, host: string, owner: string, repo: string, terms: string[], author?: string) =>
-    githubApi.searchPullRequests(host, owner, repo, terms, author)
+  handle(
+    'github:searchPullRequests',
+    (_e, host: string, owner: string, repo: string, terms: string[], author?: string, state?: PullRequestState) =>
+      githubApi.searchPullRequests(host, owner, repo, terms, author, state)
   )
   handle('github:pullRequestsForCommit', (_e, host: string, owner: string, repo: string, sha: string) =>
     githubApi.pullRequestsForCommit(host, owner, repo, sha)

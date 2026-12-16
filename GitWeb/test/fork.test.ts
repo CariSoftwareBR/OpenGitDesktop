@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseForkTarget } from '../src/shared/github'
+import { isGitHubLogin, parseForkTarget } from '../src/shared/github'
 
 vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'), saveSecret: vi.fn(), deleteSecret: vi.fn() }))
@@ -12,6 +12,20 @@ vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 const { httpFetch } = await import('../src/main/httpFetch')
 const { forkRepository, getForkSource } = await import('../src/main/githubApi')
 const { addUpstreamRemote, fetchUpstream, getUpstreamStatus, syncWithUpstream } = await import('../src/main/gitProcess')
+
+describe('isGitHubLogin', () => {
+  it('takes users, organizations and apps', () => {
+    expect(isGitHubLogin('octocat')).toBe(true)
+    expect(isGitHubLogin('Cari-Software')).toBe(true)
+    expect(isGitHubLogin('dependabot[bot]')).toBe(true)
+  })
+
+  it('refuses what would add a search qualifier or is no login', () => {
+    expect(isGitHubLogin('octocat repo:other/x')).toBe(false)
+    expect(isGitHubLogin('-octocat')).toBe(false)
+    expect(isGitHubLogin('')).toBe(false)
+  })
+})
 
 describe('parseForkTarget', () => {
   it('reads owner/repo, clone URLs and page URLs', () => {

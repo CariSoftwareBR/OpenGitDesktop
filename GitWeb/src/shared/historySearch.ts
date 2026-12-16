@@ -84,10 +84,20 @@ export function termMatchesSegment(term: string, segment: string): boolean {
  */
 export function matchingPaths(files: string[], terms: string[], max = MAX_SEARCH_PATHS): { paths: string[]; cut: boolean } {
   const found = new Set<string>()
+  // A big repository repeats the same folder names in thousands of paths: each name is judged once.
+  const judged = new Map<string, boolean>()
+  const matches = (segment: string): boolean => {
+    let match = judged.get(segment)
+    if (match === undefined) {
+      match = terms.some((term) => termMatchesSegment(term, segment))
+      judged.set(segment, match)
+    }
+    return match
+  }
   for (const file of files) {
     const segments = file.split('/')
     for (let i = 0; i < segments.length; i++) {
-      if (!terms.some((term) => termMatchesSegment(term, segments[i]))) continue
+      if (!matches(segments[i])) continue
       const isFolder = i < segments.length - 1
       found.add(isFolder ? `${segments.slice(0, i + 1).join('/')}/` : file)
       break
@@ -98,6 +108,8 @@ export function matchingPaths(files: string[], terms: string[], max = MAX_SEARCH
   const kept: string[] = []
   for (const path of sorted) {
     if (!kept.some((folder) => folder.endsWith('/') && path.startsWith(folder))) kept.push(path)
+    // One past the limit is enough to know it was cut.
+    if (kept.length > max) break
   }
   return { paths: kept.slice(0, max), cut: kept.length > max }
 }

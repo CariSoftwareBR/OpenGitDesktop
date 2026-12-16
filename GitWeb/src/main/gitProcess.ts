@@ -1236,7 +1236,8 @@ export async function searchHistory(cwd: string, query: string, limit = 15): Pro
     if (hit) hit.files = files
     else hits.set(commit.hash, { commit, byMessage: false, files })
   }
-  const newest = [...hits.values()].sort((a, b) => b.commit.date.localeCompare(a.commit.date)).slice(0, limit)
+  // %aI carries each author's offset: compared as text, 22:00-03:00 would come before 00:30+00:00 of the next day.
+  const newest = [...hits.values()].sort((a, b) => Date.parse(b.commit.date) - Date.parse(a.commit.date)).slice(0, limit)
   return { terms, paths, pathsCut: cut, hits: newest }
 }
 

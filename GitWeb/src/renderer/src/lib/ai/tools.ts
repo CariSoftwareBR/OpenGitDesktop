@@ -1822,9 +1822,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const state = prStateArg(a.state)
       // By author it is GitHub's search: the list endpoint has no author filter.
       if (a.author?.trim() && !a.head_branch) {
-        const found = (await window.api.github.searchPullRequests(host, owner, repoName, [], a.author)).filter(
-          (p) => state === 'all' || p.state === state
-        )
+        const found = await window.api.github.searchPullRequests(host, owner, repoName, [], a.author, state)
         return found.length === 0 ? t.noPrsFound : found.map((p) => prLine(p)).join('\n')
       }
       let list = await window.api.github.listPullRequests(host, owner, repoName, state, a.head_branch || undefined)

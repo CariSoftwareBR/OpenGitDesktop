@@ -274,7 +274,14 @@ export interface Api {
     cancelRepositoryInvitation: (host: string, owner: string, repo: string, invitationId: number) => Promise<void>
 
     listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string) => Promise<PullRequest[]>
-    searchPullRequests: (host: string, owner: string, repo: string, terms: string[], author?: string) => Promise<PullRequestSearchHit[]>
+    searchPullRequests: (
+      host: string,
+      owner: string,
+      repo: string,
+      terms: string[],
+      author?: string,
+      state?: PullRequestState
+    ) => Promise<PullRequestSearchHit[]>
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string) => Promise<PullRequest[]>
     getPullRequest: (host: string, owner: string, repo: string, number: number) => Promise<PullRequest>
     getBranchRules: (host: string, owner: string, repo: string, branch: string) => Promise<BranchRules>

@@ -803,10 +803,13 @@ function installBrowserApiStub(): void {
 
       listPullRequests: async (_host, _owner, _repo, state) =>
         demoGithub() ? DEMO_PRS.filter((pr) => state === 'all' || pr.state === state) : [],
-      searchPullRequests: async (_host, _owner, _repo, terms, author) =>
-        (demoGithub() ? DEMO_PRS : [])
-          .filter((pr) => (!author || pr.authorLogin === author) && (terms.length === 0 || terms.some((t) => pr.title.toLowerCase().includes(t))))
-          .map((pr) => ({ ...pr, merged: pr.merged })),
+      searchPullRequests: async (_host, _owner, _repo, terms, author, state = 'all') =>
+        (demoGithub() ? DEMO_PRS : []).filter(
+          (pr) =>
+            (state === 'all' || pr.state === state) &&
+            (!author || pr.authorLogin === author) &&
+            (terms.length === 0 || terms.some((t) => pr.title.toLowerCase().includes(t)))
+        ),
       // The demo history's first commit came in through the first demo PR.
       pullRequestsForCommit: async (_host, _owner, _repo, sha) => (demoGithub() && sha === demoGraph[0]?.hash ? DEMO_PRS.slice(0, 1) : []),
       getPullRequest: async (_host, _owner, _repo, number) => {

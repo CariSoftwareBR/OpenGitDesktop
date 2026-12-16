@@ -105,6 +105,25 @@ describe('searchHistory in a real repository', () => {
     }
   })
 
+  it('orders by the moment, whatever the author\'s time zone', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'ogd-history-tz-'))
+    try {
+      const run = (args: string[], date?: string): void => {
+        execFileSync('git', args, { cwd: repo, env: date ? { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : process.env })
+      }
+      run(['init', '-q'])
+      run(['config', 'user.name', 'Test'])
+      run(['config', 'user.email', 'test@example.com'])
+      // 22:00 at -03:00 is 01:00 UTC of the 6th: later than 00:30 UTC, though it reads earlier as text.
+      run(['commit', '-q', '--allow-empty', '-m', 'ai later'], '2026-01-05T22:00:00-03:00')
+      run(['commit', '-q', '--allow-empty', '-m', 'ai earlier'], '2026-01-06T00:30:00+00:00')
+
+      expect((await searchHistory(repo, 'ai')).hits.map((h) => h.commit.summary)).toEqual(['ai later', 'ai earlier'])
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
   it('answers an empty repository with no hits', async () => {
     const repo = mkdtempSync(join(tmpdir(), 'ogd-history-empty-'))
     try {

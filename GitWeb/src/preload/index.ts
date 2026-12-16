@@ -354,8 +354,14 @@ const api = {
 
     listPullRequests: (host: string, owner: string, repo: string, state: PullRequestState, headBranch?: string): Promise<PullRequest[]> =>
       invoke('github:listPullRequests', host, owner, repo, state, headBranch),
-    searchPullRequests: (host: string, owner: string, repo: string, terms: string[], author?: string): Promise<PullRequestSearchHit[]> =>
-      invoke('github:searchPullRequests', host, owner, repo, terms, author),
+    searchPullRequests: (
+      host: string,
+      owner: string,
+      repo: string,
+      terms: string[],
+      author?: string,
+      state?: PullRequestState
+    ): Promise<PullRequestSearchHit[]> => invoke('github:searchPullRequests', host, owner, repo, terms, author, state),
     pullRequestsForCommit: (host: string, owner: string, repo: string, sha: string): Promise<PullRequest[]> =>
       invoke('github:pullRequestsForCommit', host, owner, repo, sha),
     getPullRequest: (host: string, owner: string, repo: string, number: number): Promise<PullRequest> =>

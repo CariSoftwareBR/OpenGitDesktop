@@ -298,6 +298,11 @@ export interface ForkTarget {
 const GITHUB_OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
 const GITHUB_REPO = /^[\w.-]{1,100}$/
 
+/** A GitHub login: a user's or organization's name, or an app's "name[bot]". */
+export function isGitHubLogin(login: string): boolean {
+  return GITHUB_OWNER.test(login.replace(/\[bot\]$/i, ''))
+}
+
 function forkTarget(owner: string | undefined, name: string | undefined): ForkTarget | null {
   const repo = name?.replace(/\.git$/i, '')
   if (!owner || !repo || !GITHUB_OWNER.test(owner) || !GITHUB_REPO.test(repo) || repo === '.' || repo === '..') return null
