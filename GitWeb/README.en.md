@@ -43,7 +43,7 @@ Real cross-platform packaging runs in CI (`.github/workflows/gitweb-build.yml`, 
 
 ## Release
 
-**Automatic:** every push to `main`/`master` that changes `GitWeb/` produces a **patch** release (e.g. 0.1.0 → 0.1.1) once lint, typecheck and tests pass: it pushes the tag and publishes the installers (Windows/macOS/Linux) to the GitHub Release. A push whose last commit says `[skip release]` makes no release — in a PR merge that commit is the merge commit, which carries the PR title, so put the marker in the title. The workflow is `.github/workflows/gitweb-auto-release.yml`.
+**Automatic:** every push to `main`/`master` that changes `GitWeb/` (other than `.md` files, which only change the docs) produces a **patch** release (e.g. 0.1.0 → 0.1.1) once lint, typecheck and tests pass: it pushes the tag and publishes the installers (Windows/macOS/Linux) to the GitHub Release. A push whose last commit says `[skip release]` makes no release — in a PR merge that commit is the merge commit, which carries the PR title, so put the marker in the title. The workflow is `.github/workflows/gitweb-auto-release.yml`.
 
 **Manual** (minor/major, or forcing a patch):
 

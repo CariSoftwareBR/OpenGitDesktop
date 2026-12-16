@@ -43,7 +43,7 @@ El empaquetado multiplataforma real corre en CI (`.github/workflows/gitweb-build
 
 ## Release
 
-**Automático:** cada push a `main`/`master` que cambia `GitWeb/` genera una release **patch** (ej.: 0.1.0 → 0.1.1) después de que pasan lint, typecheck y tests: sube la tag y publica los instaladores (Windows/macOS/Linux) en la GitHub Release. Un push cuyo último commit lleva `[skip release]` no genera release — en un merge de PR ese commit es el de merge, que lleva el título del PR, así que la marca va en el título. El workflow es `.github/workflows/gitweb-auto-release.yml`.
+**Automático:** cada push a `main`/`master` que cambia `GitWeb/` (salvo archivos `.md`, que solo cambian la documentación) genera una release **patch** (ej.: 0.1.0 → 0.1.1) después de que pasan lint, typecheck y tests: sube la tag y publica los instaladores (Windows/macOS/Linux) en la GitHub Release. Un push cuyo último commit lleva `[skip release]` no genera release — en un merge de PR ese commit es el de merge, que lleva el título del PR, así que la marca va en el título. El workflow es `.github/workflows/gitweb-auto-release.yml`.
 
 **Manual** (minor/major, o forzar un patch):
 
