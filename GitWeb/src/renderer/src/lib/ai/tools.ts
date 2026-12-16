@@ -10,7 +10,7 @@ import { describeFindings, SensitiveBlockedError, withheldForAi } from '../sensi
 import { useAppSettingsStore } from '../../store/appSettingsStore'
 import { DEFAULT_APP_SETTINGS, isProtectedBranch, type ColorSchemePreference } from '../../../../shared/settings'
 import {
-  canManageCollaborator,
+  collaboratorLock,
   isGitHubLogin,
   normalizeGitHubUsername,
   parseForkTarget,
@@ -21,6 +21,7 @@ import {
   type IssueCloseReason,
   type PullRequest,
   type ReceivedInvitation,
+  type RepositoryCollaborator,
   type RepositoryCollaborators,
   type RepositoryRole,
   type RepositorySearchSort
@@ -460,6 +461,14 @@ async function administeredCollaborators(): Promise<RepositoryCollaborators> {
   if (!fresh || !data) throw new Error(getT().tools.collabListStale(loadError ?? usePullRequestStore.getState().error ?? getT().tools.noGithubRemote))
   if (!data.canAdminister) throw new Error(getT().collaborators.readOnly)
   return data
+}
+
+/** Refuses, with the exact reason, a person whose access this repository can't change (the Colaboradores screen's rule). */
+function assertManageable(person: RepositoryCollaborator, data: RepositoryCollaborators): void {
+  const viewer = usePullRequestStore.getState().user?.login ?? ''
+  const lock = collaboratorLock(person, { canAdminister: data.canAdminister, owner: data.ownerLogin, viewer })
+  if (lock === 'notAdmin') throw new Error(getT().collaborators.readOnly)
+  if (lock) throw new Error(getT().tools.collabLocked[lock](person.login))
 }
 
 /** Logins compare without case, as GitHub does. */
@@ -1391,10 +1400,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const login = requireLogin(a.username)
       const person = data.collaborators.find((p) => sameLogin(p.login, login))
       if (!person) throw new Error(t.collabNotCollaborator(login))
-      const viewer = usePullRequestStore.getState().user?.login ?? ''
-      if (!canManageCollaborator(person, { canAdminister: data.canAdminister, owner: data.ownerLogin, viewer })) {
-        throw new Error(t.collabCannotManage(person.login))
-      }
+      assertManageable(person, data)
       const { roleLabel } = await inboxModule()
       if (person.role === role) throw new Error(t.collabSameRole(person.login, c.roles[role]))
       return {
@@ -1418,10 +1424,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const { roleLabel } = await inboxModule()
       const person = data.collaborators.find((p) => sameLogin(p.login, login))
       if (person) {
-        const viewer = usePullRequestStore.getState().user?.login ?? ''
-        if (!canManageCollaborator(person, { canAdminister: data.canAdminister, owner: data.ownerLogin, viewer })) {
-          throw new Error(t.collabCannotManage(person.login))
-        }
+        assertManageable(person, data)
         return {
           preview: {
             headline: t.collabRemoveHeadline,

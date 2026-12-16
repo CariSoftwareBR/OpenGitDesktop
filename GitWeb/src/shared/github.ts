@@ -334,22 +334,32 @@ export function userSearchQuery(input: string): string {
   return normalizeGitHubUsername(input) ?? input.trim()
 }
 
+export type CollaboratorLock = 'notAdmin' | 'inherited' | 'owner' | 'self'
+
 /**
- * Whether this person's access can be changed from here. The owner cannot lose
- * access, inherited access is not this repository's to remove, and an admin
- * changing their own access could lock themselves out with no way back.
+ * Why this person's access can't be changed from here, or null when it can.
+ * The owner cannot lose access, inherited access is not this repository's to
+ * remove, and an admin changing their own access could lock themselves out
+ * with no way back.
  */
+export function collaboratorLock(
+  collaborator: RepositoryCollaborator,
+  context: { canAdminister: boolean; owner: string; viewer: string }
+): CollaboratorLock | null {
+  const login = collaborator.login.toLowerCase()
+  if (!context.canAdminister) return 'notAdmin'
+  if (login === context.owner.toLowerCase()) return 'owner'
+  if (login === context.viewer.toLowerCase()) return 'self'
+  if (!collaborator.direct) return 'inherited'
+  return null
+}
+
+/** Whether this person's access can be changed from here (see collaboratorLock). */
 export function canManageCollaborator(
   collaborator: RepositoryCollaborator,
   context: { canAdminister: boolean; owner: string; viewer: string }
 ): boolean {
-  const login = collaborator.login.toLowerCase()
-  return (
-    context.canAdminister &&
-    collaborator.direct &&
-    login !== context.owner.toLowerCase() &&
-    login !== context.viewer.toLowerCase()
-  )
+  return collaboratorLock(collaborator, context) === null
 }
 
 export type PullRequestReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'

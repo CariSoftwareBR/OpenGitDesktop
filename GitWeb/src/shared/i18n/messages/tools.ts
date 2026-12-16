@@ -626,8 +626,12 @@ const ptBR = {
     `O repositório aberto não é mais ${approved}, o do cartão aprovado. Nada foi mudado no GitHub; abra ${approved} e peça de novo.`,
   collabNoRoles: 'Este é um repositório pessoal: no GitHub ele não tem papéis, todo colaborador pode escrever.',
   collabNotCollaborator: (login: string) => `@${login} não é colaborador deste repositório. Para dar acesso, use add_collaborator.`,
-  collabCannotManage: (login: string) =>
-    `Não dá para mudar o acesso de @${login} por aqui: é o dono, é a própria conta do usuário ou o acesso vem da organização ou de um time.`,
+  collabLocked: {
+    owner: (login: string) => `@${login} é o dono do repositório: o acesso do dono não muda.`,
+    self: (login: string) => `@${login} é a própria conta do usuário: mudar o próprio acesso pode trancar o usuário fora do repositório.`,
+    inherited: (login: string) =>
+      `O acesso de @${login} vem da organização ou de um time, não deste repositório: muda nas configurações da organização no GitHub.`
+  },
   collabSameRole: (login: string, role: string) => `@${login} já tem o papel ${role}.`,
   collabRoleHeadline: 'Mudar o papel de um colaborador no GitHub',
   collabAdminWarning: 'Como administrador, a pessoa pode mudar acessos, configurações e até apagar o repositório.',
@@ -1306,8 +1310,11 @@ const en: M = {
     `The open repository is no longer ${approved}, the one on the approved card. Nothing was changed on GitHub; open ${approved} and ask again.`,
   collabNoRoles: 'This is a personal repository: on GitHub it has no roles, every collaborator can write.',
   collabNotCollaborator: (login) => `@${login} is not a collaborator on this repository. To give access, use add_collaborator.`,
-  collabCannotManage: (login) =>
-    `@${login}'s access cannot be changed from here: they own it, it is the user's own account, or the access comes from the organization or a team.`,
+  collabLocked: {
+    owner: (login) => `@${login} owns the repository: the owner's access does not change.`,
+    self: (login) => `@${login} is the user's own account: changing your own access could lock you out of the repository.`,
+    inherited: (login) => `@${login}'s access comes from the organization or a team, not this repository: change it in the organization's settings on GitHub.`
+  },
   collabSameRole: (login, role) => `@${login} already has the ${role} role.`,
   collabRoleHeadline: 'Change a collaborator role on GitHub',
   collabAdminWarning: 'As an administrator, the person can change access, settings and even delete the repository.',
@@ -1994,8 +2001,11 @@ const es: M = {
     `El repositorio abierto ya no es ${approved}, el de la tarjeta aprobada. No se cambió nada en GitHub; abre ${approved} y pídelo de nuevo.`,
   collabNoRoles: 'Es un repositorio personal: en GitHub no tiene roles, todo colaborador puede escribir.',
   collabNotCollaborator: (login) => `@${login} no es colaborador de este repositorio. Para darle acceso, usa add_collaborator.`,
-  collabCannotManage: (login) =>
-    `No se puede cambiar el acceso de @${login} desde aquí: es el dueño, es la propia cuenta del usuario o el acceso viene de la organización o de un equipo.`,
+  collabLocked: {
+    owner: (login) => `@${login} es el dueño del repositorio: el acceso del dueño no cambia.`,
+    self: (login) => `@${login} es la propia cuenta del usuario: cambiar el propio acceso podría dejarlo fuera del repositorio.`,
+    inherited: (login) => `El acceso de @${login} viene de la organización o de un equipo, no de este repositorio: se cambia en la configuración de la organización en GitHub.`
+  },
   collabSameRole: (login, role) => `@${login} ya tiene el rol ${role}.`,
   collabRoleHeadline: 'Cambiar el rol de un colaborador en GitHub',
   collabAdminWarning: 'Como administrador, la persona puede cambiar accesos, configuración e incluso borrar el repositorio.',
