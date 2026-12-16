@@ -2365,7 +2365,8 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
             if (collaborator) return t.accessCollaborator(roleLabel(collaborator.role), collaborator.direct)
             const invitation = data.invitations.find((i) => !i.expired && same(i.login, login))
             if (invitation) return t.accessInvited(roleLabel(invitation.role))
-            return data.invitationsError ? t.accessInvitesUnknown : t.accessNone
+            // GitHub shows pending invitations to admins only: for anyone else an empty list says nothing.
+            return data.invitationsError || !data.canAdminister ? t.accessInvitesUnknown : t.accessNone
           }
           lines.push(t.accessHeader(repoName))
         } else {

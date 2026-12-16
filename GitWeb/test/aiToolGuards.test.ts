@@ -506,6 +506,16 @@ describe('GitHub-wide searches', () => {
     expect(result).toMatch(/@caio .* — sem acesso direto; não deu para ler os convites pendentes/)
   })
 
+  it('does not say "no access" to someone who cannot see the invitations', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
+    api.github.getRepositoryCollaborators.mockResolvedValue({
+      ownerLogin: 'acme', ownerKind: 'org', canView: true, canAdminister: false, collaborators: [], invitations: [], invitationsError: null
+    })
+    api.github.searchUsers.mockResolvedValue([{ login: 'caio', name: null, avatarUrl: '' }])
+    const result = String(await executeToolCall({ id: 'c', name: 'find_github_user', arguments: { query: 'caio' } }))
+    expect(result).toMatch(/@caio .* — sem acesso direto; não deu para ler os convites pendentes/)
+  })
+
   it('marks the signed-in account only for a repository on github.com, where the search runs', async () => {
     usePullRequestStore.setState({ remote: { host: 'ghe.acme.com', owner: 'acme', repo: 'site' }, user: { login: 'paulo' }, error: null } as never)
     api.github.searchUsers.mockResolvedValue([{ login: 'paulo', name: null, avatarUrl: '' }])
