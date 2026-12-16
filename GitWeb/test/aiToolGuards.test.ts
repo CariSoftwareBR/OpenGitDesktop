@@ -858,6 +858,10 @@ describe('workflow draft tools', () => {
     useWorkflowDraftStore.getState().undoGitin()
     expect(useWorkflowDraftStore.getState().draft?.text).toBe('name: CI\non: push\n')
     expect(useWorkflowDraftStore.getState().beforeGitin).toBeNull()
+
+    // The user's undo (or typing) is text Gitin has not seen: its next change is refused, not laid over it.
+    await expect(executeToolCall({ id: 'c', name: 'edit_workflow_draft', arguments: { content: 'name: CI 3\n' } })).rejects.toThrow(/read_workflow_draft/)
+    expect(useWorkflowDraftStore.getState().draft?.text).toBe('name: CI\non: push\n')
     store.close()
   })
 
@@ -865,6 +869,7 @@ describe('workflow draft tools', () => {
     const { useWorkflowDraftStore } = await import('../src/renderer/src/store/workflowDraftStore')
     const store = useWorkflowDraftStore.getState()
     store.open({ path: '', text: 'a\n', dirty: true })
+    store.markSeenByGitin()
     store.setByGitin('b\n')
     store.update({ dirty: true })
     expect(useWorkflowDraftStore.getState().beforeGitin).toBe('a\n')

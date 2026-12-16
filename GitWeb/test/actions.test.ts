@@ -110,6 +110,39 @@ describe('listWorkflowRuns', () => {
     expect(ids).toHaveLength(50)
     expect(new Set(ids).size).toBe(50)
   })
+
+  it('reads past the first 100 of a status, and counts the runs GitHub has, not those read', async () => {
+    const run = (id: number) => apiRun(id, `2026-12-16T00:00:00.${String(1000 - id).padStart(3, '0')}Z`, { status: 'queued', conclusion: null })
+    vi.mocked(httpFetch).mockImplementation(async (input: string | URL) => {
+      const url = new URL(String(input))
+      const status = url.searchParams.get('status')
+      const page = Number(url.searchParams.get('page'))
+      // 150 queued: ids 1..150, newest first.
+      const runs = status === 'queued' ? Array.from({ length: 150 }, (_, i) => run(i + 1)).slice((page - 1) * 100, page * 100) : []
+      return Response.json({ total_count: status === 'queued' ? 150 : 0, workflow_runs: runs })
+    })
+    const sixth = await listWorkflowRuns('github.com', 'o', 'r', 'active', null, 6)
+    expect(sixth.total).toBe(150)
+    expect(sixth.runs.map((r) => r.id)).toEqual(Array.from({ length: 20 }, (_, i) => 101 + i))
+  })
+
+  it('lists as failed every conclusion the tab shows as failed', async () => {
+    vi.mocked(httpFetch).mockImplementation(async (input: string | URL) => {
+      const status = new URL(String(input)).searchParams.get('status')
+      calls.push({ url: new URL(String(input)), method: 'GET' })
+      const runs =
+        status === 'failure'
+          ? [apiRun(1, '2026-12-16T09:00:00Z', { conclusion: 'failure' })]
+          : status === 'timed_out'
+            ? [apiRun(2, '2026-12-16T10:00:00Z', { conclusion: 'timed_out' })]
+            : [apiRun(3, '2026-12-16T11:00:00Z', { conclusion: 'startup_failure' })]
+      return Response.json({ total_count: 1, workflow_runs: runs })
+    })
+    const page = await listWorkflowRuns('github.com', 'o', 'r', 'failure', null, 1)
+    expect(calls.map((c) => c.url.searchParams.get('status')).sort()).toEqual(['failure', 'startup_failure', 'timed_out'])
+    expect(page.runs.map((r) => r.id)).toEqual([3, 2, 1])
+    expect(page.total).toBe(3)
+  })
 })
 
 describe('re-run and cancel', () => {

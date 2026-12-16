@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { WorkflowRun } from '../src/shared/github'
 
-const github = { listWorkflowRuns: vi.fn(), getWorkflowRun: vi.fn(), listWorkflowJobs: vi.fn(async () => []) }
+const github = { listWorkflowRuns: vi.fn(), getWorkflowRun: vi.fn(), listWorkflowJobs: vi.fn(async () => []), dispatchWorkflow: vi.fn(async () => undefined) }
 vi.stubGlobal('window', { api: { github } })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 
@@ -30,5 +30,33 @@ describe('the selected run', () => {
     github.getWorkflowRun.mockRejectedValueOnce(new Error('rede'))
     await useActionsStore.getState().load(true)
     expect(useActionsStore.getState().selectedRun).toMatchObject({ id: 7, status: 'completed' })
+  })
+})
+
+describe('the page on screen', () => {
+  it('moves back to the last page when the runs on it are gone', async () => {
+    useActionsStore.setState({ page: 2, filter: 'active' })
+    github.listWorkflowRuns.mockClear()
+    github.listWorkflowRuns.mockResolvedValueOnce({ total: 15, runs: [] }).mockResolvedValueOnce({ total: 15, runs: [run(1, 'queued')] })
+    await useActionsStore.getState().load(true)
+    await vi.waitFor(() => expect(useActionsStore.getState().runs).toHaveLength(1))
+    expect(useActionsStore.getState().page).toBe(1)
+    expect(github.listWorkflowRuns.mock.calls.map((c) => c[5])).toEqual([2, 1])
+  })
+
+  it('does not show the old filter\'s runs under "all" while a manual run settles', async () => {
+    vi.useFakeTimers()
+    try {
+      useActionsStore.setState({ filter: 'failure', runs: [run(5, 'completed')], total: 1 })
+      github.listWorkflowRuns.mockResolvedValue({ total: 1, runs: [run(6, 'queued')] })
+      const dispatched = useActionsStore.getState().dispatchWorkflow({ id: 1, name: 'CI' } as never, 'main', {})
+      await vi.waitFor(() => expect(useActionsStore.getState().filter).toBe('all'))
+      expect(useActionsStore.getState().runs).toEqual([])
+      await vi.runAllTimersAsync()
+      await dispatched
+      expect(useActionsStore.getState().runs.map((r) => r.id)).toEqual([6])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

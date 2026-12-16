@@ -695,6 +695,8 @@ const ptBR = {
     `${action}: release mais recente ${latest ?? '(sem releases)'}; versões principais: ${majors || '(nenhuma tag vN)'}`,
   actionVersionsFailed: (action: string, error: string) => `${action}: não deu para consultar (${error})`,
   workflowDraftClosed: 'O editor de workflow não está aberto. Peça ao usuário para abrir a aba Actions › Workflows e editar ou criar um workflow.',
+  workflowDraftChanged:
+    'O editor mudou desde a última vez que você viu o texto (o usuário editou ou abriu outro workflow), e nada foi trocado. Chame read_workflow_draft e refaça a mudança sobre o texto atual.',
   workflowDraftEmpty: 'Mande o YAML completo do workflow em content.',
   workflowDraftNew: '(arquivo novo, ainda sem nome)',
   workflowDraftReadHeadline: 'Ler o workflow aberto no editor',
@@ -1406,6 +1408,8 @@ const en: M = {
   actionVersionsLine: (action, latest, majors) => `${action}: latest release ${latest ?? '(no releases)'}; major versions: ${majors || '(no vN tags)'}`,
   actionVersionsFailed: (action, error) => `${action}: could not check (${error})`,
   workflowDraftClosed: 'The workflow editor is not open. Ask the user to open Actions › Workflows and edit or create a workflow.',
+  workflowDraftChanged:
+    'The editor changed since you last saw its text (the user edited it or opened another workflow), and nothing was replaced. Call read_workflow_draft and redo the change on the current text.',
   workflowDraftEmpty: 'Send the complete workflow YAML in content.',
   workflowDraftNew: '(new file, not named yet)',
   workflowDraftReadHeadline: 'Read the workflow open in the editor',
@@ -2125,6 +2129,8 @@ const es: M = {
   actionVersionsLine: (action, latest, majors) => `${action}: release más reciente ${latest ?? '(sin releases)'}; versiones principales: ${majors || '(ninguna tag vN)'}`,
   actionVersionsFailed: (action, error) => `${action}: no se pudo consultar (${error})`,
   workflowDraftClosed: 'El editor de workflows no está abierto. Pide al usuario que abra Actions › Workflows y edite o cree un workflow.',
+  workflowDraftChanged:
+    'El editor cambió desde la última vez que viste el texto (el usuario lo editó o abrió otro workflow), y no se reemplazó nada. Llama a read_workflow_draft y rehaz el cambio sobre el texto actual.',
   workflowDraftEmpty: 'Manda el YAML completo del workflow en content.',
   workflowDraftNew: '(archivo nuevo, todavía sin nombre)',
   workflowDraftReadHeadline: 'Leer el workflow abierto en el editor',

@@ -1375,35 +1375,41 @@ export async function listWorkflowRuns(
   page: number
 ): Promise<WorkflowRunPage> {
   const token = await requireToken(host)
-  const query = (status: string | null, perPage: number, pageNumber: number): string => {
-    const params = new URLSearchParams({ per_page: String(perPage), page: String(pageNumber) })
+  /** Without a page: requestCounted adds its own. */
+  const query = (status: string | null, paging?: { perPage: number; page: number }): string => {
+    const params = new URLSearchParams()
     if (status) params.set('status', status)
     if (branch) params.set('branch', branch)
+    if (paging) {
+      params.set('per_page', String(paging.perPage))
+      params.set('page', String(paging.page))
+    }
     return `${repositoryPath(owner, repo)}/actions/runs?${params}`
   }
-  if (filter !== 'active') {
-    const found = await request<{ total_count: number; workflow_runs: ApiWorkflowRun[] }>(
-      host,
-      query(filter === 'failure' ? 'failure' : null, WORKFLOW_RUNS_PER_PAGE, page),
-      token
-    )
+  if (filter === 'all') {
+    const found = await request<{ total_count: number; workflow_runs: ApiWorkflowRun[] }>(host, query(null, { perPage: WORKFLOW_RUNS_PER_PAGE, page }), token)
     return { total: found.total_count, runs: found.workflow_runs.map(toWorkflowRun) }
   }
-  // GitHub filters one status at a time, and "still going" is all of these. Each is read whole
-  // (they are short lists) and the page is cut here, so pages neither repeat nor skip a run.
+  // GitHub filters one status at a time, and "still going" (or "failed") is several. Each list comes newest
+  // first, so the newest `needed` of all of them are among the newest `needed` of each: those are read and
+  // the page is cut here, so pages neither repeat nor skip a run, however long a list is.
+  const needed = page * WORKFLOW_RUNS_PER_PAGE
   const lists = await Promise.all(
-    ACTIVE_STATUSES.map((status) => request<{ workflow_runs: ApiWorkflowRun[] }>(host, query(status, 100, 1), token))
+    (filter === 'active' ? ACTIVE_STATUSES : FAILED_STATUSES).map((status) =>
+      requestCounted<ApiWorkflowRun>(host, query(status), 'workflow_runs', token, Math.ceil(needed / 100))
+    )
   )
-  const runs = lists
-    .flatMap((l) => l.workflow_runs)
-    .map(toWorkflowRun)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  // A run that changed status between two of the reads can be in both.
+  const byId = new Map(lists.flatMap((l) => l.items).map((run) => [run.id, run]))
+  const runs = [...byId.values()].map(toWorkflowRun).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const start = (page - 1) * WORKFLOW_RUNS_PER_PAGE
-  return { total: runs.length, runs: runs.slice(start, start + WORKFLOW_RUNS_PER_PAGE) }
+  return { total: lists.reduce((sum, l) => sum + l.total, 0), runs: runs.slice(start, start + WORKFLOW_RUNS_PER_PAGE) }
 }
 
 /** Every status of a run that has not finished; "requested" only lasts an instant before "queued". */
 const ACTIVE_STATUSES = ['in_progress', 'queued', 'waiting', 'pending']
+/** The conclusions the tab shows as failed (its FAILED set): "failure" alone leaves out the other two. */
+const FAILED_STATUSES = ['failure', 'timed_out', 'startup_failure']
 
 /** One run as it is now: the selected one, once it is no longer on the page listed. */
 export async function getWorkflowRun(host: string, owner: string, repo: string, runId: number): Promise<WorkflowRun> {

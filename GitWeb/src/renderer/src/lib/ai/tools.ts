@@ -2552,6 +2552,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'read_workflow_draft': {
       const draft = requireWorkflowDraft()
+      useWorkflowDraftStore.getState().markSeenByGitin()
       // The same ceiling as read_file: the result stays in the conversation and goes back on every turn.
       const { settings } = await getActiveAiConfig()
       return [
@@ -2566,7 +2567,9 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'edit_workflow_draft': {
       const content = String(a.content).replace(/\r\n/g, '\n')
       const text = content.endsWith('\n') ? content : `${content}\n`
-      if (!useWorkflowDraftStore.getState().setByGitin(text)) throw new Error(t.workflowDraftClosed)
+      const outcome = useWorkflowDraftStore.getState().setByGitin(text)
+      if (outcome === 'closed') throw new Error(t.workflowDraftClosed)
+      if (outcome === 'changed') throw new Error(t.workflowDraftChanged)
       return t.workflowDraftEdited(await describeWorkflowCheck(text))
     }
 

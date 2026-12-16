@@ -410,8 +410,19 @@ function CodeArea({
           e.preventDefault()
           const el = e.currentTarget
           const { selectionStart, selectionEnd } = el
-          onChange(`${value.slice(0, selectionStart)}  ${value.slice(selectionEnd)}`)
-          requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
+          if (selectionStart === selectionEnd) {
+            onChange(`${value.slice(0, selectionStart)}  ${value.slice(selectionEnd)}`)
+            requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionStart + 2))
+            return
+          }
+          // A selection is indented, line by line, as in a code editor; replacing it would lose it.
+          const from = value.lastIndexOf('\n', selectionStart - 1) + 1
+          const lines = value.slice(from, selectionEnd).split('\n')
+          // A selection that ends at the start of a line does not take that line in.
+          const indented = lines.map((line, i) => (i > 0 && i === lines.length - 1 && line === '' ? line : `  ${line}`)).join('\n')
+          onChange(`${value.slice(0, from)}${indented}${value.slice(selectionEnd)}`)
+          const added = indented.length - (selectionEnd - from)
+          requestAnimationFrame(() => el.setSelectionRange(selectionStart + 2, selectionEnd + added))
         }}
         spellCheck={false}
         wrap="off"
@@ -501,7 +512,9 @@ export function WorkflowEditor({
       .then((content) => {
         if (!live) return
         const text = content.replace(/\r\n/g, '\n')
-        setCrlf(text !== content)
+        // Saved with the ending most of its lines have: a single CRLF in an LF file would otherwise turn every line.
+        const crlfCount = content.length - text.length
+        setCrlf(crlfCount > (text.match(/\n/g)?.length ?? 0) - crlfCount)
         updateDraft({ text })
         setOriginal(text)
         setLoaded(true)

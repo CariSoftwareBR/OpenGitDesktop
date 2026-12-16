@@ -509,6 +509,19 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
     action()
   }
 
+  // Another tab unmounts this view, and the editor's text with it: the same confirmation first.
+  useEffect(() => {
+    if (!editing) return
+    useRepoStore.setState({
+      leaveViewGuard: (leave) => {
+        if (!dirtyRef.current) return false
+        setPendingLeave(() => leave)
+        return true
+      }
+    })
+    return () => useRepoStore.setState({ leaveViewGuard: null })
+  }, [editing])
+
   // A workflow list from before the mode was opened in this session is refreshed on mount.
   useEffect(() => {
     if (mode === 'workflows') void loadWorkflows()

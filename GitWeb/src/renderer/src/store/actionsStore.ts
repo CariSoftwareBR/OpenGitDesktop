@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Workflow, WorkflowJob, WorkflowRun, WorkflowRunFilter } from '../../../shared/github'
+import { WORKFLOW_RUNS_PER_PAGE, type Workflow, type WorkflowJob, type WorkflowRun, type WorkflowRunFilter } from '../../../shared/github'
 import { usePullRequestStore } from './pullRequestStore'
 import { useRepoStore } from './repoStore'
 import { sessionKeyOf } from './collaboratorStore'
@@ -212,6 +212,13 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
       if (!quiet) set({ isLoading: true })
       try {
         const result = await window.api.github.listWorkflowRuns(where.host, where.owner, where.repo, filter, branch, page)
+        // Runs that finished can leave the page on screen past the last one, empty and with no pages to go back to.
+        const lastPage = Math.max(1, Math.ceil(result.total / WORKFLOW_RUNS_PER_PAGE))
+        if (generation === runsGeneration && result.runs.length === 0 && page > lastPage) {
+          set({ page: lastPage })
+          void get().load(quiet)
+          return
+        }
         if (generation === runsGeneration) {
           set((state) => ({
             runs: result.runs,
@@ -333,7 +340,9 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
         (where) => window.api.github.dispatchWorkflow(where.host, where.owner, where.repo, workflow.id, ref, inputs),
         getT().actions.dispatched(workflow.name, ref),
         async () => {
-          set({ mode: 'runs', filter: 'all', branchOnly: false, page: 1, ...NO_SELECTION })
+          // The list on screen belongs to the filter and page left behind: it goes, and so does any answer for it still on its way.
+          runsGeneration++
+          set({ mode: 'runs', filter: 'all', branchOnly: false, page: 1, runs: [], total: 0, isLoading: true, loadError: null, ...NO_SELECTION })
           await new Promise((resolve) => setTimeout(resolve, DISPATCH_SETTLE_MS))
           await get().load()
         }

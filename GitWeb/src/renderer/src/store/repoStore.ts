@@ -90,6 +90,11 @@ interface RepoState {
   rebasePlannerOpen: boolean
   stashes: StashEntry[]
   view: ViewName
+  /**
+   * Asked before setView leaves the view on screen, by a view with unsaved work that would go with it.
+   * It returns true when it takes over (to confirm first), and then calls `leave` once the user agrees.
+   */
+  leaveViewGuard: ((leave: () => void) => boolean) | null
   selectedFile: SelectedFile | null
   diffText: string
   conflictContent: string | null
@@ -331,6 +336,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   rebasePlannerOpen: false,
   stashes: [],
   view: 'changes',
+  leaveViewGuard: null,
   selectedFile: null,
   diffText: '',
   conflictContent: null,
@@ -742,6 +748,14 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   },
 
   setView: (view) => {
+    const guard = get().leaveViewGuard
+    if (guard && view !== get().view) {
+      const leave = (): void => {
+        set({ leaveViewGuard: null })
+        get().setView(view)
+      }
+      if (guard(leave)) return
+    }
     set({ view })
     if (view === 'stash') get().refreshStashes()
     // Files edited in another program show up now, not at the next poll tick

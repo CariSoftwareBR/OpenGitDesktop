@@ -270,6 +270,8 @@ export function chatToolAiConfig(settings: AiSettings): ResolvedAiConfig {
 }
 
 function workflowDraftContext(): WorkflowDraftContext | null {
+  // What Gitin is shown here is what an edit_workflow_draft it sends back was written against.
+  useWorkflowDraftStore.getState().markSeenByGitin()
   const { draft, beforeGitin } = useWorkflowDraftStore.getState()
   return draft ? { ...draft, gitinChanged: beforeGitin !== null } : null
 }
