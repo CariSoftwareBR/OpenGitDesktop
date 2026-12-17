@@ -19,8 +19,12 @@ fn entry() -> Result<keyring::Entry, String> {
     keyring::Entry::new(SERVICE, ACCOUNT).map_err(|err| err.to_string())
 }
 
-/// The key, created on first use.
+/// The key, created on first use. One call at a time: two first calls at once
+/// would each create and store a key, and whatever the first one encrypted
+/// would no longer open.
 fn master_key() -> Result<[u8; 32], String> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let entry = entry()?;
     match entry.get_secret() {
         Ok(bytes) if bytes.len() == 32 => {
@@ -39,13 +43,13 @@ fn master_key() -> Result<[u8; 32], String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secrets_available() -> bool {
     master_key().is_ok()
 }
 
 /// Returns the blob as base64.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secrets_encrypt(plain: String) -> Result<String, String> {
     let cipher = Aes256Gcm::new_from_slice(&master_key()?).map_err(|err| err.to_string())?;
     let mut nonce = [0u8; 12];
@@ -65,7 +69,7 @@ pub struct Decrypted {
     should_re_encrypt: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn secrets_decrypt(blob: String, user_data: String) -> Result<Decrypted, String> {
     let bytes = B64.decode(blob).map_err(|err| err.to_string())?;
     if let Some(rest) = bytes.strip_prefix(TAG) {

@@ -65,7 +65,7 @@ fn exit_signal(_status: &std::process::ExitStatus) -> Option<String> {
 /// Starts `program` and returns its pid. Output and the exit arrive on
 /// `on_event`; the exit is sent only after both pipes are drained, as Node's
 /// 'close' is. `env`, when given, replaces the environment, as in Node.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn process_spawn(
     program: String,
     args: Vec<String>,
@@ -143,7 +143,7 @@ pub fn process_spawn(
 }
 
 /// `child.kill()`: ends this one process, not the ones it started.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn process_kill(pid: u32) -> bool {
     #[cfg(windows)]
     unsafe {

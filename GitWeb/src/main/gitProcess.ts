@@ -397,7 +397,11 @@ async function removeCreatedFolders(deepest: string, firstCreated: string | unde
 // helper it spawned (git-remote-https), which keeps holding the partial clone's
 // files open — taskkill /T takes the whole tree down.
 export function killProcessTree(child: ChildProcess): void {
-  if (child.pid == null) return
+  // In the Tauri build the pid arrives a moment after spawn(): kill once it does.
+  if (child.pid == null) {
+    child.once('spawn', () => killProcessTree(child))
+    return
+  }
   if (process.platform === 'win32') {
     spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => undefined)
   } else {

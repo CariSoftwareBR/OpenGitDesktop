@@ -87,7 +87,10 @@ fn runtime_info(app: AppHandle) -> Result<Runtime, String> {
         pid: std::process::id(),
         uid: uid(),
         cwd: std::env::current_dir().map(path_text).unwrap_or_default(),
-        env: std::env::vars().collect(),
+        // vars_os: vars() panics on a variable that isn't valid Unicode.
+        env: std::env::vars_os()
+            .map(|(key, value)| (key.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
+            .collect(),
         home_dir: paths.home_dir().map(path_text).map_err(|err| err.to_string())?,
         temp_dir: path_text(std::env::temp_dir()),
         app_data_dir: path_text(app_data),

@@ -196,8 +196,8 @@ jobs:
         run: npm ci
 
       # Builds, signs the update with TAURI_SIGNING_PRIVATE_KEY and uploads the
-      # installers straight into the draft `prepare` created, together with
-      # latest.json — the auto-update feed, merged across the platform jobs.
+      # installers and their signatures straight into the draft `prepare`
+      # created.
       # Routing them through Actions artifacts instead once ran out the
       # storage quota and published a release with no assets at all.
       - name: Build, sign and upload
@@ -210,7 +210,30 @@ jobs:
           projectPath: GitWeb
           tauriScript: npx tauri
           releaseId: ${{ needs.prepare.outputs.release_id }}
+          # latest.json comes from the release job, once every platform is in.
+          includeUpdaterJson: false
           args: ${{ matrix.args }}
+
+      # Users still on the Electron build (0.1.95 and earlier) update through
+      # latest.yml / latest-linux.yml: point those at this release's installers
+      # so they move to Tauri on their own. See scripts/electron-update-feed.mjs.
+      - name: Update feed for Electron installs
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          BUNDLE=src-tauri/target/release/bundle
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            FEED=latest.yml
+            node scripts/electron-update-feed.mjs "$FEED" "$BUNDLE"/nsis/*-setup.exe
+          else
+            FEED=latest-linux.yml
+            node scripts/electron-update-feed.mjs "$FEED" "$BUNDLE"/appimage/*.AppImage "$BUNDLE"/deb/*.deb
+          fi
+          gh release upload "$TAG" "$FEED" --clobber --repo "${{ github.repository }}"
 
   release:
     needs: [prepare, build]
@@ -257,6 +280,20 @@ jobs:
           } > release-notes.md
           echo "----- release-notes.md -----"
           cat release-notes.md
+
+      # latest.json, the Tauri updater's feed, built once from every platform's
+      # signature. The platform jobs don't merge it themselves: two finishing
+      # together would each upload their own copy, and one platform would drop out.
+      - name: Updater feed (latest.json)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p signatures
+          gh release download "$TAG" --pattern '*.sig' --dir signatures --clobber
+          node GitWeb/scripts/updater-manifest.mjs latest.json "$TAG" release-notes.md signatures/*.sig
+          gh release upload "$TAG" latest.json --clobber
 
       # The platform jobs already uploaded the assets to the draft; this only
       # writes the notes and flips it to published. This job runs on always(),

@@ -1,4 +1,13 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "mainBinaryName": "opengitdesktop"
+  "bundle": {
+    "linux": {
+      "deb": {
+        "conflicts": ["opengitdesktop"],
+        "replaces": ["opengitdesktop"],
+        "postInstallScript": "linux/postinst.sh",
+        "postRemoveScript": "linux/postrm.sh"
+      }
+    }
+  }
 }

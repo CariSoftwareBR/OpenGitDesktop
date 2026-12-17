@@ -95,7 +95,11 @@ async function sendRequest(url: string, init: RequestInit, keepLastBytes?: numbe
   const method = (init.method ?? 'GET').toUpperCase()
   let response: Response
   try {
-    response = await tauriFetch(url, { ...init, method, maxRedirections: 0 })
+    // The plugin sends the window's origin unless told otherwise; an empty one
+    // drops it, as Node did. Ollama, for one, refuses origins it doesn't list.
+    const headers = new Headers(init.headers)
+    headers.set('Origin', '')
+    response = await tauriFetch(url, { ...init, method, headers, maxRedirections: 0 })
   } catch (err) {
     // The reason tells a timeout (TimeoutError) apart from a user cancel.
     if (init.signal?.aborted) throw init.signal.reason instanceof Error ? init.signal.reason : new DOMException('Aborted', 'AbortError')
@@ -117,6 +121,20 @@ async function sendRequest(url: string, init: RequestInit, keepLastBytes?: numbe
 // signal (e.g. a "stop" button) is preserved and combined with this timeout,
 // not replaced by it.
 const DEFAULT_TIMEOUT_MS = 30_000
+
+// AbortSignal.any only reached WebKit (the macOS webview) in Safari 17.4.
+function anySignal(signals: AbortSignal[]): AbortSignal {
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(signals)
+  const controller = new AbortController()
+  for (const signal of signals) {
+    if (signal.aborted) {
+      controller.abort(signal.reason)
+      break
+    }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+  }
+  return controller.signal
+}
 const MAX_REDIRECTS = 5
 
 export async function httpFetch(
@@ -145,7 +163,7 @@ export async function httpFetch(
   let url = typeof input === 'string' ? input : input.toString()
   let sendInit: RequestInit = {
     ...init,
-    signal: init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
+    signal: init?.signal ? anySignal([init.signal, timeoutSignal]) : timeoutSignal
   }
   for (let hops = 0; ; hops++) {
     const response = await send(url, sendInit)

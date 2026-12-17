@@ -95,6 +95,7 @@ export class ChildProcess extends Emitter {
       this.emit('close', -1, null)
       return
     }
+    this.emit('spawn')
     if (this.pendingKill) this.kill()
   }
 

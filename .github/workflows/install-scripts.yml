@@ -42,7 +42,7 @@ jobs:
         run: cat install.sh | bash
       - name: Check
         run: |
-          dpkg -s opengitdesktop | grep -E '^(Status|Version):'
+          dpkg -s open-git-desktop | grep -E '^(Status|Version):'
           command -v opengitdesktop
 
   appimage:

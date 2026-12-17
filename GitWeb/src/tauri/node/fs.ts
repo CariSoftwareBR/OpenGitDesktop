@@ -5,6 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import { Buffer } from 'buffer'
+import { dirname, resolve, toNamespacedPath } from './path'
 
 type Encoding = 'utf8' | 'utf-8'
 type Data = string | Uint8Array
@@ -91,7 +92,9 @@ export class Dirent {
 export async function readFile(path: string, options?: Encoding | { encoding?: Encoding | null } | null): Promise<string | Buffer> {
   const bytes = await call<ArrayBuffer>('fs_read_file', { path, maxBytes: null })
   const encoding = encodingOf(options)
-  return encoding ? new TextDecoder().decode(bytes) : Buffer.from(bytes)
+  // ignoreBOM keeps a leading BOM in the text, as Node does: dropping it would
+  // strip it from every file read, edited and written back.
+  return encoding ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) : Buffer.from(bytes)
 }
 
 export async function writeFile(path: string, data: Data, options?: Encoding | { encoding?: Encoding; flag?: string }): Promise<void> {
@@ -100,9 +103,22 @@ export async function writeFile(path: string, data: Data, options?: Encoding | {
   await call('fs_write_file', { path, data: base64, exclusive: flag === 'wx' })
 }
 
+/** Like Node, a recursive mkdir returns the first folder it created (`\\?\` form on Windows), if any. */
 export async function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<string | undefined> {
-  await call('fs_mkdir', { path, recursive: options?.recursive ?? false, mode: options?.mode ?? null })
-  return undefined
+  const recursive = options?.recursive ?? false
+  const firstCreated = recursive ? await firstMissingFolder(path) : undefined
+  await call('fs_mkdir', { path, recursive, mode: options?.mode ?? null })
+  return firstCreated === undefined ? undefined : toNamespacedPath(firstCreated)
+}
+
+async function firstMissingFolder(path: string): Promise<string | undefined> {
+  let missing: string | undefined
+  for (let dir = resolve(path); ; dir = dirname(dir)) {
+    const exists = await stat(dir).then(() => true, () => false)
+    if (exists) return missing
+    missing = dir
+    if (dirname(dir) === dir) return missing
+  }
 }
 
 export async function rename(from: string, to: string): Promise<void> {

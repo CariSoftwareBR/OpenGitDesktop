@@ -21,6 +21,8 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { electronUpdateFeed } from './electron-update-feed.mjs'
+import { updaterManifest } from './updater-manifest.mjs'
 
 const projectDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 const pkgPath = join(projectDir, 'package.json')
@@ -165,27 +167,14 @@ ${compare}
   const notesPath = join(projectDir, bundleDir, 'release-notes.md')
   writeFileSync(notesPath, notes)
 
-  // O feed do atualizador: só o Windows, que é o que esta release leva.
+  // Os feeds dos atualizadores: só o Windows, que é o que esta release leva.
+  // latest.yml é o do app Electron (até a 0.1.95), para ele chegar nesta.
   const latestPath = join(bundleDir, 'latest.json')
-  writeFileSync(
-    join(projectDir, latestPath),
-    JSON.stringify(
-      {
-        version,
-        notes: commits,
-        pub_date: new Date().toISOString(),
-        platforms: {
-          'windows-x86_64': {
-            signature: readFileSync(join(projectDir, `${exe}.sig`), 'utf8').trim(),
-            url: `https://github.com/CariSoftwareBR/OpenGitDesktop/releases/download/${tag}/${exeName}`
-          }
-        }
-      },
-      null,
-      2
-    )
-  )
-  const files = [exe, `${exe}.sig`, latestPath]
+  const manifest = updaterManifest({ version, tag, notes: commits, signatures: [join(projectDir, `${exe}.sig`)] })
+  writeFileSync(join(projectDir, latestPath), JSON.stringify(manifest, null, 2))
+  const electronFeedPath = join(bundleDir, 'latest.yml')
+  writeFileSync(join(projectDir, electronFeedPath), electronUpdateFeed({ version, installers: [join(projectDir, exe)] }))
+  const files = [exe, `${exe}.sig`, latestPath, electronFeedPath]
 
   console.log(`→ publicando ${tag}`)
   execFileSync(

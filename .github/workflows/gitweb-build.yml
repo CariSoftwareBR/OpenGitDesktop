@@ -101,6 +101,8 @@ jobs:
       # The updater artifacts need the signing key, which PRs (forks
       # included) never see: they are left out here, and only here.
       - name: Build and package
+        # bash: PowerShell strips the JSON's quotes on the way into npx.cmd.
+        shell: bash
         run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       # Only on a manual run. A full matrix upload counts against the Actions

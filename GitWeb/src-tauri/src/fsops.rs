@@ -105,7 +105,7 @@ fn stat_info(meta: &fs::Metadata) -> StatInfo {
 }
 
 /// Raw bytes, sent as a binary IPC response rather than a JSON number array.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_read_file(path: String, max_bytes: Option<u64>) -> FsResult<Response> {
     let bytes = match max_bytes {
         None => wrap(fs::read(&path), "open", &path)?,
@@ -120,7 +120,7 @@ pub fn fs_read_file(path: String, max_bytes: Option<u64>) -> FsResult<Response> 
 }
 
 /// `data` is base64: a JSON string is far smaller than a JSON byte array.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_write_file(path: String, data: String, exclusive: bool) -> FsResult<()> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data)
@@ -133,7 +133,7 @@ pub fn fs_write_file(path: String, data: String, exclusive: bool) -> FsResult<()
     wrap(fs::write(&path, bytes), "open", &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_mkdir(path: String, recursive: bool, mode: Option<u32>) -> FsResult<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(recursive);
@@ -147,18 +147,18 @@ pub fn fs_mkdir(path: String, recursive: bool, mode: Option<u32>) -> FsResult<()
     wrap(builder.create(&path), "mkdir", &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_rename(from: String, to: String) -> FsResult<()> {
     wrap(fs::rename(&from, &to), "rename", &from)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_copy_file(from: String, to: String) -> FsResult<()> {
     wrap(fs::copy(&from, &to).map(|_| ()), "copyfile", &from)
 }
 
 /// `rm`: a directory needs `recursive`; `force` makes a missing path a no-op.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_rm(path: String, recursive: bool, force: bool) -> FsResult<()> {
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
@@ -189,10 +189,22 @@ fn remove_file_or_dir_link(path: &str, meta: &fs::Metadata) -> io::Result<()> {
         return fs::remove_dir(path);
     }
     let _ = meta;
-    fs::remove_file(path)
+    match fs::remove_file(path) {
+        // Windows refuses to delete a read-only file (git's objects are): clear
+        // the flag and try again, as Node does.
+        #[cfg(windows)]
+        Err(err) if err.kind() == io::ErrorKind::PermissionDenied && meta.permissions().readonly() => {
+            let mut permissions = meta.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            fs::set_permissions(path, permissions)?;
+            fs::remove_file(path)
+        }
+        other => other,
+    }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_rmdir(path: String) -> FsResult<()> {
     wrap(fs::remove_dir(&path), "rmdir", &path)
 }
@@ -206,7 +218,7 @@ pub struct DirEntryInfo {
     is_symbolic_link: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_readdir(path: String) -> FsResult<Vec<DirEntryInfo>> {
     let entries = wrap(fs::read_dir(&path), "scandir", &path)?;
     let mut out = Vec::new();
@@ -223,7 +235,7 @@ pub fn fs_readdir(path: String) -> FsResult<Vec<DirEntryInfo>> {
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_stat(path: String, follow: bool) -> FsResult<StatInfo> {
     let meta = if follow { fs::metadata(&path) } else { fs::symlink_metadata(&path) };
     let syscall = if follow { "stat" } else { "lstat" };
@@ -231,7 +243,7 @@ pub fn fs_stat(path: String, follow: bool) -> FsResult<StatInfo> {
 }
 
 /// `access`: existence, plus the execute bit when `executable` is asked.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_access(path: String, executable: bool) -> FsResult<()> {
     let meta = wrap(fs::metadata(&path), "access", &path)?;
     #[cfg(unix)]
@@ -246,7 +258,7 @@ pub fn fs_access(path: String, executable: bool) -> FsResult<()> {
 }
 
 /// Like Node's realpath: no `\\?\` prefix on Windows.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_realpath(path: String) -> FsResult<String> {
     let real = wrap(fs::canonicalize(&path), "realpath", &path)?;
     Ok(strip_verbatim(real))
@@ -261,7 +273,7 @@ fn strip_verbatim(path: PathBuf) -> String {
 }
 
 /// `mkdtemp`: `prefix` plus six random characters, created atomically.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_mkdtemp(prefix: String) -> FsResult<String> {
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     for _ in 0..100 {
@@ -279,7 +291,7 @@ pub fn fs_mkdtemp(prefix: String) -> FsResult<String> {
 }
 
 /// Electron's shell.trashItem: the OS recycle bin, not a delete.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn fs_trash(path: String) -> Result<(), String> {
     if !Path::new(&path).exists() && fs::symlink_metadata(&path).is_err() {
         return Err(format!("Failed to move item to trash: {path} does not exist"));

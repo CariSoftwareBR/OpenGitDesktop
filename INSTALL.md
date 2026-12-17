@@ -196,7 +196,7 @@ The AI assistant is optional and is configured later in **Settings**.
 | System | Command |
 |---|---|
 | Windows | Settings → Apps → *OpenGitDesktop* → Uninstall (or run `uninstall.exe /S` from `%LOCALAPPDATA%\OpenGitDesktop`) |
-| Debian / Ubuntu | `sudo apt-get remove opengitdesktop` |
+| Debian / Ubuntu | `sudo apt-get remove open-git-desktop` |
 | AppImage | `rm ~/.local/bin/OpenGitDesktop.AppImage` |
 | macOS | `rm -rf /Applications/OpenGitDesktop.app` (source build: also `rm -rf ~/OpenGitDesktop`) |
 
