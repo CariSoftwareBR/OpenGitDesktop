@@ -130,12 +130,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: v${{ steps.ver.outputs.version }}
         run: |
-          gh release create "$TAG" \
-            --draft \
-            --title "OpenGitDesktop $TAG" \
-            --notes "Empacotando…"
-          # A draft has no URL by tag: the platform jobs upload into it by id.
-          ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)"
+          set -euo pipefail
+          # The platform jobs upload into the draft by id. Taken from the
+          # create response: listing the releases right after can miss the new
+          # draft, and v0.1.96 built with an empty id and uploaded nothing.
+          ID="$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" \
+            -f tag_name="$TAG" -f name="OpenGitDesktop $TAG" -f body="Empacotando…" -F draft=true --jq .id)"
+          test -n "$ID"
           echo "release_id=${ID}" >> "$GITHUB_OUTPUT"
 
   build:

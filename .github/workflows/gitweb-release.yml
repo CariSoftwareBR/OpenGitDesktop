@@ -37,13 +37,16 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.t.outputs.tag }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          set -euo pipefail
+          # The platform jobs upload into it by id. A new draft's id comes from
+          # the create response: listing the releases right after can miss it.
+          if ID="$(gh release view "$TAG" --json databaseId --jq .databaseId 2>/dev/null)"; then
             echo "Release $TAG já existe; reaproveitando."
           else
-            gh release create "$TAG" --draft --title "OpenGitDesktop $TAG" --notes "Empacotando…"
+            ID="$(gh api -X POST "repos/${GH_REPO}/releases" \
+              -f tag_name="$TAG" -f name="OpenGitDesktop $TAG" -f body="Empacotando…" -F draft=true --jq .id)"
           fi
-          # A draft has no URL by tag: the platform jobs upload into it by id.
-          ID="$(gh api "repos/${GH_REPO}/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)"
+          test -n "$ID"
           echo "release_id=${ID}" >> "$GITHUB_OUTPUT"
 
   build:
