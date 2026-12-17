@@ -173,6 +173,11 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running OpenGitDesktop");
+        .build(tauri::generate_context!())
+        .expect("error while building OpenGitDesktop")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                process::end_all();
+            }
+        });
 }
