@@ -5,7 +5,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { changedLineNumbers, splitPatchByFile, unifiedPreview } from '../src/shared/patch'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 const { getStashPatch } = await import('../src/main/gitProcess')

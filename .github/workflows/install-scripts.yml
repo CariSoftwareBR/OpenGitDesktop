@@ -30,7 +30,7 @@ jobs:
       - name: Check
         shell: pwsh
         run: |
-          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter 'OpenGitDesktop.exe' -Recurse -Depth 2 | Select-Object -First 1
+          $app = Get-ChildItem "$env:LOCALAPPDATA\OpenGitDesktop" -Filter 'OpenGitDesktop.exe' | Select-Object -First 1
           if (-not $app) { throw 'OpenGitDesktop.exe not installed' }
           $app.FullName
 

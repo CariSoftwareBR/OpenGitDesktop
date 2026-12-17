@@ -1,16 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { isSameOrigin } from '../src/shared/sameOrigin'
 
-// http://127.0.0.1 goes to the Node stack first; the Chromium one only runs on
-// a retry, so every call to it counts as one.
-const chromium = vi.hoisted(() =>
-  vi.fn(() => {
-    throw new Error('net::ERR_FAILED')
-  })
-)
-vi.mock('electron', () => ({ net: { request: chromium } }))
+// The Tauri http plugin is the Rust client; here Node's fetch stands in for
+// it, set up the same way: redirects come back to httpFetch, not followed.
+vi.mock('@tauri-apps/plugin-http', () => ({
+  fetch: (url: string, init: RequestInit & { maxRedirections?: number }) => {
+    const { maxRedirections, ...rest } = init
+    return fetch(url, { ...rest, redirect: maxRedirections === 0 ? 'manual' : 'follow' })
+  }
+}))
 
 const { httpFetch } = await import('../src/main/httpFetch')
 
@@ -30,10 +30,6 @@ function echo(at: string): http.RequestListener {
     res.end(JSON.stringify({ at, method: req.method, url: req.url, auth: req.headers.authorization ?? null }))
   }
 }
-
-beforeEach(() => {
-  chromium.mockClear()
-})
 
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => new Promise((resolve) => s.close(resolve))))
@@ -107,24 +103,11 @@ describe('httpFetch redirects', () => {
   })
 })
 
-describe('httpFetch retries on the other stack', () => {
-  const resetting = (): Promise<string> => serve((req) => req.socket.destroy())
-
-  it('retries a GET after a reset', async () => {
-    await expect(httpFetch(`${await resetting()}/x`)).rejects.toThrow()
-    expect(chromium).toHaveBeenCalledTimes(1)
-  })
-
-  it('never resends a POST the server may already have acted on', async () => {
-    await expect(httpFetch(`${await resetting()}/x`, { method: 'POST', body: '{}' })).rejects.toThrow()
-    expect(chromium).not.toHaveBeenCalled()
-  })
-
-  it('resends a POST that provably never left', async () => {
+describe('httpFetch failures', () => {
+  it('names a refused connection', async () => {
     const closed = await serve(() => {})
     await new Promise((resolve) => servers.splice(0)[0].close(resolve))
-    await expect(httpFetch(`${closed}/x`, { method: 'POST', body: '{}' })).rejects.toThrow()
-    expect(chromium).toHaveBeenCalledTimes(1)
+    await expect(httpFetch(`${closed}/x`)).rejects.toThrow(closed.replace('http://', ''))
   })
 })
 

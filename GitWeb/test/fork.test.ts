@@ -5,7 +5,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isGitHubLogin, parseForkTarget } from '../src/shared/github'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'), saveSecret: vi.fn(), deleteSecret: vi.fn() }))
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 

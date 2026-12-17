@@ -4,7 +4,7 @@ import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 // Failures a real disk only produces with bad timing: a lock on the folder that
@@ -30,7 +30,7 @@ vi.mock('../src/main/appDataStore', () => ({
   writeJson: vi.fn(async () => undefined),
   updateJson: vi.fn(async (_name: string, fallback: unknown, updater: (current: unknown) => unknown) => {
     if (recents.failWrite) throw new Error('EPERM: recent-repos.json')
-    recents.file = updater(recents.file ?? fallback)
+    recents.file = await updater(recents.file ?? fallback)
     return recents.file
   })
 }))

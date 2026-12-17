@@ -5,7 +5,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const electronShell = vi.hoisted(() => ({ trashItem: vi.fn(), openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }))
-vi.mock('electron', () => ({ shell: electronShell }))
+vi.mock('../src/main/desktop', () => ({ shell: electronShell }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 const {

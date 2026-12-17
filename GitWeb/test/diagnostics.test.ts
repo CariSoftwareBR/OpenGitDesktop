@@ -10,7 +10,7 @@ const globalConfig = join(root, 'global.gitconfig')
 process.env.GIT_CONFIG_GLOBAL = globalConfig
 process.env.GIT_CONFIG_NOSYSTEM = '1'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 

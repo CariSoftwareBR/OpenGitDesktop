@@ -5,7 +5,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { trashItem } = vi.hoisted(() => ({ trashItem: vi.fn() }))
-vi.mock('electron', () => ({ shell: { trashItem } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 

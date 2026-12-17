@@ -10,24 +10,27 @@
 //   npm run release:local -- 0.2.0   -> versão explícita
 //   npm run release:local -- --dry-run
 //
-// Os três arquivos enviados são obrigatórios: sem o latest.yml o
-// electron-updater não enxerga a versão nova e o auto-update para de
-// funcionar silenciosamente.
+// Os três arquivos enviados são obrigatórios: sem o latest.json (e a
+// assinatura .sig que ele carrega) o atualizador não enxerga a versão nova e o
+// auto-update para de funcionar silenciosamente. A assinatura sai da chave em
+// TAURI_SIGNING_PRIVATE_KEY (ou ~/.tauri/opengitdesktop.key, se a variável
+// não estiver definida); sem ela o build falha.
 
 import { execFileSync, execSync } from 'node:child_process'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
+import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 const projectDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 const pkgPath = join(projectDir, 'package.json')
 const lockPath = join(projectDir, 'package-lock.json')
 
-// O instalador e o título da Release usam o productName do electron-builder.
-const builderConfig = readFileSync(join(projectDir, 'electron-builder.yml'), 'utf8')
-const productName = builderConfig.match(/^productName:\s*(\S+)/m)?.[1]
+// O instalador e o título da Release usam o productName do Tauri.
+const tauriConfig = JSON.parse(readFileSync(join(projectDir, 'src-tauri', 'tauri.conf.json'), 'utf8'))
+const productName = tauriConfig.productName
 if (!productName) {
-  console.error('\n✖ productName não encontrado no electron-builder.yml\n')
+  console.error('\n✖ productName não encontrado no src-tauri/tauri.conf.json\n')
   process.exit(1)
 }
 
@@ -67,10 +70,9 @@ if (git('rev-parse', 'origin/main') !== sha) {
   fail('HEAD não é igual a origin/main. Faça push (ou pull) antes de publicar.')
 }
 
-for (const icon of ['build/icon.png', 'build/icon.ico']) {
-  if (!existsSync(join(projectDir, icon))) {
-    fail(`${icon} não encontrado. Sem ele o app sai com o ícone padrão do Electron.`)
-  }
+const keyFile = join(homedir(), '.tauri', 'opengitdesktop.key')
+if (!process.env.TAURI_SIGNING_PRIVATE_KEY && !existsSync(keyFile)) {
+  fail(`Chave de assinatura das atualizações não encontrada: defina TAURI_SIGNING_PRIVATE_KEY ou crie ${keyFile}.`)
 }
 
 // --- Versão --------------------------------------------------------------
@@ -118,16 +120,17 @@ try {
   console.log('→ testes')
   run('npm test')
 
-  console.log('→ build')
-  run('npm run build')
+  console.log('→ build e empacotamento do Windows')
+  const signingEnv = process.env.TAURI_SIGNING_PRIVATE_KEY
+    ? {}
+    : { TAURI_SIGNING_PRIVATE_KEY: readFileSync(keyFile, 'utf8'), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: process.env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ?? '' }
+  run('npx tauri build --bundles nsis', { env: { ...process.env, ...signingEnv } })
 
-  console.log('→ empacotando Windows')
-  run('npx electron-builder --win --publish never')
-
-  // Mesmo nome que o artifactName do nsis no electron-builder.yml.
-  const exe = `dist/${productName}-Setup-${version}.exe`
-  const files = [exe, `${exe}.blockmap`, 'dist/latest.yml']
-  for (const f of files) {
+  // O nome que o bundler NSIS do Tauri dá ao instalador.
+  const bundleDir = join('src-tauri', 'target', 'release', 'bundle', 'nsis')
+  const exeName = `${productName}_${version}_x64-setup.exe`
+  const exe = join(bundleDir, exeName)
+  for (const f of [exe, `${exe}.sig`]) {
     // throw, not fail(): fail() exits on the spot and would skip the finally
     // that puts package.json and package-lock.json back.
     if (!existsSync(join(projectDir, f))) throw new Error(`Esperado mas não gerado: ${f}`)
@@ -159,8 +162,30 @@ ${commits || '- Sem commits de produto desde a tag anterior.'}
 
 ${compare}
 `
-  const notesPath = join(projectDir, 'dist', 'release-notes.md')
+  const notesPath = join(projectDir, bundleDir, 'release-notes.md')
   writeFileSync(notesPath, notes)
+
+  // O feed do atualizador: só o Windows, que é o que esta release leva.
+  const latestPath = join(bundleDir, 'latest.json')
+  writeFileSync(
+    join(projectDir, latestPath),
+    JSON.stringify(
+      {
+        version,
+        notes: commits,
+        pub_date: new Date().toISOString(),
+        platforms: {
+          'windows-x86_64': {
+            signature: readFileSync(join(projectDir, `${exe}.sig`), 'utf8').trim(),
+            url: `https://github.com/CariSoftwareBR/OpenGitDesktop/releases/download/${tag}/${exeName}`
+          }
+        }
+      },
+      null,
+      2
+    )
+  )
+  const files = [exe, `${exe}.sig`, latestPath]
 
   console.log(`→ publicando ${tag}`)
   execFileSync(

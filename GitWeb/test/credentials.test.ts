@@ -7,7 +7,7 @@ const userData = mkdtempSync(join(tmpdir(), 'ogd-credentials-'))
 const backend = vi.fn(() => 'gnome_libsecret')
 
 // Reversible stand-in for the OS encryption: enough to round-trip a secret.
-vi.mock('electron', () => ({
+vi.mock('../src/main/desktop', () => ({
   app: { getPath: () => userData },
   safeStorage: {
     isAsyncEncryptionAvailable: async () => true,

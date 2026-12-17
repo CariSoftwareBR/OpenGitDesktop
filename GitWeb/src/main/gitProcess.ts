@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from 'child_process'
-import { shell } from 'electron'
+import { shell } from './desktop'
 import { copyFile, lstat, readFile, readdir, rename, rm, rmdir, writeFile, mkdir, mkdtemp, access, realpath, stat } from 'fs/promises'
 import { tmpdir } from 'os'
+import { pathExists } from './pathExists'
 import { join, dirname, basename, relative, resolve, sep, normalize, toNamespacedPath, posix } from 'path'
 import type {
   BranchDeleteCheck,
@@ -152,7 +153,7 @@ export function runGit(
       const timer = setTimeout(() => {
         timedOut = true
         killProcessTree(child)
-        setTimeout(rejectTimedOut, KILL_GRACE_MS).unref()
+        setTimeout(rejectTimedOut, KILL_GRACE_MS).unref?.()
       }, timeoutMs)
 
       child.stdout.setEncoding('utf-8')
@@ -314,15 +315,6 @@ function createCloneProgressParser(
 const activeClones = new Map<string, ChildProcess>()
 const cancelledClones = new Set<string>()
 
-async function pathExistsOnDisk(path: string): Promise<boolean> {
-  try {
-    await access(path)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export async function cloneRepository(
   url: string,
   destination: string,
@@ -334,7 +326,7 @@ export async function cloneRepository(
   const key = queueKey(destination)
   cancelledClones.delete(key)
   // Anything already on disk is the user's, not ours to delete on cancel.
-  const preexisting = await pathExistsOnDisk(destination)
+  const preexisting = await pathExists(destination)
 
   // Runs from destination's parent since the target dir may not exist yet.
   const parent = dirname(destination)
@@ -1024,7 +1016,7 @@ export async function getBranches(cwd: string): Promise<BranchInfo[]> {
         const isCurrent = head === '*'
         if (isCurrent || !worktree) return { name, isCurrent }
         const worktreePath = normalize(worktree)
-        return { name, isCurrent, worktreePath, worktreeMissing: !(await pathExistsOnDisk(worktreePath)) }
+        return { name, isCurrent, worktreePath, worktreeMissing: !(await pathExists(worktreePath)) }
       })
   )
 }
@@ -1054,7 +1046,7 @@ export async function listWorktrees(cwd: string): Promise<WorktreeInfo[]> {
         path,
         isCurrent: sameFolder(path, current),
         // git flags a worktree prunable once its folder is gone; check the disk too.
-        missing: w.missing || !(await pathExistsOnDisk(path))
+        missing: w.missing || !(await pathExists(path))
       }
     })
   )

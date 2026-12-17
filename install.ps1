@@ -31,7 +31,7 @@
   # 2. Download the latest installer.
   Write-Host '==> Finding the latest release...'
   $rel = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'opengitdesktop-install' }
-  $asset = $rel.assets | Where-Object { $_.name -like 'OpenGitDesktop-Setup-*.exe' } | Select-Object -First 1
+  $asset = $rel.assets | Where-Object { $_.name -like 'OpenGitDesktop_*_x64-setup.exe' } | Select-Object -First 1
   if (-not $asset) { throw "Release $($rel.tag_name) has no Windows installer." }
 
   $exe = Join-Path $env:TEMP $asset.name
@@ -44,7 +44,8 @@
   Start-Process $exe -ArgumentList '/S' -Wait
   Remove-Item $exe -ErrorAction SilentlyContinue
 
-  $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter 'OpenGitDesktop.exe' -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+  # The per-user installer puts the app in %LOCALAPPDATA%\OpenGitDesktop.
+  $app = Get-ChildItem "$env:LOCALAPPDATA\OpenGitDesktop" -Filter 'OpenGitDesktop.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $app) { throw 'The installer finished, but OpenGitDesktop.exe was not found.' }
   Write-Host "==> OpenGitDesktop $($rel.tag_name) installed: $($app.FullName)" -ForegroundColor Green
 

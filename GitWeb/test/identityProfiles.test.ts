@@ -25,7 +25,7 @@ process.env.GIT_CONFIG_GLOBAL = globalConfig
 process.env.GIT_CONFIG_NOSYSTEM = '1'
 
 let stored: AppSettings = { ...DEFAULT_APP_SETTINGS }
-vi.mock('electron', () => ({ app: { getPath: () => userData }, shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ app: { getPath: () => userData }, shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 vi.mock('../src/main/settings', () => ({
   getSettings: vi.fn(async () => stored),

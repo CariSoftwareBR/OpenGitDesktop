@@ -78,8 +78,8 @@ main() {
       fi
 
       local arch=x64
-      [ "$(uname -m)" = arm64 ] && arch=arm64
-      download "$(asset_url "-$arch\\.dmg")" "$tmp/OpenGitDesktop.dmg"
+      [ "$(uname -m)" = arm64 ] && arch=aarch64
+      download "$(asset_url "_$arch\\.dmg")" "$tmp/OpenGitDesktop.dmg"
 
       say "Installing to /Applications..."
       local mnt="$tmp/mnt" dest=/Applications/OpenGitDesktop.app

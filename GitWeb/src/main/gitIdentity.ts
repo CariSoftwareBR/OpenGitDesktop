@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app } from './desktop'
 import { homedir } from 'os'
 import { basename, join } from 'path'
 import { mkdir, readdir, rm } from 'fs/promises'

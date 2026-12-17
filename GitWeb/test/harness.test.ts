@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ResolvedAiConfig } from '../src/shared/ai'
 import type { ChatMessage } from '../src/shared/aiChat'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 
 const {

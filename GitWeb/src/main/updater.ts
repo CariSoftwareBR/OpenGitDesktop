@@ -1,93 +1,21 @@
-import { app, BrowserWindow } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import { check, type Update } from '@tauri-apps/plugin-updater'
+import { relaunch } from '@tauri-apps/plugin-process'
+import { app, BrowserWindow } from './desktop'
 import type { UpdateStatus } from '../shared/updates'
 import { tMain } from './i18n'
 
 const UPDATE_OWNER = 'CariSoftwareBR'
 const UPDATE_REPO = 'OpenGitDesktop'
 
-interface ResolvedUpdateFile {
-  url: { pathname: string }
-  info: { url: string }
-}
-
-// Works around a real electron-updater bug that only shows up because this
-// repo is private: on a public repo, resolveFiles() keeps each asset's
-// filename-suffixed URL (".../gitweb_1.2.3_amd64.deb"), so DebUpdater's
-// findFile() can pick the right file by extension. For a private repo,
-// PrivateGitHubProvider.resolveFiles() swaps that in for GitHub's API asset
-// URL (".../releases/assets/<id>") to attach the auth header — which has no
-// file extension at all. findFile()'s extension filter then matches nothing,
-// and it silently falls back to files[0], i.e. whichever asset
-// electron-builder listed first in latest-linux.yml — the AppImage, since
-// `linux.target` in electron-builder.yml lists it before deb. DebUpdater then
-// downloads the AppImage and tries `dpkg -i` on it, which fails, retries via
-// `apt-get install -f -y` (a no-op — hence the second sudo prompt), and the
-// app never actually updates.
-//
-// Fix: monkeypatch findFile() to also match the extension against
-// info.url — the original filename from latest-linux.yml, which
-// PrivateGitHubProvider still carries alongside the API asset URL. Since
-// this only adds a second way to match (never removes one), it cannot change
-// behavior for the public-repo/Windows/macOS/AppImage paths, which already
-// match via the URL pathname.
-//
-// This has to ship in a release before this bug can fix itself: the
-// currently-installed binary is what decides which file to download when
-// checking for the *next* version, so a build with this patch must be
-// installed manually once (see the "Verificar atualizações" error message)
-// before auto-update starts working going forward.
-function patchPrivateGitHubAssetFileMatching(): void {
-  try {
-    // require(), not import — this must reach the exact same live module
-    // object electron-updater's own internals hold onto (Node's require
-    // cache guarantees that), so reassigning findFile here is actually seen
-    // by DebUpdater.js's `Provider_1.findFile(...)` call.
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const providerModule = require('electron-updater/out/providers/Provider') as {
-      findFile: (files: ResolvedUpdateFile[], extension: string, not?: string[] | null) => ResolvedUpdateFile | undefined
-    }
-
-    const matchesExtension = (file: ResolvedUpdateFile, extension: string): boolean => {
-      const suffix = `.${extension.toLowerCase()}`
-      if (file.url.pathname.toLowerCase().endsWith(suffix)) return true
-      return file.info.url.toLowerCase().endsWith(suffix)
-    }
-
-    providerModule.findFile = (files, extension, not) => {
-      if (files.length === 0) {
-        throw new Error('No files provided')
-      }
-      const filteredFiles = files.filter((it) => matchesExtension(it, extension))
-      const result =
-        filteredFiles.find((it) => [it.url.pathname, it.info.url].some((n) => n.includes(process.arch))) ?? filteredFiles.shift()
-      if (result) return result
-      if (not == null) return files[0]
-      return files.find((fileInfo) => !not.some((ext) => matchesExtension(fileInfo, ext)))
-    }
-  } catch {
-    // electron-updater's internal file layout changed underneath us — fall
-    // back to upstream (possibly buggy for the deb+private-repo case)
-    // behavior rather than crashing the updater entirely.
-  }
-}
+// The feed is the latest.json each release carries, signed with the key whose
+// public half is in src-tauri/tauri.conf.json (plugins.updater). The releases
+// repo is public, so no token is needed nor sent.
 
 let currentStatus: UpdateStatus = { state: 'idle' }
-/** The version being downloaded, repeated on every progress tick. */
-let downloadingTarget: { version: string; releaseNotes: string | null } | null = null
+/** The update found by the last check, kept for download and install. */
+let pending: Update | null = null
 let initialized = false
 
-// True while a check or an autoDownload-triggered download is already in
-// flight. Guards against the silent startup timer (fires at +8s) and a
-// manual "Verificar atualizações" click both calling
-// autoUpdater.checkForUpdates() — two concurrent calls drive the same
-// single set of event listeners below, so their checking/available/
-// downloading events interleave and the renderer sees the status (and
-// download percent) jump backward and oscillate, which reads as the update
-// panel "blinking". Covers the whole check-through-download window, not
-// just the check step: checkForUpdates() itself only awaits the version
-// check, but autoDownload keeps the download running (and this flag set)
-// after that promise settles.
 function isUpdateInProgress(status: UpdateStatus): boolean {
   return status.state === 'checking' || status.state === 'available' || status.state === 'downloading'
 }
@@ -101,42 +29,13 @@ function broadcast(status: UpdateStatus): void {
   }
 }
 
-// electron-updater's GitHub provider normally returns the release body as a
-// plain string (release-notes.md, published by the CI workflow); the
-// Array<ReleaseNoteInfo> shape only shows up for multi-version update feeds
-// (e.g. generic provider channels), so join defensively rather than assume.
-function normalizeReleaseNotes(notes: string | { note?: string | null }[] | null | undefined): string | null {
-  if (!notes) return null
-  if (typeof notes === 'string') return notes.trim() || null
-  const joined = notes
-    .map((n) => n.note?.trim())
-    .filter((n): n is string => Boolean(n))
-    .join('\n\n')
-  return joined || null
-}
-
 function formatError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
-  if (/404|Unable to find latest version/i.test(raw)) {
+  // No release yet, or one published without latest.json.
+  if (/404|not found|Could not fetch a valid release JSON/i.test(raw)) {
     return tMain().updater.releasesUnavailable(`${UPDATE_OWNER}/${UPDATE_REPO}`)
   }
   return raw
-}
-
-/**
- * The releases repo is public, so the feed needs no token: updates work for
- * users who never signed in to GitHub, and nobody's token is sent along.
- * Do NOT set `private: true` or pass a token — either one switches
- * electron-updater to PrivateGitHubProvider (GitHub API, rate-limited, and
- * with `private: true` it also picks up any unrelated GH_TOKEN/GITHUB_TOKEN
- * from the environment).
- */
-function configureFeed(): void {
-  autoUpdater.setFeedURL({
-    provider: 'github',
-    owner: UPDATE_OWNER,
-    repo: UPDATE_REPO
-  })
 }
 
 export function getUpdateStatus(): UpdateStatus {
@@ -147,8 +46,6 @@ export function initAutoUpdater(): void {
   if (initialized) return
   initialized = true
 
-  patchPrivateGitHubAssetFileMatching()
-
   if (!app.isPackaged) {
     currentStatus = {
       state: 'disabled',
@@ -157,58 +54,6 @@ export function initAutoUpdater(): void {
     return
   }
 
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
-  autoUpdater.allowPrerelease = false
-
-  autoUpdater.on('checking-for-update', () => {
-    broadcast({ state: 'checking' })
-  })
-
-  autoUpdater.on('update-available', (info) => {
-    const releaseNotes = normalizeReleaseNotes(info.releaseNotes)
-    downloadingTarget = { version: info.version, releaseNotes }
-    broadcast({
-      state: 'available',
-      version: info.version,
-      releaseName: info.releaseName ?? null,
-      releaseNotes
-    })
-  })
-
-  autoUpdater.on('update-not-available', (info) => {
-    broadcast({
-      state: 'not-available',
-      version: info.version
-    })
-  })
-
-  autoUpdater.on('download-progress', (progress) => {
-    broadcast({
-      state: 'downloading',
-      percent: progress.percent,
-      bytesPerSecond: progress.bytesPerSecond,
-      transferred: progress.transferred,
-      total: progress.total,
-      ...downloadingTarget
-    })
-  })
-
-  autoUpdater.on('update-downloaded', (info) => {
-    broadcast({
-      state: 'downloaded',
-      version: info.version,
-      releaseNotes: normalizeReleaseNotes(info.releaseNotes)
-    })
-  })
-
-  autoUpdater.on('error', (err) => {
-    broadcast({
-      state: 'error',
-      message: formatError(err)
-    })
-  })
-
   // Quiet check at startup and then every 10 minutes: the app stays open for
   // hours, and a release published meanwhile only showed after a restart.
   // Once one is downloaded there is nothing left to look for.
@@ -216,11 +61,38 @@ export function initAutoUpdater(): void {
   const quietCheck = (): void => {
     if (currentStatus.state === 'downloaded') return
     void checkForUpdates().catch(() => {
-      // Errors already flow through the 'error' event / return path.
+      // Errors already flow through the returned status.
     })
   }
   setTimeout(quietCheck, 8_000)
   setInterval(quietCheck, 10 * 60_000)
+}
+
+/** Downloads the update found, broadcasting progress; installs nothing yet. */
+async function download(update: Update): Promise<void> {
+  const target = { version: update.version, releaseNotes: update.body?.trim() || null }
+  let total = 0
+  let transferred = 0
+  const startedAt = Date.now()
+  try {
+    await update.download((event) => {
+      if (event.event === 'Started') total = event.data.contentLength ?? 0
+      if (event.event !== 'Progress') return
+      transferred += event.data.chunkLength
+      const seconds = Math.max((Date.now() - startedAt) / 1000, 0.001)
+      broadcast({
+        state: 'downloading',
+        percent: total > 0 ? (transferred / total) * 100 : 0,
+        bytesPerSecond: transferred / seconds,
+        transferred,
+        total,
+        ...target
+      })
+    })
+    broadcast({ state: 'downloaded', ...target })
+  } catch (err) {
+    broadcast({ state: 'error', message: formatError(err) })
+  }
 }
 
 export async function checkForUpdates(): Promise<UpdateStatus> {
@@ -237,24 +109,22 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
   // instead of starting a redundant, racing second one.
   if (isUpdateInProgress(currentStatus)) return currentStatus
 
-  configureFeed()
-
   try {
     broadcast({ state: 'checking' })
-    const result = await autoUpdater.checkForUpdates()
-    if (!result) {
-      const status: UpdateStatus = {
-        state: 'error',
-        message: tMain().updater.checkFailed
-      }
-      broadcast(status)
-      return status
+    const update = await check()
+    if (!update) {
+      broadcast({ state: 'not-available', version: app.getVersion() })
+      return currentStatus
     }
-    // autoDownload keeps running (and broadcasting downloading/downloaded)
-    // after this promise settles — checkForUpdates() itself only awaits the
-    // version-check step, not the download. currentStatus already reflects
-    // whatever the 'update-available'/'update-not-available' listener just
-    // broadcast.
+    pending = update
+    broadcast({
+      state: 'available',
+      version: update.version,
+      releaseName: null,
+      releaseNotes: update.body?.trim() || null
+    })
+    // Downloads on its own, as before; the status follows it.
+    void download(update)
     return currentStatus
   } catch (err) {
     const status: UpdateStatus = { state: 'error', message: formatError(err) }
@@ -264,6 +134,11 @@ export async function checkForUpdates(): Promise<UpdateStatus> {
 }
 
 export function quitAndInstall(): void {
-  if (!app.isPackaged) return
-  autoUpdater.quitAndInstall(false, true)
+  if (!app.isPackaged || !pending || currentStatus.state !== 'downloaded') return
+  const update = pending
+  // On Windows the installer closes the app itself; elsewhere it is relaunched.
+  void update
+    .install()
+    .then(() => relaunch())
+    .catch((err: unknown) => broadcast({ state: 'error', message: formatError(err) }))
 }

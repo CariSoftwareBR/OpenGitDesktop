@@ -5,7 +5,7 @@ import { join } from 'path'
 import { describe, expect, it, vi } from 'vitest'
 import { PROJECT_CO_AUTHOR, PROJECT_CO_AUTHOR_TRAILER, withProjectCoAuthor } from '../src/shared/settings'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 const { commit } = await import('../src/main/gitProcess')

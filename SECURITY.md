@@ -26,8 +26,9 @@ crédito a quem reportou (se desejar).
 Interessam especialmente falhas que permitam:
 
 - vazamento de tokens do GitHub ou chaves de provedores de IA, guardados
-  cifrados pelo sistema operacional (`safeStorage` do Electron);
+  cifrados com uma chave guardada no cofre do sistema operacional;
 - o assistente de IA executar ações no Git **sem** a aprovação do usuário;
 - execução de código a partir do conteúdo de um repositório, de um diff ou de
   uma resposta da IA;
-- contornar o isolamento entre o renderer e o processo main do Electron.
+- fazer a janela do app carregar uma página que ele não trouxe, ou alcançar os
+  comandos do Tauri (git, arquivos, cofre) a partir de outra origem.

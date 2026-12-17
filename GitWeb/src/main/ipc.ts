@@ -1,4 +1,4 @@
-import { ipcMain, app, BrowserWindow, Notification, type WebContents, type WebFrameMain } from 'electron'
+import { ipcMain, app, BrowserWindow, Notification, type WebContents } from './desktop'
 import {
   abortOperation,
   getOperationInProgress,
@@ -94,13 +94,13 @@ import {
   getBranchOverview,
   getRepoChurn
 } from './gitProcess'
-import { openPath, pathExists, showItemInFolder } from './shell'
+import { openPath, showItemInFolder } from './shell'
+import { pathExists } from './pathExists'
 import { saveSecret, getSecret, deleteSecret } from './credentials'
 import { startDeviceFlow, pollDeviceFlow, cancelDeviceFlow, getOAuthAppInfo } from './githubDeviceFlow'
 import * as githubApi from './githubApi'
 import { reposNeedingFetch } from './remoteTips'
 import { checkWorkflowFile } from './workflowFile'
-import { isAppOrigin } from './security'
 import type {
   CreateIssueInput,
   CreatePullRequestInput,
@@ -164,22 +164,14 @@ function assertRendererSecretKey(key: string): void {
   }
 }
 
-function isTrustedFrame(frame: WebFrameMain | null): boolean {
-  return frame !== null && isAppOrigin(frame.url)
-}
-
 /**
- * Wrapper around ipcMain.handle that refuses calls from any frame that is not
- * our own UI. Every channel below goes through it — a handler registered
- * directly on ipcMain would silently skip the check.
+ * Every channel below is registered through here. There is no sender check:
+ * the backend now runs in the window's own page, so only that page reaches
+ * these handlers, and the window never shows a page we did not ship — the
+ * navigation guard in src-tauri/src/lib.rs sends every other URL to the browser.
  */
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
-  ipcMain.handle(channel, (event, ...args) => {
-    if (!isTrustedFrame(event.senderFrame)) {
-      throw new Error(`IPC "${channel}" recusado: origem não confiável.`)
-    }
-    return listener(event, ...args)
-  })
+  ipcMain.handle(channel, listener)
 }
 
 // Held until dismissed: Electron drops the click handler of a notification that gets garbage collected.

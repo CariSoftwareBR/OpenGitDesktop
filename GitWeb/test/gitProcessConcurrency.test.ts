@@ -4,7 +4,7 @@ import { PassThrough } from 'stream'
 import { expect, it, vi } from 'vitest'
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 const { runGit, undoUnpublishedCommit } = await import('../src/main/gitProcess')

@@ -1,7 +1,7 @@
-import { existsSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { basename, isAbsolute, relative, resolve } from 'path'
 import { readJson, updateJson } from './appDataStore'
+import { pathExists } from './pathExists'
 import type { RecentReposData, RepoGroup } from '../shared/git'
 
 const FILE_NAME = 'recent-repos.json'
@@ -80,18 +80,19 @@ function normalize(raw: unknown): StoredFile {
  * Grouped ones survive both: a disconnected external drive must not silently
  * erase how the user organised things — the renderer shows them as missing.
  */
-function pruneAndCap(file: StoredFile): StoredFile {
+async function pruneAndCap(file: StoredFile): Promise<StoredFile> {
   const grouped = file.repos.filter((r) => r.groupId !== null)
-  const loose = file.repos.filter((r) => r.groupId === null && existsSync(r.path)).slice(0, MAX_UNGROUPED)
+  const onDisk = await Promise.all(file.repos.map((r) => r.groupId === null && pathExists(r.path)))
+  const loose = file.repos.filter((_r, i) => onDisk[i]).slice(0, MAX_UNGROUPED)
   const kept = new Set([...grouped, ...loose])
   // Preserves the original ordering rather than grouping the two buckets.
   return { ...file, repos: file.repos.filter((r) => kept.has(r)) }
 }
 
-function toData(file: StoredFile): RecentReposData {
+async function toData(file: StoredFile): Promise<RecentReposData> {
   return {
     groups: file.groups,
-    repos: file.repos.map((r) => ({ ...r, missing: !existsSync(r.path) }))
+    repos: await Promise.all(file.repos.map(async (r) => ({ ...r, missing: !(await pathExists(r.path)) })))
   }
 }
 
@@ -107,7 +108,7 @@ function mutate(updater: (file: StoredFile) => StoredFile): Promise<RecentReposD
  * removed is dropped for good on the next real mutation.
  */
 export async function listRecentRepositories(): Promise<RecentReposData> {
-  return toData(pruneAndCap(normalize(await readJson<unknown>(FILE_NAME, EMPTY))))
+  return toData(await pruneAndCap(normalize(await readJson<unknown>(FILE_NAME, EMPTY))))
 }
 
 export function addRecentRepository(path: string): Promise<RecentReposData> {

@@ -49,9 +49,10 @@ jobs:
       matrix:
         # Repositório público: os runners padrão do GitHub (macOS incluso) não
         # cobram minutos, então os três sistemas entram em toda execução.
+        # ubuntu-22.04: o AppImage roda nas distros dessa idade para frente.
         os:
           - windows-latest
-          - ubuntu-latest
+          - ubuntu-22.04
           - macos-latest
     runs-on: ${{ matrix.os }}
     defaults:
@@ -67,6 +68,22 @@ jobs:
           cache: 'npm'
           cache-dependency-path: GitWeb/package-lock.json
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: GitWeb/src-tauri -> target
+
+      # WebKitGTK is the webview on Linux; D-Bus is where the keyring (Secret
+      # Service) that guards the saved tokens is reached.
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev libxdo-dev
+
       - name: Install dependencies
         run: npm ci
 
@@ -81,43 +98,24 @@ jobs:
       - name: Test
         run: npm test
 
-      - name: Build
-        run: npm run build
+      # The updater artifacts need the signing key, which PRs (forks
+      # included) never see: they are left out here, and only here.
+      - name: Build and package
+        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
-      - name: Package (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: npx electron-builder --linux --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-
-      - name: Package (macOS)
-        if: matrix.os == 'macos-latest'
-        run: npx electron-builder --mac --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-
-      - name: Package (Windows)
-        if: matrix.os == 'windows-latest'
-        run: npx electron-builder --win --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-
-      # Only on a manual run. A full matrix upload is ~672 MB against the
-      # Actions artifact storage quota — uploading on every push once blew it
-      # and broke the release job that shares the same quota. Installers for
-      # every version live on the GitHub Release, which is not metered.
+      # Only on a manual run. A full matrix upload counts against the Actions
+      # artifact storage quota — uploading on every push once blew it and
+      # broke the release job that shares the same quota. Installers for every
+      # version live on the GitHub Release, which is not metered.
       - name: Upload artifacts
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
           name: opengitdesktop-${{ matrix.os }}
           path: |
-            GitWeb/dist/*.exe
-            GitWeb/dist/*.dmg
-            GitWeb/dist/*.zip
-            GitWeb/dist/*.AppImage
-            GitWeb/dist/*.deb
-            GitWeb/dist/latest*.yml
-            GitWeb/dist/*.blockmap
+            GitWeb/src-tauri/target/release/bundle/nsis/*.exe
+            GitWeb/src-tauri/target/release/bundle/dmg/*.dmg
+            GitWeb/src-tauri/target/release/bundle/appimage/*.AppImage
+            GitWeb/src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: warn
           retention-days: 5

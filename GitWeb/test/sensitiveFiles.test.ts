@@ -24,7 +24,7 @@ const fake = {
 }
 /* oxlint-enable no-useless-concat */
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() }, app: { getPath: () => tmpdir() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() }, app: { getPath: () => tmpdir() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 vi.mock('../src/main/settings', () => ({
   getSettings: vi.fn(async () => ({ sensitiveCheck: true, sensitiveCheckMode: 'block' }))
