@@ -1,8 +1,8 @@
 import { randomUUID } from 'crypto'
-import { existsSync, statSync } from 'fs'
-import { mkdir, readFile, readdir, realpath, rename, rmdir } from 'fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, rmdir, stat as statPath } from 'fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path'
 import { firstErrorLine, getRemoteUrl, readGit } from './gitProcess'
+import { pathExists } from './pathExists'
 import { listRecentRepositories, moveRecentRepositories } from './recentRepositories'
 import { scanForRepositories } from './repoScan'
 import { ownerFolders, parseRemoteUrl } from '../shared/remoteOwner'
@@ -42,12 +42,8 @@ function isInside(parent: string, child: string): boolean {
   return Boolean(rel) && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
-function hasGitDir(path: string): boolean {
-  try {
-    return statSync(join(path, '.git')).isDirectory()
-  } catch {
-    return false
-  }
+async function hasGitDir(path: string): Promise<boolean> {
+  return statPath(join(path, '.git')).then((s) => s.isDirectory(), () => false)
 }
 
 async function hasWorktreeRegistrations(gitDir: string): Promise<boolean> {
@@ -91,7 +87,7 @@ async function hasModuleWorktrees(gitDir: string): Promise<boolean> {
 async function hasLinkedWorktrees(path: string): Promise<boolean> {
   let gitDir = join(path, '.git')
   // Gone since the scan, or a broken link: nothing there to link to, and one folder must not sink the whole plan.
-  const stat = statSync(gitDir, { throwIfNoEntry: false })
+  const stat = await statPath(gitDir).catch(() => null)
   if (!stat) return false
   if (!stat.isDirectory()) {
     const match = /^gitdir:\s*(.+)$/m.exec(await readFile(gitDir, 'utf8'))
@@ -99,14 +95,14 @@ async function hasLinkedWorktrees(path: string): Promise<boolean> {
     gitDir = resolve(path, match[1].trim())
   }
   // The folder itself may be a linked checkout, with an absolute backlink.
-  return existsSync(join(gitDir, 'commondir')) || await hasWorktreeRegistrations(gitDir) || await hasModuleWorktrees(gitDir)
+  return (await pathExists(join(gitDir, 'commondir'))) || await hasWorktreeRegistrations(gitDir) || await hasModuleWorktrees(gitDir)
 }
 
 /** Folders above the target that are themselves repositories (the repository's own folder aside). */
-function repositoriesAboveTarget(root: string, move: RepoMove): string[] {
+async function repositoriesAboveTarget(root: string, move: RepoMove): Promise<string[]> {
   const found: string[] = []
   for (let dir = dirname(move.to); isInside(root, dir); dir = dirname(dir)) {
-    if (hasGitDir(dir) && !samePath(dir, move.from)) found.push(dir)
+    if ((await hasGitDir(dir)) && !samePath(dir, move.from)) found.push(dir)
   }
   return found
 }
@@ -123,12 +119,13 @@ function targetFor(root: string, repoPath: string, folders: string[]): string {
  * a repository in the way that stays put — or two waiting on each other — leaves
  * the remaining moves out, so the preview never promises what can't happen.
  */
-function scheduleMoves(root: string, moves: RepoMove[]): { scheduled: RepoMove[]; blocked: RepoMove[] } {
+async function scheduleMoves(root: string, moves: RepoMove[]): Promise<{ scheduled: RepoMove[]; blocked: RepoMove[] }> {
+  const inTheWay = new Map(await Promise.all(moves.map(async (move) => [move, await repositoriesAboveTarget(root, move)] as const)))
   const scheduled: RepoMove[] = []
   const gone = new Set<string>()
   let pending = moves
   for (;;) {
-    const ready = pending.filter((move) => repositoriesAboveTarget(root, move).every((dir) => gone.has(pathKey(dir))))
+    const ready = pending.filter((move) => inTheWay.get(move)!.every((dir) => gone.has(pathKey(dir))))
     if (ready.length === 0) return { scheduled, blocked: pending }
     scheduled.push(...ready)
     for (const move of ready) gone.add(pathKey(move.from))
@@ -139,7 +136,7 @@ function scheduleMoves(root: string, moves: RepoMove[]): { scheduled: RepoMove[]
 export async function planReorganization(rootPath: string): Promise<ReorganizePlan> {
   const root = resolve(rootPath)
   const plan: ReorganizePlan = { root, rootIsRepository: false, moves: [], alreadyOrganized: 0, skipped: [] }
-  if (hasGitDir(root)) return { ...plan, rootIsRepository: true }
+  if (await hasGitDir(root)) return { ...plan, rootIsRepository: true }
 
   // Every repository, not the first 200 of the open-folder list: the plan must cover the whole folder.
   const found = await scanForRepositories(root, SCAN_DEPTH, Infinity)
@@ -167,7 +164,7 @@ export async function planReorganization(rootPath: string): Promise<ReorganizePl
   for (const move of candidates.sort((a, b) => a.to.localeCompare(b.to))) {
     if (await hasLinkedWorktrees(move.from)) {
       plan.skipped.push({ path: move.from, reason: 'hasWorktrees', target: move.to })
-    } else if (claimed.has(pathKey(move.to)) || existsSync(move.to)) {
+    } else if (claimed.has(pathKey(move.to)) || (await pathExists(move.to))) {
       plan.skipped.push({ path: move.from, reason: 'targetExists', target: move.to })
     } else {
       claimed.add(pathKey(move.to))
@@ -175,7 +172,7 @@ export async function planReorganization(rootPath: string): Promise<ReorganizePl
     }
   }
 
-  const { scheduled, blocked } = scheduleMoves(root, possible)
+  const { scheduled, blocked } = await scheduleMoves(root, possible)
   plan.moves = scheduled
   for (const move of blocked) plan.skipped.push({ path: move.from, reason: 'ownerFolderIsRepo', target: move.to })
   return plan
@@ -265,7 +262,7 @@ async function snapshot(path: string): Promise<RepoSnapshot> {
 /** Looks at the repository in its new folder: the first thing that isn't as it was, or null when it all checks out. */
 async function checkMoved(move: RepoMove, before: RepoSnapshot | null): Promise<{ problem: RepoCheckProblem; detail?: string } | null> {
   // After root/acme → root/acme/acme the old path is the account folder, so only a repository there counts.
-  if (existsSync(join(move.from, '.git'))) return { problem: 'leftBehind' }
+  if (await pathExists(join(move.from, '.git'))) return { problem: 'leftBehind' }
   try {
     const top = await readGit(['rev-parse', '--show-toplevel'], move.to)
     if (top.exitCode !== 0) return { problem: 'notRepository', detail: firstErrorLine(top.stderr, '') || undefined }
@@ -318,8 +315,8 @@ export async function applyReorganization(
   for (const move of plan.moves) {
     if (!confirmed.has(pathKey(move.from))) continue
     // Earlier moves may have failed: what looked clear in the plan may not be.
-    const inTheWay = repositoriesAboveTarget(plan.root, move)
-    if (existsSync(move.to)) fail(move, 'targetExists')
+    const inTheWay = await repositoriesAboveTarget(plan.root, move)
+    if (await pathExists(move.to)) fail(move, 'targetExists')
     // Names the repository holding the account folder: it couldn't be moved out of the way.
     else if (inTheWay.length > 0) fail(move, 'ownerFolderIsRepo', inTheWay[0])
     else {

@@ -40,6 +40,7 @@ jobs:
       version: ${{ steps.ver.outputs.version }}
       sha: ${{ steps.ver.outputs.sha }}
       previous_tag: ${{ steps.ver.outputs.previous_tag }}
+      release_id: ${{ steps.draft.outputs.release_id }}
     defaults:
       run:
         working-directory: GitWeb
@@ -124,13 +125,18 @@ jobs:
       # platform jobs upload into an existing release instead of racing to
       # create the same one. The release job fills in the notes and publishes.
       - name: Create draft release
+        id: draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.ver.outputs.version }}
         run: |
-          gh release create "v${{ steps.ver.outputs.version }}" \
+          gh release create "$TAG" \
             --draft \
-            --title "OpenGitDesktop v${{ steps.ver.outputs.version }}" \
+            --title "OpenGitDesktop $TAG" \
             --notes "Empacotando…"
+          # A draft has no URL by tag: the platform jobs upload into it by id.
+          ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)"
+          echo "release_id=${ID}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -140,11 +146,19 @@ jobs:
         # Repositório público: os runners padrão do GitHub (macOS incluso) não
         # cobram minutos, então os três sistemas entram em toda execução.
         # Se o repositório voltar a ser privado, o macOS custa 10x minutos e
-        # foi ~75% da fatura da última vez: tire o macos-latest daqui.
-        os:
-          - windows-latest
-          - ubuntu-latest
-          - macos-latest
+        # foi ~75% da fatura da última vez: tire o macOS daqui.
+        # macOS sai em duas builds, Apple Silicon e Intel; o nome do .dmg leva
+        # a arquitetura (aarch64/x64), que o install.sh escolhe.
+        # ubuntu-22.04: o AppImage roda nas distros dessa idade para frente.
+        include:
+          - os: windows-latest
+            args: ''
+          - os: ubuntu-22.04
+            args: ''
+          - os: macos-latest
+            args: '--target aarch64-apple-darwin'
+          - os: macos-latest
+            args: '--target x86_64-apple-darwin'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -162,40 +176,64 @@ jobs:
           cache: 'npm'
           cache-dependency-path: GitWeb/package-lock.json
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: GitWeb/src-tauri -> target
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev libxdo-dev
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Build
-        run: npm run build
-
-      # --publish always sends the installers and the latest*.yml auto-update
-      # metadata straight to the draft release that `prepare` created. Routing
-      # them through Actions artifacts instead cost ~672 MB per run against a
-      # 500 MB quota, and once that quota ran out the release job happily
-      # published v0.1.17 with no assets at all.
-      - name: Package (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        run: npx electron-builder --linux --publish always
+      # Builds, signs the update with TAURI_SIGNING_PRIVATE_KEY and uploads the
+      # installers and their signatures straight into the draft `prepare`
+      # created.
+      # Routing them through Actions artifacts instead once ran out the
+      # storage quota and published a release with no assets at all.
+      - name: Build, sign and upload
+        uses: tauri-apps/tauri-action@v0
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: GitWeb
+          tauriScript: npx tauri
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          # latest.json comes from the release job, once every platform is in.
+          includeUpdaterJson: false
+          args: ${{ matrix.args }}
 
-      - name: Package (macOS)
-        if: matrix.os == 'macos-latest'
-        run: npx electron-builder --mac --publish always
+      # Users still on the Electron build (0.1.95 and earlier) update through
+      # latest.yml / latest-linux.yml: point those at this release's installers
+      # so they move to Tauri on their own. See scripts/electron-update-feed.mjs.
+      - name: Update feed for Electron installs
+        if: runner.os != 'macOS'
+        shell: bash
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Package (Windows)
-        if: matrix.os == 'windows-latest'
-        run: npx electron-builder --win --publish always
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          BUNDLE=src-tauri/target/release/bundle
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            FEED=latest.yml
+            node scripts/electron-update-feed.mjs "$FEED" "$BUNDLE"/nsis/*-setup.exe
+          else
+            FEED=latest-linux.yml
+            node scripts/electron-update-feed.mjs "$FEED" "$BUNDLE"/appimage/*.AppImage "$BUNDLE"/deb/*.deb
+          fi
+          gh release upload "$TAG" "$FEED" --clobber --repo "${{ github.repository }}"
 
   release:
     needs: [prepare, build]
@@ -242,6 +280,20 @@ jobs:
           } > release-notes.md
           echo "----- release-notes.md -----"
           cat release-notes.md
+
+      # latest.json, the Tauri updater's feed, built once from every platform's
+      # signature. The platform jobs don't merge it themselves: two finishing
+      # together would each upload their own copy, and one platform would drop out.
+      - name: Updater feed (latest.json)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p signatures
+          gh release download "$TAG" --pattern '*.sig' --dir signatures --clobber
+          node GitWeb/scripts/updater-manifest.mjs latest.json "$TAG" release-notes.md signatures/*.sig
+          gh release upload "$TAG" latest.json --clobber
 
       # The platform jobs already uploaded the assets to the draft; this only
       # writes the notes and flips it to published. This job runs on always(),

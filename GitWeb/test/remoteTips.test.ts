@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'), saveSecret: vi.fn(), deleteSecret: vi.fn() }))
 vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
 

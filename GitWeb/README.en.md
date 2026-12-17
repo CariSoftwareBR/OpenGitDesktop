@@ -8,19 +8,20 @@ Cross-platform Git client (Windows, macOS, Linux), inspired by GitDesktop — th
 
 | Area | Technology |
 |---|---|
-| Desktop shell | Electron |
+| Desktop shell | Tauri 2 (Rust; WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux) |
 | UI | React + TypeScript + Zustand |
 | Icons | lucide-react |
-| Build/dev | electron-vite (Vite) |
-| Packaging | electron-builder |
-| Git | Git CLI (via `child_process.spawn` in the main process) |
-| GitHub | REST API (in the main process) + OAuth Device Flow or PAT, both also used to authenticate the `git` CLI |
+| Build/dev | Vite + Tauri CLI |
+| Packaging | Tauri bundler (NSIS, dmg, AppImage, deb) |
+| Git | Git CLI, run by the Rust side (`src-tauri/src/process.rs`) |
+| GitHub | REST API (through the Rust HTTP client) + OAuth Device Flow or PAT, both also used to authenticate the `git` CLI |
 | AI | OpenAI, Claude, OpenRouter, Ollama, LM Studio or a local OpenAI-compatible endpoint; with no API key, Claude Code, Codex, opencode, Cursor, GitHub Copilot or Antigravity installed on the machine |
-| Credentials | Electron `safeStorage` (DPAPI on Windows, Keychain on macOS, libsecret on Linux), encrypted into `secrets.json` in the app-data folder |
+| Credentials | AES-256-GCM with the key held in the OS vault (Credential Manager on Windows, Keychain on macOS, Secret Service on Linux), encrypted into `secrets.json` in the app-data folder (`src-tauri/src/secrets.rs`) |
 
 ## Requirements
 
 - Node.js 22.12+ (recommended: 26, the version used by CI and `.nvmrc`)
+- Stable Rust (`rustup`) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system (on Linux, WebKitGTK 4.1 and `libdbus-1-dev`)
 - Git installed and available on the `PATH`
 
 ## Development
@@ -33,13 +34,14 @@ npm run dev
 ## Build
 
 ```bash
-npm run build        # builds the bundle (out/)
-npm run build:win    # packages for Windows (.exe via NSIS)
-npm run build:mac    # packages for macOS (.dmg/.zip)
-npm run build:linux  # packages for Linux (.AppImage/.deb)
+npm run build        # packages for the current system (src-tauri/target/release/bundle/)
+npm run build:win    # Windows (.exe via NSIS)
+npm run build:mac    # macOS (.app/.dmg)
+npm run build:linux  # Linux (.AppImage/.deb)
+npm run build:web    # the UI only (out/renderer), no packaging
 ```
 
-Real cross-platform packaging runs in CI (`.github/workflows/gitweb-build.yml`, Windows/macOS/Linux matrix). Locally, building the `.exe` (NSIS) installer on Windows requires Developer Mode (Settings → System → For developers) — without it, the packaging tool can't create the symbolic links it uses internally. The app runs fine without it (`npm run dev` or the `.exe` built in `dist/win-unpacked/`).
+Real cross-platform packaging runs in CI (`.github/workflows/gitweb-build.yml`, Windows/macOS/Linux matrix). Packaging also produces the signed auto-update files: without the key in `TAURI_SIGNING_PRIVATE_KEY` the build fails — to try it without one, `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`.
 
 ## Release
 
@@ -59,8 +61,9 @@ The script (`scripts/tag-release.mjs`) works out the next version from the lates
 
 ```text
 src/
-├─ main/          # main process (Node) — git, GitHub API, AI calls, credentials, dialogs, IPC, settings
-├─ preload/       # contextBridge — typed API exposed to the renderer
+├─ main/          # backend — git, GitHub API, AI calls, credentials, dialogs, IPC, settings; runs in the window itself
+├─ preload/       # window.api — typed API exposed to the renderer
+├─ tauri/         # wires the backend to Tauri: `process`/`Buffer` and the Node modules (fs, path, child_process…) over Rust
 ├─ shared/        # types shared by main/preload/renderer
 │  └─ i18n/       # locales and translation dictionaries (pt-BR, en, es)
 └─ renderer/
@@ -95,7 +98,7 @@ OpenGitDesktop offers two ways to sign in to GitHub, side by side — neither re
 - **OAuth Device Flow** (default, `github.com` only): click "Continue with GitHub", confirm a one-time code at `github.com/login/device` and the app receives the token. It needs a registered OAuth App with Device Flow enabled, whose `client_id` lives in `GitWeb/src/main/githubDeviceFlow.ts` (or in the `GITWEB_GITHUB_OAUTH_CLIENT_ID` environment variable, for anyone building from source who wants their own OAuth App).
 - **Personal Access Token**: required for GitHub Enterprise Server (Device Flow would need a separate OAuth App per instance), also available on `github.com`.
 
-The resulting token — from either method — is stored encrypted via `safeStorage` (`GitWeb/src/main/credentials.ts`) and used both for REST API calls and to authenticate `git` CLI operations (clone/fetch/pull/push) over HTTPS, through an `http.extraHeader` applied per invocation only (never written to `.git/config`). That removes the need to set up Git Credential Manager separately for GitHub repositories. SSH remotes keep using the system SSH configuration, unchanged.
+The resulting token — from either method — is stored encrypted with the OS vault's key (`GitWeb/src/main/credentials.ts`) and used both for REST API calls and to authenticate `git` CLI operations (clone/fetch/pull/push) over HTTPS, through an `http.extraHeader` applied per invocation only (never written to `.git/config`). That removes the need to set up Git Credential Manager separately for GitHub repositories. SSH remotes keep using the system SSH configuration, unchanged.
 
 ### Requested scopes
 
@@ -103,7 +106,7 @@ Device Flow requests `repo` and `workflow`. `repo` grants read and write access 
 
 ### How the token is isolated
 
-The token **never** reaches the renderer process. Every GitHub API call runs in the main process (`GitWeb/src/main/githubApi.ts`), which resolves the token from the vault on each call; the renderer only sends `host`/`owner`/`repo` over IPC and receives already-mapped objects. The renderer's `Content-Security-Policy` uses `connect-src 'self'`, so there's nowhere to leak it to. The vault exposed to the renderer (`window.api.secrets`) only accepts keys prefixed with `GitWeb/AI/` — the AI provider keys —, and every IPC handler validates the origin of the frame that called it.
+With Tauri there is a single JavaScript process: the backend (`GitWeb/src/main/`) runs in the same page as the UI, so the token passes through that page's memory. What protects it is what that page can reach. The `Content-Security-Policy` only lets the page talk to itself and to Tauri (`connect-src 'self' ipc:`), so there's nowhere to leak it to. The window never shows a page the app didn't ship: the Rust side sends any other address to the browser (`src-tauri/src/lib.rs`), and Tauri's permissions apply to the app's window only. Markdown from issues, PRs and the AI goes through `rehype-sanitize`. Every GitHub API call still lives in `GitWeb/src/main/githubApi.ts`, which reads the token from the vault on each call, and the vault exposed to the UI (`window.api.secrets`) only accepts keys prefixed with `GitWeb/AI/` — the AI provider keys.
 
 ### Never enter a device flow code you didn't generate
 

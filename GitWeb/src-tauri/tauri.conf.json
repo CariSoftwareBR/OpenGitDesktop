@@ -1,0 +1,57 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "OpenGitDesktop",
+  "mainBinaryName": "OpenGitDesktop",
+  "version": "../package.json",
+  "identifier": "com.gitweb.app",
+  "build": {
+    "beforeDevCommand": "npm run dev:web",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build:web",
+    "frontendDist": "../out/renderer"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "dmg", "app", "appimage", "deb"],
+    "createUpdaterArtifacts": true,
+    "category": "DeveloperTool",
+    "shortDescription": "Cliente Git multiplataforma",
+    "longDescription": "Cliente Git multiplataforma (Windows/macOS/Linux), inspirado no GitHub Desktop",
+    "publisher": "CariSoftwareBR",
+    "homepage": "https://github.com/CariSoftwareBR/OpenGitDesktop",
+    "license": "GPL-2.0-only",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "opener": {
+      "requireLiteralLeadingDot": false
+    },
+    "updater": {
+      "endpoints": [
+        "https://github.com/CariSoftwareBR/OpenGitDesktop/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBRUVBMDNBMEVCMDc3RjkKUldUNWQ3QU9PcUR1R2hpYXlnV2lZWXZFT1lROUcvc2ZnRXJYNmk5RnFCUjhDK2F5L3RGcDZGbUQK"
+    }
+  }
+}

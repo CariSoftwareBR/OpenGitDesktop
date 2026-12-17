@@ -1,4 +1,4 @@
-import { app, safeStorage } from 'electron'
+import { app, safeStorage } from './desktop'
 import { join } from 'path'
 import { readFile, writeFile, mkdir, rename } from 'fs/promises'
 import { tMain } from './i18n'

@@ -1,4 +1,4 @@
-import { dialog, BrowserWindow } from 'electron'
+import { dialog, BrowserWindow } from './desktop'
 
 export async function openDirectoryDialog(window: BrowserWindow | null): Promise<string | null> {
   const result = window

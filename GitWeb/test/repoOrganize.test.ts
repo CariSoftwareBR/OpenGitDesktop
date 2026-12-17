@@ -4,7 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 // Recents kept in memory, so the test exercises the real merge logic without Electron's userData.
@@ -13,7 +13,7 @@ vi.mock('../src/main/appDataStore', () => ({
   readJson: vi.fn(async (name: string, fallback: unknown) => files.get(name) ?? fallback),
   writeJson: vi.fn(async (name: string, value: unknown) => void files.set(name, value)),
   updateJson: vi.fn(async (name: string, fallback: unknown, updater: (current: unknown) => unknown) => {
-    const next = updater(files.get(name) ?? fallback)
+    const next = await updater(files.get(name) ?? fallback)
     files.set(name, next)
     return next
   })

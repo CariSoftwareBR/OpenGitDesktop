@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sanitizeRepositoryName } from '../src/shared/github'
 import { PROJECT_CO_AUTHOR_TRAILER } from '../src/shared/settings'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() }, app: { getPath: () => tmpdir() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() }, app: { getPath: () => tmpdir() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 const settings = { sensitiveCheck: true, sensitiveCheckMode: 'block' as 'block' | 'warn', coAuthorProject: false }
 vi.mock('../src/main/settings', () => ({ getSettings: vi.fn(async () => settings) }))

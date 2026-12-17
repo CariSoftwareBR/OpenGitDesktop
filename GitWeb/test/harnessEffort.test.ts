@@ -6,7 +6,7 @@ import { PassThrough } from 'stream'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { ReasoningEffort, ResolvedAiConfig } from '../src/shared/ai'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 
 // The CLI is never run: spawn hands back a child that exits at once, and the
 // test only reads the arguments it was given.

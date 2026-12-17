@@ -12,7 +12,7 @@ import {
   termMatchesSegment
 } from '../src/shared/historySearch'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 const { searchHistory } = await import('../src/main/gitProcess')

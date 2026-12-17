@@ -7,7 +7,7 @@ import { parseWorktreeConflict } from '../src/shared/git'
 import { parseWorktreeList } from '../src/shared/gitParsing'
 import { displayFolder } from '../src/renderer/src/lib/path'
 
-vi.mock('electron', () => ({ shell: { trashItem: vi.fn() } }))
+vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
 const { getBranches, listWorktrees, pruneWorktrees, switchBranch, deleteBranch } = await import('../src/main/gitProcess')

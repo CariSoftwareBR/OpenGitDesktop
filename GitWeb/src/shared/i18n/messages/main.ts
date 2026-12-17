@@ -145,7 +145,6 @@ const ptBR = {
     certificate: (where: string) =>
       `Falha na verificação do certificado HTTPS${where}. Um proxy ou antivírus pode estar interceptando a conexão.`,
     failedWithCause: (where: string, cause: string, hint: string) => `Falha de rede${where} (${cause}).${hint}`,
-    failed: (where: string, hint: string) => `Falha de rede${where}.${hint}`,
     requestTimedOut: (origin: string, seconds: number) =>
       `A requisição para ${origin} excedeu o tempo limite de ${seconds}s.`
   },
@@ -217,8 +216,7 @@ const ptBR = {
   updater: {
     releasesUnavailable: (repo: string) =>
       `Não foi possível consultar as releases de ${repo}. Verifique sua conexão e tente de novo.`,
-    onlyInstalled: 'Atualizações automáticas só funcionam na versão instalada.',
-    checkFailed: 'Não foi possível consultar atualizações.'
+    onlyInstalled: 'Atualizações automáticas só funcionam na versão instalada.'
   }
 }
 
@@ -366,7 +364,6 @@ const en: MainMessages = {
     certificate: (where) =>
       `HTTPS certificate verification failed${where}. A proxy or antivirus may be intercepting the connection.`,
     failedWithCause: (where, cause, hint) => `Network failure${where} (${cause}).${hint}`,
-    failed: (where, hint) => `Network failure${where}.${hint}`,
     requestTimedOut: (origin, seconds) => `The request to ${origin} exceeded the ${seconds}s time limit.`
   },
   ai: {
@@ -435,8 +432,7 @@ const en: MainMessages = {
   updater: {
     releasesUnavailable: (repo) =>
       `Could not read the releases of ${repo}. Check your connection and try again.`,
-    onlyInstalled: 'Automatic updates only work in the installed version.',
-    checkFailed: 'Could not check for updates.'
+    onlyInstalled: 'Automatic updates only work in the installed version.'
   }
 }
 
@@ -583,7 +579,6 @@ const es: MainMessages = {
     certificate: (where) =>
       `Falló la verificación del certificado HTTPS${where}. Un proxy o antivirus puede estar interceptando la conexión.`,
     failedWithCause: (where, cause, hint) => `Fallo de red${where} (${cause}).${hint}`,
-    failed: (where, hint) => `Fallo de red${where}.${hint}`,
     requestTimedOut: (origin, seconds) => `La solicitud a ${origin} superó el tiempo límite de ${seconds}s.`
   },
   ai: {
@@ -652,8 +647,7 @@ const es: MainMessages = {
   updater: {
     releasesUnavailable: (repo) =>
       `No se pudieron consultar las releases de ${repo}. Revisa tu conexión e inténtalo de nuevo.`,
-    onlyInstalled: 'Las actualizaciones automáticas solo funcionan en la versión instalada.',
-    checkFailed: 'No se pudieron consultar las actualizaciones.'
+    onlyInstalled: 'Las actualizaciones automáticas solo funcionan en la versión instalada.'
   }
 }
 

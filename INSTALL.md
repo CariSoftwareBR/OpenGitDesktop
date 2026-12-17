@@ -7,11 +7,11 @@ OpenGitDesktop ships as ready-made installers on [GitHub Releases](https://githu
 
 | System | File in the latest release | How it installs |
 |---|---|---|
-| Windows 10 / 11 (x64) | `OpenGitDesktop-Setup-<version>.exe` | Per-user installer, no admin rights |
+| Windows 10 / 11 (x64) | `OpenGitDesktop_<version>_x64-setup.exe` | Per-user installer, no admin rights |
 | Debian / Ubuntu / Mint (x64) | `opengitdesktop_<version>_amd64.deb` | `apt` package |
-| Other Linux (x64) | `OpenGitDesktop-<version>.AppImage` | Single executable file |
-| macOS — Apple Silicon | `OpenGitDesktop-<version>-arm64.dmg` | Drag to Applications |
-| macOS — Intel | `OpenGitDesktop-<version>-x64.dmg` | Drag to Applications |
+| Other Linux (x64) | `OpenGitDesktop_<version>_amd64.AppImage` | Single executable file |
+| macOS — Apple Silicon | `OpenGitDesktop_<version>_aarch64.dmg` | Drag to Applications |
+| macOS — Intel | `OpenGitDesktop_<version>_x64.dmg` | Drag to Applications |
 
 The app updates itself after that (on macOS, for now, install the new `.dmg` by hand — see *Good to know*).
 It needs **Git** installed (it uses the Git on your system). On macOS you can also build it from source instead.
@@ -65,7 +65,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 # 2. Download the latest installer
 $rel   = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'opengitdesktop-install' }
-$asset = $rel.assets | Where-Object { $_.name -like 'OpenGitDesktop-Setup-*.exe' } | Select-Object -First 1
+$asset = $rel.assets | Where-Object { $_.name -like 'OpenGitDesktop_*_x64-setup.exe' } | Select-Object -First 1
 $exe   = Join-Path $env:TEMP $asset.name
 Invoke-WebRequest $asset.browser_download_url -OutFile $exe
 Unblock-File $exe
@@ -74,11 +74,11 @@ Unblock-File $exe
 Start-Process $exe -ArgumentList '/S' -Wait
 
 # 4. Open the app
-$app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter 'OpenGitDesktop.exe' -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+$app = Get-ChildItem "$env:LOCALAPPDATA\OpenGitDesktop" -Filter 'OpenGitDesktop.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
 Start-Process $app.FullName
 ```
 
-Private-repo fallback for step 2: `gh release download --repo $repo --pattern 'OpenGitDesktop-Setup-*.exe' --dir $env:TEMP --clobber`, then set `$exe` to the downloaded file.
+Private-repo fallback for step 2: `gh release download --repo $repo --pattern 'OpenGitDesktop_*_x64-setup.exe' --dir $env:TEMP --clobber`, then set `$exe` to the downloaded file.
 
 A Start-menu and desktop shortcut named **OpenGitDesktop** is created.
 
@@ -123,9 +123,9 @@ api=https://api.github.com/repos/$repo/releases/latest
 # 1. Git is required — the Command Line Tools provide it
 git --version >/dev/null 2>&1 || xcode-select --install
 
-# 2. Pick the .dmg for this Mac's CPU (file names end in -arm64.dmg or -x64.dmg)
-case "$(uname -m)" in arm64) arch=arm64 ;; *) arch=x64 ;; esac
-url=$(curl -fsSL "$api" | grep -o '"browser_download_url": *"[^"]*-'"$arch"'\.dmg"' | head -n1 | cut -d'"' -f4)
+# 2. Pick the .dmg for this Mac's CPU (file names end in _aarch64.dmg or _x64.dmg)
+case "$(uname -m)" in arm64) arch=aarch64 ;; *) arch=x64 ;; esac
+url=$(curl -fsSL "$api" | grep -o '"browser_download_url": *"[^"]*_'"$arch"'\.dmg"' | head -n1 | cut -d'"' -f4)
 
 if [ -z "$url" ]; then
   echo "This release has no macOS installer for $arch."
@@ -143,13 +143,13 @@ xattr -dr com.apple.quarantine /Applications/OpenGitDesktop.app
 open -a OpenGitDesktop
 ```
 
-Private-repo fallback for step 2: `gh release download --repo $repo --pattern "*-$arch.dmg" --dir /tmp --clobber`.
+Private-repo fallback for step 2: `gh release download --repo $repo --pattern "*_$arch.dmg" --dir /tmp --clobber`.
 
 > **Note for agents:** if step 2 prints *“This release has no macOS installer”*, tell the user and offer Option B.
 
 #### Option B — Build from the source code
 
-Needs **Node.js 22.12+** and the Xcode Command Line Tools. Takes a few minutes.
+Needs **Node.js 22.12+**, **Rust** (`rustup`) and the Xcode Command Line Tools. Takes a few minutes.
 
 ```bash
 set -e
@@ -170,12 +170,13 @@ else git clone --depth 1 https://github.com/CariSoftwareBR/OpenGitDesktop.git "$
 
 # 3. Build the app for this Mac (no signing identity needed)
 cd "$src/GitWeb"
+command -v cargo >/dev/null 2>&1 || { echo "Install Rust from https://rustup.rs and run this again."; exit 1; }
 npm ci
-npm run build
-CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --dir --publish never
+# No update signing key here: the auto-update files are left out.
+npx tauri build --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 # 4. Install to /Applications and open
-app=$(ls -d dist/mac*/OpenGitDesktop.app | head -n1)
+app=src-tauri/target/release/bundle/macos/OpenGitDesktop.app
 rm -rf /Applications/OpenGitDesktop.app
 cp -R "$app" /Applications/
 open -a OpenGitDesktop
@@ -194,8 +195,8 @@ The AI assistant is optional and is configured later in **Settings**.
 
 | System | Command |
 |---|---|
-| Windows | Settings → Apps → *OpenGitDesktop* → Uninstall (or run `Uninstall OpenGitDesktop.exe /S` from the install folder) |
-| Debian / Ubuntu | `sudo apt-get remove opengitdesktop` |
+| Windows | Settings → Apps → *OpenGitDesktop* → Uninstall (or run `uninstall.exe /S` from `%LOCALAPPDATA%\OpenGitDesktop`) |
+| Debian / Ubuntu | `sudo apt-get remove open-git-desktop` |
 | AppImage | `rm ~/.local/bin/OpenGitDesktop.AppImage` |
 | macOS | `rm -rf /Applications/OpenGitDesktop.app` (source build: also `rm -rf ~/OpenGitDesktop`) |
 
@@ -205,7 +206,7 @@ Your settings live in the system's app-data folder and survive an uninstall.
 
 ## Good to know
 
-- **Not code-signed yet.** Windows may show SmartScreen on a manual install (*More info → Run anyway*). The auto-updater still checks the SHA-512 hash published with each release.
+- **Not code-signed yet.** Windows may show SmartScreen on a manual install (*More info → Run anyway*). The auto-updater still checks the signature published with each release before installing it.
 - **x64 only** for Windows and Linux at the moment. macOS has separate Apple Silicon (`arm64`) and Intel (`x64`) builds.
 - **macOS updates are manual for now.** Without Apple's code signature, the in-app updater cannot replace the app;
   install the newer `.dmg` from Releases (Option A) or rerun Option B.

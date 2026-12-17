@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 // getAiSettings reads the saved file through appDataStore; hand it whatever
 // each test stores.
 let stored: unknown = {}
-vi.mock('electron', () => ({ app: { getPath: () => '' } }))
+vi.mock('../src/main/desktop', () => ({ app: { getPath: () => '' } }))
 vi.mock('../src/main/appDataStore', () => ({
   readJson: vi.fn(async (_name: string, fallback: unknown) => stored ?? fallback),
   updateJson: vi.fn(),

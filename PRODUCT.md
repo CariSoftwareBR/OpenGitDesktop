@@ -6,7 +6,7 @@
 
 web
 
-*(Electron desktop shell — Windows, macOS, Linux — built with a React/TypeScript renderer; the design language is the same across platforms, not native-per-OS, so it is treated as `web` rather than `adaptive`.)*
+*(Tauri desktop shell — Windows, macOS, Linux — built with a React/TypeScript renderer; the design language is the same across platforms, not native-per-OS, so it is treated as `web` rather than `adaptive`.)*
 
 ## Users
 
@@ -34,9 +34,9 @@ The differentiating mechanism is the AI chat assistant's tool-calling with manda
 
 - GitHub authentication supports two methods, side by side: OAuth Device Flow (github.com only) and Personal Access Token (github.com or GitHub Enterprise Server — required for Enterprise, since Device Flow needs an OAuth App registered on that specific instance). This reverses the prior constraint ("Personal Access Token only — no OAuth Device Flow"), which is now out of date. Whichever method the user logs in with, the resulting token also authenticates the underlying `git` CLI (clone/fetch/pull/push over HTTPS) via a per-invocation `http.extraHeader`, so a separately configured Git Credential Manager is no longer required for GitHub remotes.
 - The AI chat works on the currently open repository; the only cross-repository tools are the batch ones over the recent repositories (`list_all_repos`, `check_all_repos`, `fetch_all`, `pull_all`), and the ones that write (`fetch_all`, `pull_all`) need approval like any other.
-- AI provider credentials (API keys) and GitHub tokens are encrypted with Electron `safeStorage` (DPAPI on Windows, Keychain on macOS, libsecret on Linux) into `secrets.json` in the app-data folder — never written to the repo or synced. Model and base URL are kept per provider; sampling (temperature), reasoning effort and the other AI settings are global; the language is an app-wide setting. All of it persists locally in app data.
+- AI provider credentials (API keys) and GitHub tokens are encrypted with a key held in the OS vault (Credential Manager on Windows, Keychain on macOS, Secret Service on Linux) into `secrets.json` in the app-data folder — never written to the repo or synced. Model and base URL are kept per provider; sampling (temperature), reasoning effort and the other AI settings are global; the language is an app-wide setting. All of it persists locally in app data.
 - Tool-calling is unified across providers (OpenAI-compatible schema for OpenAI/OpenRouter/Ollama/LM Studio/local; Anthropic Messages API for Claude), with a textual fallback — tools described in the prompt, the call parsed from the answer — for providers that reject native `tools`.
-- Git operations run through the Git CLI via child process in the main process, not a Git library — the user's installed Git (must be on `PATH`) is the source of truth for repository behavior.
+- Git operations run through the Git CLI as a child process started by the Rust side, not a Git library — the user's installed Git (must be on `PATH`) is the source of truth for repository behavior.
 - Theming ships four variants: dark (default), light, and a high-contrast version of each. Settings → Tema offers Sistema/Escuro/Claro; Sistema follows `prefers-color-scheme`, and the OS high-contrast preference (`prefers-contrast: more`) switches to the matching HC variant automatically. There is no manual high-contrast toggle in-app.
 
 ## Brand Commitments

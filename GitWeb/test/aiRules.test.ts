@@ -8,7 +8,7 @@ import { formatRepoContext } from '../src/shared/aiPrompts'
 
 const userData = mkdtempSync(join(tmpdir(), 'ogd-ailog-'))
 mkdirSync(userData, { recursive: true })
-vi.mock('electron', () => ({ app: { getPath: () => userData } }))
+vi.mock('../src/main/desktop', () => ({ app: { getPath: () => userData } }))
 
 const { clearAiActions, listAiActions, recordAiAction } = await import('../src/main/aiActionLog')
 

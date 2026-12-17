@@ -1,0 +1,51 @@
+[package]
+name = "opengitdesktop"
+version = "0.1.50"
+description = "Cliente Git multiplataforma (Windows/macOS/Linux)"
+authors = ["CariSoftwareBR"]
+license = "GPL-2.0-only"
+edition = "2021"
+
+[lib]
+name = "opengitdesktop_lib"
+# Desktop only: the cdylib the mobile targets need overflows the MinGW linker.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+# unsafe-headers: lets httpFetch drop the Origin header the plugin adds.
+tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+aes-gcm = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+trash = "5"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

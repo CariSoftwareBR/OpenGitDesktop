@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app } from './desktop'
 import { effectiveLocale, resolveLocale, type LanguagePreference, type Locale } from '../shared/i18n/locales'
 import { setMainLocale } from './i18n'
 

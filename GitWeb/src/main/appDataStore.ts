@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import { app } from './desktop'
 import { join } from 'path'
 import { mkdir, readFile, rename, writeFile } from 'fs/promises'
 
@@ -62,7 +62,7 @@ export function writeJson<T>(fileName: string, value: T): Promise<void> {
 // snapshot before either wrote, so whichever write landed second clobbered
 // the other's change. Holding the lock across the whole read+merge+write
 // sequence is what makes concurrent updates to the same file safe.
-export function updateJson<T>(fileName: string, fallback: T, updater: (current: T) => T): Promise<T> {
+export function updateJson<T>(fileName: string, fallback: T, updater: (current: T) => T | Promise<T>): Promise<T> {
   return withLock(fileName, async () => {
     let current: T
     try {
@@ -71,7 +71,7 @@ export function updateJson<T>(fileName: string, fallback: T, updater: (current: 
     } catch {
       current = fallback
     }
-    const next = updater(current)
+    const next = await updater(current)
     await mkdir(app.getPath('userData'), { recursive: true })
     const target = filePath(fileName)
     const temp = `${target}.${process.pid}.tmp`
