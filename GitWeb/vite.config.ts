@@ -42,6 +42,11 @@ export default defineConfig({
     ]
   },
   define: {
+    // A production build replaces `process.env` with `{}`. The backend runs in
+    // this page and hands process.env to git and the AI CLIs: without the real
+    // one they started with no environment at all (no USERPROFILE, so git could
+    // not find ~/.gitconfig). runtime.ts fills it in before the backend loads.
+    'process.env': 'globalThis.process.env',
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     __BUILD_COMMIT__: JSON.stringify(buildCommit())
   },
