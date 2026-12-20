@@ -1,53 +1,57 @@
-//! The backend channels already moved from `src/main` to Rust. `ipcRenderer`
-//! in `src/main/desktop.ts` sends here every channel that has no TypeScript
-//! handler, with the same name and arguments `window.api` uses.
-
-use std::io;
-use std::path::{Path, PathBuf};
+//! The backend's channels. `window.api` (src/preload) calls them by the names
+//! the Electron backend used, with the same arguments, through
+//! `invokeRust` in `src/main/desktop.ts`.
+//!
+//! Each module answers its own channels with a `route` function returning
+//! `Ok(Some(value))` for a channel it owns and `Ok(None)` for any other.
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::AppHandle;
 
-use crate::recent_repos;
+use crate::ctx::Ctx;
+use crate::error::{AppError, AppResult};
 
-/// The `index`th argument as `T`; a missing one reads as null.
-fn arg<T: DeserializeOwned>(args: &[Value], index: usize) -> Result<T, String> {
-    T::deserialize(args.get(index).unwrap_or(&Value::Null)).map_err(|err| format!("argument {index}: {err}"))
-}
+/// A call's arguments, in `window.api` order.
+pub struct Args<'a>(pub &'a [Value]);
 
-fn reply<T: Serialize>(result: io::Result<T>) -> Result<Value, String> {
-    serde_json::to_value(result.map_err(|err| err.to_string())?).map_err(|err| err.to_string())
-}
-
-fn route(user_data: &Path, channel: &str, args: &[Value]) -> Result<Value, String> {
-    match channel {
-        "recentRepos:list" => reply(Ok(recent_repos::list(user_data))),
-        "recentRepos:add" => reply(recent_repos::add(user_data, &[arg(args, 0)?])),
-        "recentRepos:addMany" => reply(recent_repos::add(user_data, &arg::<Vec<String>>(args, 0)?)),
-        "recentRepos:move" => reply(recent_repos::move_repos(user_data, &arg::<Vec<_>>(args, 0)?)),
-        "recentRepos:remove" => reply(recent_repos::remove(user_data, &arg::<String>(args, 0)?)),
-        "recentRepos:createGroup" => reply(recent_repos::create_group(user_data, &arg::<String>(args, 0)?)),
-        "recentRepos:renameGroup" => {
-            reply(recent_repos::rename_group(user_data, &arg::<String>(args, 0)?, &arg::<String>(args, 1)?))
-        }
-        "recentRepos:deleteGroup" => reply(recent_repos::delete_group(user_data, &arg::<String>(args, 0)?)),
-        "recentRepos:setRepoGroup" => {
-            reply(recent_repos::set_repo_group(user_data, &arg::<String>(args, 0)?, arg(args, 1)?))
-        }
-        "recentRepos:setGroupCollapsed" => {
-            reply(recent_repos::set_group_collapsed(user_data, &arg::<String>(args, 0)?, arg(args, 1)?))
-        }
-        _ => Err(format!("No handler registered for '{channel}'")),
+impl Args<'_> {
+    /// The `index`th argument as `T`; a missing one reads as null (an
+    /// optional argument the UI left out).
+    pub fn get<T: DeserializeOwned>(&self, index: usize) -> AppResult<T> {
+        T::deserialize(self.0.get(index).unwrap_or(&Value::Null))
+            .map_err(|err| AppError::raw(format!("argument {index}: {err}")))
     }
 }
 
+pub type Reply = AppResult<Value>;
+
+/// A handler's result, as the UI receives it.
+pub fn json<T: Serialize>(value: T) -> AppResult<Value> {
+    Ok(serde_json::to_value(value)?)
+}
+
+/// Runs disk-bound work off the async threads.
+pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    tauri::async_runtime::spawn_blocking(work).await.expect("blocking task panicked")
+}
+
+/// The modules with channels, asked in turn.
+pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> Reply {
+    macro_rules! ask {
+        ($($route:path),* $(,)?) => {
+            $(if let Some(value) = $route(ctx, channel, args).await? {
+                return Ok(value);
+            })*
+        };
+    }
+    ask!(crate::recent_repos::route, crate::settings::route, crate::ai_action_log::route, crate::credentials::route);
+    Err(AppError::raw(format!("No handler registered for '{channel}'")))
+}
+
 #[tauri::command]
-pub async fn ipc(app: AppHandle, channel: String, args: Vec<Value>) -> Result<Value, String> {
-    let user_data: PathBuf = crate::user_data_dir(&app)?;
-    // The handlers touch the disk: off the async runtime's threads.
-    tauri::async_runtime::spawn_blocking(move || route(&user_data, &channel, &args))
-        .await
-        .map_err(|err| err.to_string())?
+pub async fn ipc(app: AppHandle, channel: String, args: Vec<Value>) -> Reply {
+    let ctx = Ctx::new(app.clone(), crate::user_data_dir(&app).map_err(AppError::raw)?);
+    route(&ctx, &channel, &Args(&args)).await
 }

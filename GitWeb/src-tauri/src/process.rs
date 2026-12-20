@@ -47,90 +47,7 @@ fn pump(mut source: impl Read, emit: impl Fn(String)) {
     }
 }
 
-/// What the app starts ends with it: git, its helpers and the AI CLIs do not
-/// keep running once the app closes. Programs it only opens for the user (an
-/// editor, the browser) are started elsewhere and stay.
-#[cfg(windows)]
-mod lifetime {
-    use std::os::windows::io::AsRawHandle;
-    use std::sync::OnceLock;
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject, JobObjectExtendedLimitInformation,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    };
-
-    /// A job that kills every process in it when its last handle closes, which
-    /// Windows does when the app exits, however it exits. What those processes
-    /// start joins the job too.
-    fn job() -> usize {
-        static JOB: OnceLock<usize> = OnceLock::new();
-        *JOB.get_or_init(|| unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job.is_null() {
-                return 0;
-            }
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                &info as *const _ as *const _,
-                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            );
-            job as usize
-        })
-    }
-
-    pub fn prepare(_command: &mut std::process::Command) {}
-
-    pub fn adopt(child: &std::process::Child) {
-        let job = job();
-        if job != 0 {
-            unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as _) };
-        }
-    }
-
-    pub fn released(_pid: u32) {}
-
-    pub fn end_all() {}
-}
-
-/// Each child leads its own process group, so ending the group at exit takes
-/// what it started along.
-#[cfg(unix)]
-mod lifetime {
-    use std::sync::Mutex;
-
-    static RUNNING: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-
-    fn running() -> std::sync::MutexGuard<'static, Vec<u32>> {
-        RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub fn prepare(command: &mut std::process::Command) {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-
-    pub fn adopt(child: &std::process::Child) {
-        running().push(child.id());
-    }
-
-    pub fn released(pid: u32) {
-        running().retain(|&running| running != pid);
-    }
-
-    pub fn end_all() {
-        for &pid in running().iter() {
-            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGTERM) };
-        }
-    }
-}
-
-/// Called as the app exits.
-pub fn end_all() {
-    lifetime::end_all();
-}
+use crate::proc::lifetime;
 
 #[cfg(unix)]
 fn exit_signal(status: &std::process::ExitStatus) -> Option<String> {
@@ -167,13 +84,6 @@ pub fn process_spawn(
     if let Some(env) = env {
         command.env_clear().envs(env);
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // The app has no console: without this every git.exe flashes one.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
     lifetime::prepare(&mut command);
 
     let mut child = command.spawn().map_err(|err| {
@@ -183,7 +93,10 @@ pub fn process_spawn(
         NodeError::from_io(&err, "spawn", &program)
     })?;
     let pid = child.id();
-    lifetime::adopt(&child);
+    #[cfg(windows)]
+    lifetime::adopt(pid, Some(std::os::windows::io::AsRawHandle::as_raw_handle(&child)));
+    #[cfg(unix)]
+    lifetime::adopt(pid);
 
     let mut child_stdin = child.stdin.take();
     let stdin_thread = thread::spawn(move || {

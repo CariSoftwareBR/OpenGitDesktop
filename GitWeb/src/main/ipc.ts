@@ -96,7 +96,6 @@ import {
 } from './gitProcess'
 import { openPath, showItemInFolder } from './shell'
 import { pathExists } from './pathExists'
-import { saveSecret, getSecret, deleteSecret } from './credentials'
 import { startDeviceFlow, pollDeviceFlow, cancelDeviceFlow, getOAuthAppInfo } from './githubDeviceFlow'
 import * as githubApi from './githubApi'
 import { reposNeedingFetch } from './remoteTips'
@@ -124,34 +123,19 @@ import { assertNoBlockedSensitive, scanHistory, scanSensitive, type SensitiveSca
 import { createInitialCommit, publishRepository } from './publishRepository'
 import { assertAgentMayRead, redactForAi } from './aiRedaction'
 import { sensitiveFileKind } from '../shared/sensitiveFiles'
-import { getAiSettings, getSettings, setAiSettings, setAppSettings, setLastRepositoryPath } from './settings'
+import { getSettings, setAppSettings } from './settings'
 import { applyLanguagePreference, systemLocale } from './language'
 import { sendChatRequest, sendToolAwareChatRequest, listModels, abortChatRequest } from './aiProxy'
 import { detectHarnesses } from './harness'
-import type { AiSettings, ResolvedAiConfig } from '../shared/ai'
+import type { ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ToolDefinition } from '../shared/aiChat'
 import type { CommitTarget, ConflictSide, RebaseStep } from '../shared/git'
 import { withProjectCoAuthor, type AppSettings } from '../shared/settings'
 import { checkForUpdates, getUpdateStatus, quitAndInstall } from './updater'
 import { applyProfileToRepo, getIdentityOverview, saveIdentityProfiles, setGlobalIdentity, setIdentityKeepingProfiles } from './gitIdentity'
-import { clearAiActions, listAiActions, recordAiAction } from './aiActionLog'
 import { applyDiagnosticFix, runDiagnostics } from './diagnostics'
 import type { IdentityProfile } from '../shared/identity'
-import type { NewAiActionEntry } from '../shared/aiActionLog'
 import type { DiagnosticFixId } from '../shared/diagnostics'
-
-// Secrets the renderer may still read back: AI provider keys, which the
-// settings form shows so the user can edit them. Deliberately a prefix
-// allowlist and not a free-form key — `GitWeb/GitHub/<host>` must stay
-// unreachable from the renderer, otherwise moving the access token into main
-// would buy nothing.
-const RENDERER_SECRET_PREFIX = 'GitWeb/AI/'
-
-function assertRendererSecretKey(key: string): void {
-  if (!key.startsWith(RENDERER_SECRET_PREFIX)) {
-    throw new Error(`Chave de segredo não permitida: "${key}".`)
-  }
-}
 
 /**
  * Every channel below is registered through here. There is no sender check:
@@ -328,9 +312,7 @@ export function registerIpcHandlers(): void {
   handle('identity:applyProfile', (_e, cwd: string, profileId: string) => applyProfileToRepo(cwd, profileId))
   handle('identity:githubSuggestion', (_e, host: string) => githubApi.getIdentitySuggestion(host))
 
-  handle('aiLog:list', () => listAiActions())
-  handle('aiLog:record', (_e, entry: NewAiActionEntry) => recordAiAction(entry))
-  handle('aiLog:clear', () => clearAiActions())
+  // aiLog:* are served by the Rust backend: src-tauri/src/ai_action_log.rs.
 
   handle('diagnostics:run', (_e, cwd: string | null) => runDiagnostics(cwd))
   handle('diagnostics:fix', (_e, id: DiagnosticFixId, cwd: string | null) => applyDiagnosticFix(id, cwd))
@@ -407,18 +389,7 @@ export function registerIpcHandlers(): void {
     return openDirectoryDialog(window)
   })
 
-  handle('secrets:save', (_e, key: string, value: string) => {
-    assertRendererSecretKey(key)
-    return saveSecret(key, value)
-  })
-  handle('secrets:get', (_e, key: string) => {
-    assertRendererSecretKey(key)
-    return getSecret(key)
-  })
-  handle('secrets:delete', (_e, key: string) => {
-    assertRendererSecretKey(key)
-    return deleteSecret(key)
-  })
+  // secrets:* are served by the Rust backend: src-tauri/src/credentials.rs.
 
   // GitHub: the renderer names a host and gets back mapped objects. No channel
   // here accepts or returns an access token, except `github:loginWithPat`,
@@ -584,8 +555,9 @@ export function registerIpcHandlers(): void {
   )
   // recentRepos:* are served by the Rust backend: src-tauri/src/recent_repos.rs.
 
-  handle('settings:get', () => getSettings())
-  handle('settings:setLastRepositoryPath', (_e, path: string | null) => setLastRepositoryPath(path))
+  // settings:get, settings:setLastRepositoryPath and ai:getSettings/setSettings
+  // are served by the Rust backend: src-tauri/src/settings.rs. This one only
+  // adds what the UI layer owns: the language the messages render in.
   handle('settings:setAppSettings', async (_e, partial: Partial<AppSettings>) => {
     const next = await setAppSettings(partial)
     if (partial.language) applyLanguagePreference(next.language)
@@ -593,8 +565,6 @@ export function registerIpcHandlers(): void {
   })
   handle('settings:getSystemLocale', () => systemLocale())
 
-  handle('ai:getSettings', () => getAiSettings())
-  handle('ai:setSettings', (_e, settings: AiSettings) => setAiSettings(settings))
 
   // Run from the main process (Chromium net.fetch, no CORS) — a browser
   // fetch() from the renderer fails against local OpenAI-compatible servers

@@ -1,9 +1,22 @@
+mod ai_action_log;
 mod app_data;
+mod credentials;
+mod ctx;
+mod error;
 mod fsops;
+mod identity;
 mod ipc;
+mod proc;
 mod process;
 mod recent_repos;
 mod secrets;
+mod settings;
+#[cfg(test)]
+mod generated;
+#[cfg(test)]
+mod shared_rules;
+#[cfg(test)]
+mod testing;
 
 use std::collections::HashMap;
 
@@ -160,6 +173,15 @@ pub fn run() {
             secrets::secrets_decrypt,
         ])
         .setup(|app| {
+            // Before the window opens: whether this is a first launch, and the
+            // language an older version kept only in the AI settings.
+            if let Ok(dir) = user_data_dir(app.handle()) {
+                for check in [settings::mark_fresh_install, settings::migrate_legacy_ai_language] {
+                    if let Err(err) = check(&dir) {
+                        eprintln!("settings check at startup failed: {err}");
+                    }
+                }
+            }
             let nav_handle = app.handle().clone();
             let popup_handle = app.handle().clone();
             // The window gets the whole git and credential surface, so it must
@@ -187,7 +209,7 @@ pub fn run() {
         .expect("error while building OpenGitDesktop")
         .run(|_, event| {
             if let tauri::RunEvent::Exit = event {
-                process::end_all();
+                proc::end_all();
             }
         });
 }

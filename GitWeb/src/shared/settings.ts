@@ -1,13 +1,16 @@
 import type { LanguagePreference } from './i18n/locales'
 import type { SensitiveCheckMode } from './sensitiveFiles'
 import type { IdentityProfile } from './identity'
+import { DEFAULT_APP_SETTINGS, GITIN_LOOKS, MAX_CLONE_BASE_FOLDERS, MAX_PROTECTED_BRANCHES } from './generated/constants'
+
+// Defined by the Rust backend (src-tauri/src/settings.rs), which applies them too.
+export { DEFAULT_APP_SETTINGS, GITIN_LOOKS, MAX_CLONE_BASE_FOLDERS, MAX_PROTECTED_BRANCHES }
 
 /** Manual color-scheme override. `system` follows OS prefers-color-scheme;
  *  high-contrast variants are derived from prefers-contrast at apply time. */
 export type ColorSchemePreference = 'system' | 'dark' | 'light'
 
 /** How Gitin, the assistant, looks: dark glass, pearl white with glowing eyes, or white with dark eyes. */
-export const GITIN_LOOKS = ['glass', 'pearl', 'white'] as const
 export type GitinLook = (typeof GITIN_LOOKS)[number]
 
 /** A colour as `#rrggbb`, or null when it is not one. */
@@ -58,27 +61,6 @@ export interface AppSettings {
   welcomePending: boolean
 }
 
-export const DEFAULT_APP_SETTINGS: AppSettings = {
-  lastRepositoryPath: null,
-  commitAndPush: false,
-  coAuthorProject: false,
-  sensitiveCheck: true,
-  sensitiveCheckMode: 'block',
-  colorScheme: 'system',
-  language: 'system',
-  cloneBaseFolders: [],
-  lastCloneBaseFolder: null,
-  cloneOrganizeByOwner: false,
-  identityProfiles: [],
-  aiProtectedBranches: [],
-  aiConfirmDanger: false,
-  gitinLook: 'pearl',
-  gitinColor: null,
-  gitinBodyColor: null,
-  welcomePending: false
-}
-
-export const MAX_PROTECTED_BRANCHES = 30
 
 /** Trimmed, deduplicated (case-sensitive, as Git is), and without names Git would reject outright. */
 export function sanitizeBranchList(value: unknown): string[] {
@@ -104,8 +86,6 @@ export function isProtectedBranch(branch: string | null | undefined, protectedBr
     pattern.endsWith('*') ? branch.startsWith(pattern.slice(0, -1)) : branch === pattern
   )
 }
-
-export const MAX_CLONE_BASE_FOLDERS = 10
 
 /**
  * The project's co-author identity: the GitHub no-reply address of

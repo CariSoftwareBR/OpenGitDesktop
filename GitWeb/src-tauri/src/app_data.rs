@@ -45,14 +45,27 @@ pub fn update_json<T: Serialize>(path: &Path, updater: impl FnOnce(Option<Value>
     let lock = lock_for(path);
     let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let next = updater(read_json(path));
+    write_json(path, &next)?;
+    Ok(next)
+}
+
+/// Writes `value` as indented JSON through a temp file and a rename: a crash
+/// mid-write never leaves a truncated file behind. The caller holds the lock.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
     let mut temp = path.as_os_str().to_owned();
     temp.push(format!(".{}.tmp", std::process::id()));
     let temp = PathBuf::from(temp);
-    let text = serde_json::to_string_pretty(&next).map_err(io::Error::other)?;
+    let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
     fs::write(&temp, text)?;
-    rename_with_retry(&temp, path)?;
-    Ok(next)
+    rename_with_retry(&temp, path)
+}
+
+/// Runs `work` holding `path`'s lock, the one update_json takes.
+pub fn with_lock<T>(path: &Path, work: impl FnOnce() -> T) -> T {
+    let lock = lock_for(path);
+    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    work()
 }

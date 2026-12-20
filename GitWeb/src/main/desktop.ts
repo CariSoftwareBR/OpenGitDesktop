@@ -8,12 +8,14 @@
  * did, so neither side can change an object the other one holds.
  */
 import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { openPath as openerOpenPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
 import { Buffer } from 'buffer'
 import { runtime } from '../tauri/runtime'
+import { tMain } from './i18n'
 
 type PathName = 'userData' | 'appData' | 'home' | 'temp'
 
@@ -127,16 +129,49 @@ export const ipcMain = {
   }
 }
 
+/** A catalog message the Rust backend names instead of writing (see src-tauri/src/error.rs). */
+interface RustMessage {
+  $t: string
+  args: unknown[]
+}
+
+function isRustMessage(value: unknown): value is RustMessage {
+  return typeof value === 'object' && value !== null && typeof (value as RustMessage).$t === 'string'
+}
+
+/** The message in the user's language: its path under `main` in the catalog, called with its arguments. */
+function renderMessage({ $t: key, args }: RustMessage): string {
+  const entry = key.split('.').reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], tMain())
+  if (typeof entry === 'function') return String(entry(...(args ?? []).map(renderMessages)))
+  return typeof entry === 'string' ? entry : key
+}
+
+/** Replaces every message in a result or an event by its text. */
+export function renderMessages<T>(value: T): T {
+  if (isRustMessage(value)) return renderMessage(value) as T
+  if (Array.isArray(value)) return value.map(renderMessages) as T
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, renderMessages(item)])) as T
+  }
+  return value
+}
+
 /**
- * A channel already moved to the Rust backend (src-tauri/src/ipc.rs). Its
- * errors arrive as text and are rethrown as Error, as a TypeScript handler's were.
+ * A channel served by the Rust backend (src-tauri/src/ipc.rs). Its messages
+ * are rendered here, and its errors rethrown as Error, as a TypeScript
+ * handler's were.
  */
 export async function invokeRust<T>(channel: string, ...args: unknown[]): Promise<T> {
+  let result: unknown
   try {
-    return await invoke<T>('ipc', { channel, args })
+    result = await invoke('ipc', { channel, args })
   } catch (err) {
-    throw err instanceof Error ? err : new Error(String(err))
+    if (err instanceof Error) throw err
+    if (isRustMessage(err)) throw new Error(renderMessage(err), { cause: err })
+    const message = (err as { message?: unknown } | null)?.message
+    throw new Error(typeof message === 'string' ? message : String(err), { cause: err })
   }
+  return renderMessages(result) as T
 }
 
 export const ipcRenderer = {
@@ -147,13 +182,34 @@ export const ipcRenderer = {
   },
   on(channel: string, listener: RendererListener): void {
     rendererListeners.set(channel, [...(rendererListeners.get(channel) ?? []), listener])
+    listenToRust(channel)
   },
   removeListener(channel: string, listener: RendererListener): void {
-    rendererListeners.set(
-      channel,
-      (rendererListeners.get(channel) ?? []).filter((l) => l !== listener)
-    )
+    const remaining = (rendererListeners.get(channel) ?? []).filter((l) => l !== listener)
+    rendererListeners.set(channel, remaining)
+    if (remaining.length === 0) stopListeningToRust(channel)
   }
+}
+
+// Events the Rust backend emits (Ctx::emit) reach the same listeners as the
+// TypeScript backend's webContents.send, one subscription per channel.
+const rustSubscriptions = new Map<string, Promise<UnlistenFn>>()
+
+function listenToRust(channel: string): void {
+  if (rustSubscriptions.has(channel)) return
+  rustSubscriptions.set(
+    channel,
+    listen(channel, ({ payload }) => {
+      const rendered = renderMessages(payload)
+      for (const listener of rendererListeners.get(channel) ?? []) listener({}, rendered)
+    })
+  )
+}
+
+function stopListeningToRust(channel: string): void {
+  const subscription = rustSubscriptions.get(channel)
+  rustSubscriptions.delete(channel)
+  void subscription?.then((unlisten) => unlisten())
 }
 
 export const contextBridge = {

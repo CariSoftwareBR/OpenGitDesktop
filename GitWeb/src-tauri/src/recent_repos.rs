@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::app_data::{read_json, update_json};
+use crate::ctx::Ctx;
+use crate::error::AppResult;
+use crate::ipc::{blocking, json, Args};
 
 const FILE_NAME: &str = "recent-repos.json";
 
@@ -264,7 +267,8 @@ pub fn remove(dir: &Path, path: &str) -> io::Result<RecentReposData> {
     })
 }
 
-fn new_id() -> String {
+/// A random UUID v4, as crypto.randomUUID() gives.
+pub fn new_id() -> String {
     let mut bytes = [0u8; 16];
     getrandom::getrandom(&mut bytes).expect("no OS randomness");
     bytes[6] = (bytes[6] & 0x0f) | 0x40; // UUID version 4
@@ -330,38 +334,56 @@ pub fn set_group_collapsed(dir: &Path, id: &str, collapsed: bool) -> io::Result<
     })
 }
 
+pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Option<Value>> {
+    let dir = ctx.user_data.clone();
+    let data = match channel {
+        "recentRepos:list" => blocking(move || Ok(list(&dir))).await,
+        "recentRepos:add" => {
+            let path: String = args.get(0)?;
+            blocking(move || add(&dir, &[path])).await
+        }
+        "recentRepos:addMany" => {
+            let paths: Vec<String> = args.get(0)?;
+            blocking(move || add(&dir, &paths)).await
+        }
+        "recentRepos:move" => {
+            let moves: Vec<RepoMove> = args.get(0)?;
+            blocking(move || move_repos(&dir, &moves)).await
+        }
+        "recentRepos:remove" => {
+            let path: String = args.get(0)?;
+            blocking(move || remove(&dir, &path)).await
+        }
+        "recentRepos:createGroup" => {
+            let name: String = args.get(0)?;
+            blocking(move || create_group(&dir, &name)).await
+        }
+        "recentRepos:renameGroup" => {
+            let (id, name): (String, String) = (args.get(0)?, args.get(1)?);
+            blocking(move || rename_group(&dir, &id, &name)).await
+        }
+        "recentRepos:deleteGroup" => {
+            let id: String = args.get(0)?;
+            blocking(move || delete_group(&dir, &id)).await
+        }
+        "recentRepos:setRepoGroup" => {
+            let (path, group): (String, Option<String>) = (args.get(0)?, args.get(1)?);
+            blocking(move || set_repo_group(&dir, &path, group)).await
+        }
+        "recentRepos:setGroupCollapsed" => {
+            let (id, collapsed): (String, bool) = (args.get(0)?, args.get(1)?);
+            blocking(move || set_group_collapsed(&dir, &id, collapsed)).await
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(json(data?)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::TempDir;
     use std::fs;
-
-    /// A fresh folder under the system temp dir, removed when dropped.
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new(label: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("ogd-recents-{label}-{}", new_id()));
-            fs::create_dir_all(&dir).unwrap();
-            TempDir(PathBuf::from(canonical_path(&dir.to_string_lossy())))
-        }
-
-        fn repo(&self, relative: &str) -> String {
-            let path = self.path(relative);
-            fs::create_dir_all(&path).unwrap();
-            path
-        }
-
-        /// `relative` is written with `/`, joined with the native separator.
-        fn path(&self, relative: &str) -> String {
-            relative.split('/').fold(self.0.clone(), |path, part| path.join(part)).to_string_lossy().into_owned()
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn paths(data: &RecentReposData) -> Vec<&str> {
         data.repos.iter().map(|r| r.path.as_str()).collect()
@@ -370,7 +392,7 @@ mod tests {
     #[test]
     fn adds_most_recent_first_without_duplicates() {
         let dir = TempDir::new("add");
-        let (a, b) = (dir.repo("a"), dir.repo("b"));
+        let (a, b) = (dir.dir("a"), dir.dir("b"));
         add(&dir.0, std::slice::from_ref(&a)).unwrap();
         add(&dir.0, std::slice::from_ref(&b)).unwrap();
         // Another spelling of the same folder moves it to the top, once.
@@ -383,7 +405,7 @@ mod tests {
     #[test]
     fn re_adding_keeps_the_group() {
         let dir = TempDir::new("regroup");
-        let a = dir.repo("a");
+        let a = dir.dir("a");
         add(&dir.0, std::slice::from_ref(&a)).unwrap();
         let group = create_group(&dir.0, "  Work ").unwrap().groups[0].clone();
         assert_eq!(group.name, "Work");
@@ -395,7 +417,7 @@ mod tests {
     #[test]
     fn drops_vanished_loose_repos_but_keeps_grouped_ones_as_missing() {
         let dir = TempDir::new("prune");
-        let (loose, grouped) = (dir.repo("loose"), dir.repo("grouped"));
+        let (loose, grouped) = (dir.dir("loose"), dir.dir("grouped"));
         add(&dir.0, &[loose.clone(), grouped.clone()]).unwrap();
         let group = create_group(&dir.0, "Work").unwrap().groups[0].id.clone();
         set_repo_group(&dir.0, &grouped, Some(group)).unwrap();
@@ -409,11 +431,11 @@ mod tests {
     #[test]
     fn caps_loose_repos_only() {
         let dir = TempDir::new("cap");
-        let grouped = dir.repo("grouped");
+        let grouped = dir.dir("grouped");
         add(&dir.0, std::slice::from_ref(&grouped)).unwrap();
         let group = create_group(&dir.0, "Work").unwrap().groups[0].id.clone();
         set_repo_group(&dir.0, &grouped, Some(group)).unwrap();
-        let many: Vec<String> = (0..25).map(|i| dir.repo(&format!("r{i}"))).collect();
+        let many: Vec<String> = (0..25).map(|i| dir.dir(&format!("r{i}"))).collect();
         let data = add(&dir.0, &many).unwrap();
         assert_eq!(data.repos.len(), MAX_UNGROUPED + 1);
         assert!(data.repos.iter().any(|r| r.path == grouped));
@@ -422,7 +444,7 @@ mod tests {
     #[test]
     fn deleting_a_group_makes_its_repos_loose() {
         let dir = TempDir::new("delete");
-        let a = dir.repo("a");
+        let a = dir.dir("a");
         add(&dir.0, std::slice::from_ref(&a)).unwrap();
         let group = create_group(&dir.0, "Work").unwrap().groups[0].id.clone();
         set_repo_group(&dir.0, &a, Some(group.clone())).unwrap();
@@ -436,7 +458,7 @@ mod tests {
     #[test]
     fn migrates_the_v1_array_and_drops_unknown_groups() {
         let dir = TempDir::new("v1");
-        let a = dir.repo("a");
+        let a = dir.dir("a");
         fs::write(dir.0.join(FILE_NAME), serde_json::json!([{ "path": a }, { "name": "x" }]).to_string()).unwrap();
         assert_eq!(paths(&list(&dir.0)), [a.as_str()]);
         fs::write(
@@ -450,11 +472,11 @@ mod tests {
     #[test]
     fn moves_keep_order_and_group() {
         let dir = TempDir::new("move");
-        let (site, api) = (dir.repo("site"), dir.repo("api"));
+        let (site, api) = (dir.dir("site"), dir.dir("api"));
         add(&dir.0, &[api.clone(), site.clone()]).unwrap();
         let group = create_group(&dir.0, "Work").unwrap().groups[0].id.clone();
         set_repo_group(&dir.0, &site, Some(group.clone())).unwrap();
-        let (new_site, new_api) = (dir.repo("acme/site"), dir.repo("acme/api"));
+        let (new_site, new_api) = (dir.dir("acme/site"), dir.dir("acme/api"));
         let data = move_repos(
             &dir.0,
             &[RepoMove { from: site, to: new_site.clone() }, RepoMove { from: api, to: new_api.clone() }],
@@ -468,10 +490,10 @@ mod tests {
     #[test]
     fn moves_descendants_but_not_sibling_prefixes() {
         let dir = TempDir::new("descend");
-        let (site, child, sibling) = (dir.repo("site"), dir.repo("site/nested/child"), dir.repo("site-other"));
+        let (site, child, sibling) = (dir.dir("site"), dir.dir("site/nested/child"), dir.dir("site-other"));
         add(&dir.0, &[child, site.clone(), sibling.clone()]).unwrap();
         let target = dir.path("acme/site");
-        let moved_child = dir.repo("acme/site/nested/child");
+        let moved_child = dir.dir("acme/site/nested/child");
         let data = move_repos(&dir.0, &[RepoMove { from: site, to: target.clone() }]).unwrap();
         assert_eq!(paths(&data), [moved_child.as_str(), target.as_str(), sibling.as_str()]);
         assert_eq!(data.repos[0].name, "child");

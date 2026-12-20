@@ -42,7 +42,9 @@ export interface IdentityOverview {
   repo: RepoIdentity | null
 }
 
-export const MAX_IDENTITY_PROFILES = 20
+// Defined by the Rust backend (src-tauri/src/identity.rs), which applies it too.
+export { MAX_IDENTITY_PROFILES } from './generated/constants'
+import { MAX_IDENTITY_PROFILES } from './generated/constants'
 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+$/
 

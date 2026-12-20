@@ -1,0 +1,62 @@
+{
+  "_comment": "Rules the UI (src/shared, TypeScript) and the backend (src-tauri, Rust) both apply. test/sharedRules.test.ts and src-tauri/src/shared_rules.rs run every case: change a rule in one language and these fail until the other matches.",
+  "isValidEmail": [
+    ["ana@example.com", true],
+    ["  ana@example.com  ", true],
+    ["a@b", true],
+    ["ana", false],
+    ["@example.com", false],
+    ["ana@", false],
+    ["ana@@example.com", false],
+    ["ana maria@example.com", false],
+    ["<ana@example.com>", false],
+    ["", false]
+  ],
+  "isValidName": [
+    ["Ana", true],
+    ["  Ana Maria ", true],
+    ["", false],
+    ["   ", false],
+    ["<>", false],
+    ["Ana <x>", false],
+    ["Ana\nMaria", false]
+  ],
+  "sanitizeBranchList": [
+    [[" main ", "main", "-x", "a b", "a~b", "a^b", "a:b", "a?b", "a[b", "a\\b", "rel*/x", "release/*", "", 5], ["main", "release/*"]],
+    ["main", []],
+    [null, []]
+  ],
+  "sanitizeHexColor": [
+    ["#ABCDEF", "#abcdef"],
+    ["#12345", null],
+    ["123456", null],
+    ["#gggggg", null],
+    [7, null]
+  ],
+  "normalizeMaxDiffChars": [
+    [6000, 6000],
+    [10.4, 1000],
+    [2500.5, 2501],
+    ["8000", 6000],
+    [null, 6000]
+  ],
+  "isHarnessProvider": [
+    ["codex", true],
+    ["claude-code", true],
+    ["openai", false],
+    ["", false]
+  ],
+  "normalizeReasoningEffort": [
+    ["max", "xhigh"],
+    ["high", "high"],
+    ["off", "off"],
+    ["turbo", "off"],
+    [null, "off"]
+  ],
+  "normalizeSamplingMode": [
+    ["user", "user"],
+    ["none", "none"],
+    ["system", "system"],
+    ["other", "system"]
+  ]
+}

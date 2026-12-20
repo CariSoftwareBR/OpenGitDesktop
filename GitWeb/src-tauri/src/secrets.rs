@@ -45,12 +45,20 @@ fn master_key() -> Result<[u8; 32], String> {
 
 #[tauri::command(async)]
 pub fn secrets_available() -> bool {
+    available()
+}
+
+#[tauri::command(async)]
+pub fn secrets_encrypt(plain: String) -> Result<String, String> {
+    encrypt(&plain)
+}
+
+pub fn available() -> bool {
     master_key().is_ok()
 }
 
 /// Returns the blob as base64.
-#[tauri::command(async)]
-pub fn secrets_encrypt(plain: String) -> Result<String, String> {
+pub fn encrypt(plain: &str) -> Result<String, String> {
     let cipher = Aes256Gcm::new_from_slice(&master_key()?).map_err(|err| err.to_string())?;
     let mut nonce = [0u8; 12];
     getrandom::getrandom(&mut nonce).map_err(|err| err.to_string())?;
@@ -71,6 +79,12 @@ pub struct Decrypted {
 
 #[tauri::command(async)]
 pub fn secrets_decrypt(blob: String, user_data: String) -> Result<Decrypted, String> {
+    Ok(Decrypted { result: decrypt(&blob, std::path::Path::new(&user_data))?, should_re_encrypt: false })
+}
+
+/// Opens a base64 blob: one this app wrote, or (Windows) one Electron wrote,
+/// whose key is in `user_data`'s "Local State".
+pub fn decrypt(blob: &str, user_data: &std::path::Path) -> Result<String, String> {
     let bytes = B64.decode(blob).map_err(|err| err.to_string())?;
     if let Some(rest) = bytes.strip_prefix(TAG) {
         if rest.len() < 12 {
@@ -80,10 +94,9 @@ pub fn secrets_decrypt(blob: String, user_data: String) -> Result<Decrypted, Str
         let plain = cipher
             .decrypt(Nonce::from_slice(&rest[..12]), &rest[12..])
             .map_err(|_| "a chave do sistema não abre este segredo".to_string())?;
-        return Ok(Decrypted { result: String::from_utf8_lossy(&plain).into_owned(), should_re_encrypt: false });
+        return Ok(String::from_utf8_lossy(&plain).into_owned());
     }
-    let plain = legacy::decrypt(&bytes, &user_data)?;
-    Ok(Decrypted { result: plain, should_re_encrypt: false })
+    legacy::decrypt(&bytes, user_data)
 }
 
 #[cfg(windows)]
@@ -108,8 +121,8 @@ mod legacy {
         Ok(plain)
     }
 
-    fn electron_key(user_data: &str) -> Result<Vec<u8>, String> {
-        let path = std::path::Path::new(user_data).join("Local State");
+    fn electron_key(user_data: &std::path::Path) -> Result<Vec<u8>, String> {
+        let path = user_data.join("Local State");
         let text = std::fs::read_to_string(&path).map_err(|_| "Local State do Electron não encontrado".to_string())?;
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
         let encoded = json["os_crypt"]["encrypted_key"].as_str().ok_or("Local State sem os_crypt.encrypted_key")?;
@@ -118,7 +131,7 @@ mod legacy {
         dpapi_unprotect(sealed)
     }
 
-    pub fn decrypt(bytes: &[u8], user_data: &str) -> Result<String, String> {
+    pub fn decrypt(bytes: &[u8], user_data: &std::path::Path) -> Result<String, String> {
         let rest = bytes.strip_prefix(b"v10").ok_or("segredo em formato desconhecido")?;
         if rest.len() < 12 {
             return Err("blob truncado".to_string());
@@ -134,7 +147,7 @@ mod legacy {
 
 #[cfg(not(windows))]
 mod legacy {
-    pub fn decrypt(_bytes: &[u8], _user_data: &str) -> Result<String, String> {
+    pub fn decrypt(_bytes: &[u8], _user_data: &std::path::Path) -> Result<String, String> {
         Err("segredo salvo pela versão Electron: entre de novo para salvá-lo outra vez".to_string())
     }
 }
