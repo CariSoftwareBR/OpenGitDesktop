@@ -1,5 +1,6 @@
 mod ai;
 mod ai_action_log;
+mod app;
 mod app_data;
 mod credentials;
 mod ctx;
@@ -187,6 +188,7 @@ pub fn run() {
                         eprintln!("settings check at startup failed: {err}");
                     }
                 }
+                crate::app::start_auto_updater(ctx::Ctx::new(app.handle().clone(), dir));
             }
             let nav_handle = app.handle().clone();
             let popup_handle = app.handle().clone();

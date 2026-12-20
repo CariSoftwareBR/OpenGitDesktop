@@ -1,4 +1,4 @@
-import { ipcMain, app, BrowserWindow, Notification, type WebContents } from './desktop'
+import { ipcMain } from './desktop'
 import {
   abortOperation,
   getOperationInProgress,
@@ -114,7 +114,6 @@ import type {
   RepositorySearchSort,
   WorkflowRunFilter
 } from '../shared/github'
-import { openDirectoryDialog } from './dialogs'
 import { scanForRepositories } from './repoScan'
 import { createBaseFolder, inspectBaseFolder, suggestBaseFolder } from './baseFolder'
 import { planReorganization, reorganizeRepositories } from './repoOrganize'
@@ -131,7 +130,6 @@ import type { ResolvedAiConfig } from '../shared/ai'
 import type { AiRequestOptions, ChatMessage, ToolDefinition } from '../shared/aiChat'
 import type { CommitTarget, ConflictSide, RebaseStep } from '../shared/git'
 import { withProjectCoAuthor, type AppSettings } from '../shared/settings'
-import { checkForUpdates, getUpdateStatus, quitAndInstall } from './updater'
 import { applyProfileToRepo, getIdentityOverview, saveIdentityProfiles, setGlobalIdentity, setIdentityKeepingProfiles } from './gitIdentity'
 import { applyDiagnosticFix, runDiagnostics } from './diagnostics'
 import type { IdentityProfile } from '../shared/identity'
@@ -147,52 +145,8 @@ function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1])
   ipcMain.handle(channel, listener)
 }
 
-// Held until dismissed: Electron drops the click handler of a notification that gets garbage collected.
-const liveNotifications = new Set<Notification>()
-
-/** Lives here because the session's permission handler refuses the renderer's own Notification API. */
-function showDesktopNotification(sender: WebContents, title: string, body: string): void {
-  if (!Notification.isSupported()) return
-  const notification = new Notification({ title, body })
-  liveNotifications.add(notification)
-  notification.on('close', () => liveNotifications.delete(notification))
-  notification.on('failed', (_event, error) => {
-    liveNotifications.delete(notification)
-    console.error('Desktop notification failed:', error)
-  })
-  notification.on('click', () => {
-    liveNotifications.delete(notification)
-    if (sender.isDestroyed()) return
-    const window = BrowserWindow.fromWebContents(sender)
-    if (window?.isMinimized()) window.restore()
-    window?.show()
-    window?.focus()
-    sender.send('app:notification-clicked')
-  })
-  notification.show()
-}
-
 export function registerIpcHandlers(): void {
-  handle('app:showNotification', (event, title: string, body: string) => showDesktopNotification(event.sender, title, body))
-  handle('app:getVersion', () => app.getVersion())
-  handle('app:getUpdateStatus', () => getUpdateStatus())
-  handle('app:checkForUpdates', () => checkForUpdates())
-  handle('app:quitAndInstall', () => {
-    quitAndInstall()
-  })
-  // Snapshot of a region of the caller's own page (CSS px), for visual
-  // effects like the chat's "turn to dust" on clear. Returns a PNG data URL.
-  handle('app:capturePage', async (event, rect: { x: number; y: number; width: number; height: number }) => {
-    const zoom = event.sender.getZoomFactor()
-    const image = await event.sender.capturePage({
-      x: Math.round(rect.x * zoom),
-      y: Math.round(rect.y * zoom),
-      width: Math.max(1, Math.round(rect.width * zoom)),
-      height: Math.max(1, Math.round(rect.height * zoom))
-    })
-    return image.toDataURL()
-  })
-
+  // app:* and dialog:openDirectory are served by the Rust backend: src-tauri/src/app.rs.
   handle('git:isRepository', (_e, cwd: string) => isGitRepository(cwd))
   handle('git:scanForRepositories', (_e, rootPath: string) => scanForRepositories(rootPath))
   handle('git:init', (_e, cwd: string) => initRepository(cwd))
@@ -384,10 +338,6 @@ export function registerIpcHandlers(): void {
   )
   handle('shell:openPath', (_e, cwd: string, relativePath: string) => openPath(cwd, relativePath))
 
-  handle('dialog:openDirectory', (event) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    return openDirectoryDialog(window)
-  })
 
   // secrets:* are served by the Rust backend: src-tauri/src/credentials.rs.
 

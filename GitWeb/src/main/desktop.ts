@@ -9,11 +9,7 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { openPath as openerOpenPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
-import { isPermissionGranted, requestPermission, sendNotification } from '@tauri-apps/plugin-notification'
-import { Buffer } from 'buffer'
 import { runtime } from '../tauri/runtime'
 import { tMain } from './i18n'
 
@@ -55,34 +51,6 @@ export const shell = {
   openExternal: (url: string): Promise<void> => openUrl(url)
 }
 
-interface OpenDialogOptions {
-  properties?: string[]
-}
-
-async function showOpenDialog(
-  ...args: [OpenDialogOptions] | [unknown, OpenDialogOptions]
-): Promise<{ canceled: boolean; filePaths: string[] }> {
-  const options = (args.length === 2 ? args[1] : args[0]) as OpenDialogOptions
-  const directory = options.properties?.includes('openDirectory') ?? false
-  const picked = await openDialog({ directory, multiple: false })
-  const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked]
-  return { canceled: paths.length === 0, filePaths: paths }
-}
-
-export const dialog = { showOpenDialog }
-
-/** OS-protected encryption for credentials.ts; see src-tauri/src/secrets.rs. */
-export const safeStorage = {
-  isAsyncEncryptionAvailable: (): Promise<boolean> => invoke<boolean>('secrets_available'),
-  getSelectedStorageBackend: (): string => 'os_keyring',
-  async encryptStringAsync(plain: string): Promise<Buffer> {
-    return Buffer.from(await invoke<string>('secrets_encrypt', { plain }), 'base64')
-  },
-  decryptStringAsync(blob: Buffer): Promise<{ result: string; shouldReEncrypt: boolean }> {
-    return invoke('secrets_decrypt', { blob: blob.toString('base64'), userData: runtime().userDataDir })
-  }
-}
-
 // --- In-page IPC -------------------------------------------------------------
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -96,8 +64,6 @@ const rendererListeners = new Map<string, RendererListener[]>()
 export interface WebContents {
   send(channel: string, ...args: unknown[]): void
   isDestroyed(): boolean
-  getZoomFactor(): number
-  capturePage(rect: { x: number; y: number; width: number; height: number }): Promise<{ toDataURL(): string }>
 }
 
 export interface IpcMainInvokeEvent {
@@ -116,10 +82,7 @@ const webContents: WebContents = {
       for (const listener of rendererListeners.get(channel) ?? []) listener({}, ...payload)
     }, 0)
   },
-  isDestroyed: () => false,
-  getZoomFactor: () => 1,
-  // No page capture in the webview: callers (the chat's dust effect) skip it.
-  capturePage: () => Promise.reject(new Error('Captura de página indisponível.'))
+  isDestroyed: () => false
 }
 
 export const ipcMain = {
@@ -215,67 +178,5 @@ function stopListeningToRust(channel: string): void {
 export const contextBridge = {
   exposeInMainWorld(key: string, api: unknown): void {
     Object.assign(globalThis, { [key]: api })
-  }
-}
-
-// --- The window ----------------------------------------------------------------
-
-const mainWindow = {
-  webContents,
-  isDestroyed: (): boolean => false,
-  isMinimized: (): boolean => false,
-  restore(): void {
-    void getCurrentWindow().unminimize()
-  },
-  show(): void {
-    void getCurrentWindow().show()
-  },
-  focus(): void {
-    void getCurrentWindow().setFocus()
-  }
-}
-
-export type BrowserWindow = typeof mainWindow
-
-export const BrowserWindow = {
-  getAllWindows: (): BrowserWindow[] => [mainWindow],
-  fromWebContents: (_contents: WebContents): BrowserWindow => mainWindow
-}
-
-// --- Notifications ---------------------------------------------------------------
-
-/**
- * Electron's Notification over the notification plugin. On desktop the plugin
- * reports no clicks, so 'click' never fires and the app is not brought forward.
- */
-export class Notification {
-  private readonly listeners = new Map<string, ((...args: unknown[]) => void)[]>()
-
-  constructor(private readonly options: { title: string; body: string }) {}
-
-  static isSupported(): boolean {
-    return true
-  }
-
-  on(event: 'close' | 'failed' | 'click', listener: (...args: unknown[]) => void): this {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener])
-    return this
-  }
-
-  private emit(event: string, ...args: unknown[]): void {
-    for (const listener of this.listeners.get(event) ?? []) listener(...args)
-  }
-
-  show(): void {
-    void (async () => {
-      try {
-        let granted = await isPermissionGranted()
-        if (!granted) granted = (await requestPermission()) === 'granted'
-        if (granted) sendNotification(this.options)
-        this.emit('close')
-      } catch (err) {
-        this.emit('failed', {}, err instanceof Error ? err.message : String(err))
-      }
-    })()
   }
 }
