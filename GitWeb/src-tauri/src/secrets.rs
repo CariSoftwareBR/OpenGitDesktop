@@ -1,4 +1,4 @@
-//! What Electron's safeStorage did for `src/main/credentials.ts`: encrypt the
+//! What Electron's safeStorage did for the saved credentials (crate::credentials): encrypt the
 //! stored tokens and keys with a key the OS keeps (Credential Manager,
 //! Keychain, Secret Service). Blobs are AES-256-GCM, tagged "ogd1".
 //! On Windows the blobs Electron wrote ("v10") still decrypt, so saved
@@ -9,7 +9,6 @@ use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use serde::Serialize;
 
 const SERVICE: &str = "OpenGitDesktop";
 const ACCOUNT: &str = "secrets-key";
@@ -43,16 +42,6 @@ fn master_key() -> Result<[u8; 32], String> {
     }
 }
 
-#[tauri::command(async)]
-pub fn secrets_available() -> bool {
-    available()
-}
-
-#[tauri::command(async)]
-pub fn secrets_encrypt(plain: String) -> Result<String, String> {
-    encrypt(&plain)
-}
-
 pub fn available() -> bool {
     master_key().is_ok()
 }
@@ -68,18 +57,6 @@ pub fn encrypt(plain: &str) -> Result<String, String> {
     blob.extend_from_slice(&nonce);
     blob.extend_from_slice(&sealed);
     Ok(B64.encode(blob))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Decrypted {
-    result: String,
-    should_re_encrypt: bool,
-}
-
-#[tauri::command(async)]
-pub fn secrets_decrypt(blob: String, user_data: String) -> Result<Decrypted, String> {
-    Ok(Decrypted { result: decrypt(&blob, std::path::Path::new(&user_data))?, should_re_encrypt: false })
 }
 
 /// Opens a base64 blob: one this app wrote, or (Windows) one Electron wrote,

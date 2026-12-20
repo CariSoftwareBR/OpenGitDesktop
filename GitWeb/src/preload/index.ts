@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from '../main/desktop'
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from '../tauri/bridge'
 import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveProgress } from '../shared/repoOrganize'
 import type {
   BranchDeletionResult,
