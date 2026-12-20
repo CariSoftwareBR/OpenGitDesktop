@@ -36,6 +36,8 @@ url = "2"
 futures-util = "0.3"
 tokio-util = "0.7"
 time = { version = "0.3", features = ["parsing"] }
+# Workflow files (on: workflow_dispatch inputs, and the check before saving one).
+serde_yaml_ng = "0.10"
 
 [dev-dependencies]
 # Writes the TypeScript twins of the IPC types (src/shared/generated) on `cargo test`.
