@@ -36,7 +36,6 @@ url = "2"
 futures-util = "0.3"
 tokio-util = "0.7"
 time = { version = "0.3", features = ["parsing"] }
-sys-locale = "0.3"
 
 [dev-dependencies]
 # Writes the TypeScript twins of the IPC types (src/shared/generated) on `cargo test`.
