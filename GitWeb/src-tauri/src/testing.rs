@@ -46,3 +46,38 @@ impl Drop for TempDir {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+
+/// Runs git synchronously for a test's setup and returns its trimmed stdout;
+/// panics with git's stderr when it fails.
+pub fn git(cwd: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git").args(args).current_dir(cwd).output().expect("git runs");
+    assert!(output.status.success(), "git {}: {}", args.join(" "), String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// A new repository on `main` with a test identity, so commits work
+/// whatever the machine's global config says.
+pub fn repo(label: &str) -> TempDir {
+    let dir = TempDir::new(label);
+    init_repo(&dir.0);
+    dir
+}
+
+/// `git init -b main` plus the test identity, in a folder that exists.
+pub fn init_repo(cwd: &std::path::Path) {
+    git(cwd, &["init", "-q", "-b", "main"]);
+    git(cwd, &["config", "user.name", "Test"]);
+    git(cwd, &["config", "user.email", "test@example.com"]);
+    git(cwd, &["config", "commit.gpgsign", "false"]);
+}
+
+/// Writes `name` (creating its folders), stages and commits it.
+pub fn commit_file(cwd: &std::path::Path, name: &str, content: &str, message: &str) {
+    let path = name.split('/').fold(cwd.to_path_buf(), |path, part| path.join(part));
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(&path, content).unwrap();
+    git(cwd, &["add", "--", name]);
+    git(cwd, &["commit", "-q", "-m", message]);
+}

@@ -1,16 +1,21 @@
+mod ai;
 mod ai_action_log;
 mod app_data;
 mod credentials;
 mod ctx;
 mod error;
 mod fsops;
+mod git;
+mod github;
 mod http;
 mod identity;
 mod ipc;
 mod proc;
 mod process;
 mod recent_repos;
+mod remote;
 mod secrets;
+mod sensitive;
 mod settings;
 #[cfg(test)]
 mod generated;
