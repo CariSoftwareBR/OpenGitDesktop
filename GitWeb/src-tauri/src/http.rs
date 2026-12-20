@@ -22,6 +22,9 @@ use crate::msg;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REDIRECTS: usize = 5;
+/// Far above any API answer (a page of JSON, a chat reply), and a bound on
+/// the memory a broken or hostile server can make the app take.
+const DEFAULT_MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 pub struct Request {
     pub method: Method,
@@ -56,6 +59,9 @@ pub struct Options {
     pub timeout: Option<Duration>,
     /// Keep only this many bytes from the end of the body (long CI logs).
     pub keep_last_bytes: Option<usize>,
+    /// A longer body is refused; default 64 MiB. Not with keep_last_bytes,
+    /// which already bounds what is kept.
+    pub max_body_bytes: Option<usize>,
     pub cancel: Option<CancellationToken>,
 }
 
@@ -175,7 +181,8 @@ pub fn describe_network_error(text: &str, url: &str) -> AppError {
     message.into()
 }
 
-async fn send_once(request: &Request, url: &str, keep_last_bytes: Option<usize>) -> Result<Response, reqwest::Error> {
+async fn send_once(request: &Request, url: &str, keep_last_bytes: Option<usize>, max_body_bytes: usize) -> AppResult<Response> {
+    let network = |err: reqwest::Error| describe_network_error(&chain(&err), url);
     let mut builder = client().request(request.method.clone(), url);
     for (name, value) in &request.headers {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name.as_str()), HeaderValue::try_from(value.as_str())) {
@@ -185,17 +192,22 @@ async fn send_once(request: &Request, url: &str, keep_last_bytes: Option<usize>)
     if let Some(body) = &request.body {
         builder = builder.body(body.clone());
     }
-    let response = builder.send().await?;
+    let response = builder.send().await.map_err(network)?;
     let (status, headers) = (response.status(), response.headers().clone());
     let mut body = Vec::new();
     let mut stream = response.bytes_stream();
     while let Some(chunk) = stream.next().await {
-        body.extend_from_slice(&chunk?);
-        // Long logs: only the tail matters, so the rest is dropped as it streams in.
-        if let Some(keep) = keep_last_bytes {
-            if body.len() > keep * 2 {
+        body.extend_from_slice(&chunk.map_err(network)?);
+        match keep_last_bytes {
+            // Long logs: only the tail matters, so the rest is dropped as it streams in.
+            Some(keep) if body.len() > keep * 2 => {
                 body.drain(..body.len() - keep);
             }
+            Some(_) => {}
+            None if body.len() > max_body_bytes => {
+                return Err(msg!("network.bodyTooLarge", origin_label(url), max_body_bytes / (1024 * 1024)).into());
+            }
+            None => {}
         }
     }
     if let Some(keep) = keep_last_bytes {
@@ -207,19 +219,21 @@ async fn send_once(request: &Request, url: &str, keep_last_bytes: Option<usize>)
 }
 
 /// Sends `request`, following same-origin redirects the way fetch would.
+/// The timeout is for the whole call, every redirect included.
 pub async fn fetch(mut request: Request, options: Options) -> AppResult<Response> {
     let timeout = options.timeout.unwrap_or(DEFAULT_TIMEOUT);
+    let deadline = tokio::time::Instant::now() + timeout;
+    let max_body_bytes = options.max_body_bytes.unwrap_or(DEFAULT_MAX_BODY_BYTES);
     let cancel = options.cancel.unwrap_or_default();
     let mut url = request.url.clone();
     for hops in 0.. {
         let sent = tokio::select! {
             _ = cancel.cancelled() => return Err(msg!("network.cancelled").into()),
-            result = tokio::time::timeout(timeout, send_once(&request, &url, options.keep_last_bytes)) => result,
+            result = tokio::time::timeout_at(deadline, send_once(&request, &url, options.keep_last_bytes, max_body_bytes)) => result,
         };
         let response = match sent {
             Err(_) => return Err(msg!("network.requestTimedOut", origin_label(&url), timeout.as_secs_f64()).into()),
-            Ok(Err(err)) => return Err(describe_network_error(&chain(&err), &url)),
-            Ok(Ok(response)) => response,
+            Ok(result) => result?,
         };
         let redirect = matches!(response.status.as_u16(), 301 | 302 | 303 | 307 | 308);
         let location = response.headers.get(LOCATION).and_then(|v| v.to_str().ok()).map(str::to_string);
@@ -390,6 +404,33 @@ pub mod tests {
         let text = fetch(Request::get(format!("{base}/log")), options).await.unwrap().text();
         assert_eq!(text.len(), 3000);
         assert!(text.ends_with("##[error]the end\n") && !text.contains("line 000"));
+    }
+
+    #[tokio::test]
+    async fn refuses_a_body_past_the_limit_but_not_a_log_s_tail() {
+        let base = serve(|_| (200, vec![], vec![b'x'; 5000]));
+        let options = Options { max_body_bytes: Some(1000), ..Default::default() };
+        let err = fetch(Request::get(format!("{base}/big")), options).await.unwrap_err();
+        assert!(matches!(err, AppError::Msg(ref m) if m.key == "network.bodyTooLarge"));
+        let options = Options { max_body_bytes: Some(1000), keep_last_bytes: Some(2000), ..Default::default() };
+        assert_eq!(fetch(Request::get(format!("{base}/log")), options).await.unwrap().body.len(), 2000);
+    }
+
+    #[tokio::test]
+    async fn the_timeout_covers_every_redirect_together() {
+        // Each hop alone is well within the timeout; four of them are not.
+        let base = serve(|seen| {
+            std::thread::sleep(Duration::from_millis(200));
+            match seen.path.as_str() {
+                "/1" => (307, vec![("Location".into(), "/2".into())], vec![]),
+                "/2" => (307, vec![("Location".into(), "/3".into())], vec![]),
+                "/3" => (307, vec![("Location".into(), "/4".into())], vec![]),
+                _ => echo("same", seen),
+            }
+        });
+        let options = Options { timeout: Some(Duration::from_millis(500)), ..Default::default() };
+        let err = fetch(Request::get(format!("{base}/1")), options).await.unwrap_err();
+        assert!(matches!(err, AppError::Msg(ref m) if m.key == "network.requestTimedOut"));
     }
 
     #[tokio::test]

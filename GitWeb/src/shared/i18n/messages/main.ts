@@ -148,7 +148,9 @@ const ptBR = {
       `Falha na verificação do certificado HTTPS${where}. Um proxy ou antivírus pode estar interceptando a conexão.`,
     failedWithCause: (where: string, cause: string, hint: string) => `Falha de rede${where} (${cause}).${hint}`,
     requestTimedOut: (origin: string, seconds: number) =>
-      `A requisição para ${origin} excedeu o tempo limite de ${seconds}s.`
+      `A requisição para ${origin} excedeu o tempo limite de ${seconds}s.`,
+    bodyTooLarge: (origin: string, megabytes: number) =>
+      `A resposta de ${origin} passou de ${megabytes} MB e foi interrompida.`
   },
   ai: {
     sensitiveOmitted: '[conteúdo sensível omitido pelo OpenGitDesktop]',
@@ -189,6 +191,9 @@ const ptBR = {
     notAuthenticated: (host: string) => `Você não está autenticado em ${host}. Entre com o GitHub e tente de novo.`,
     requestRejected: (status: number) => `GitHub recusou a solicitação (${status}).`,
     checkRunsTruncated: (shown: number, total: number) => `só os primeiros ${shown} de ${total} check runs foram lidos`,
+    statusesTruncated: (shown: number, total: number) => `só os primeiros ${shown} de ${total} status do commit foram lidos`,
+    listTooLong: (count: number) =>
+      `A lista do GitHub passa de ${count} itens, mais do que o app consegue ler de uma vez.`,
     issueIsPullRequest: (number: number) => `#${number} é um pull request, não uma issue. Use as ferramentas de pull request.`,
     ciLogGone: 'O log desse job não está mais disponível (o GitHub apaga logs antigos).',
     workflowYamlError: (reason: string) => `O YAML não está válido: ${reason}.`,
@@ -367,7 +372,8 @@ const en: MainMessages = {
     certificate: (where) =>
       `HTTPS certificate verification failed${where}. A proxy or antivirus may be intercepting the connection.`,
     failedWithCause: (where, cause, hint) => `Network failure${where} (${cause}).${hint}`,
-    requestTimedOut: (origin, seconds) => `The request to ${origin} exceeded the ${seconds}s time limit.`
+    requestTimedOut: (origin, seconds) => `The request to ${origin} exceeded the ${seconds}s time limit.`,
+    bodyTooLarge: (origin, megabytes) => `The response from ${origin} went past ${megabytes} MB and was stopped.`
   },
   ai: {
     sensitiveOmitted: '[sensitive content omitted by OpenGitDesktop]',
@@ -407,6 +413,9 @@ const en: MainMessages = {
     notAuthenticated: (host) => `You are not signed in to ${host}. Sign in with GitHub and try again.`,
     requestRejected: (status) => `GitHub rejected the request (${status}).`,
     checkRunsTruncated: (shown, total) => `only the first ${shown} of ${total} check runs were read`,
+    statusesTruncated: (shown, total) => `only the first ${shown} of ${total} commit statuses were read`,
+    listTooLong: (count) =>
+      `The GitHub list has more than ${count} items, more than the app can read at once.`,
     issueIsPullRequest: (number) => `#${number} is a pull request, not an issue. Use the pull request tools.`,
     ciLogGone: 'The log of this job is no longer available (GitHub deletes old logs).',
     workflowYamlError: (reason) => `The YAML is not valid: ${reason}.`,
@@ -583,7 +592,8 @@ const es: MainMessages = {
     certificate: (where) =>
       `Falló la verificación del certificado HTTPS${where}. Un proxy o antivirus puede estar interceptando la conexión.`,
     failedWithCause: (where, cause, hint) => `Fallo de red${where} (${cause}).${hint}`,
-    requestTimedOut: (origin, seconds) => `La solicitud a ${origin} superó el tiempo límite de ${seconds}s.`
+    requestTimedOut: (origin, seconds) => `La solicitud a ${origin} superó el tiempo límite de ${seconds}s.`,
+    bodyTooLarge: (origin, megabytes) => `La respuesta de ${origin} superó ${megabytes} MB y se interrumpió.`
   },
   ai: {
     sensitiveOmitted: '[contenido sensible omitido por OpenGitDesktop]',
@@ -623,6 +633,9 @@ const es: MainMessages = {
     notAuthenticated: (host) => `No has iniciado sesión en ${host}. Inicia sesión con GitHub e inténtalo de nuevo.`,
     requestRejected: (status) => `GitHub rechazó la solicitud (${status}).`,
     checkRunsTruncated: (shown, total) => `solo se leyeron los primeros ${shown} de ${total} check runs`,
+    statusesTruncated: (shown, total) => `solo se leyeron los primeros ${shown} de ${total} estados del commit`,
+    listTooLong: (count) =>
+      `La lista de GitHub tiene más de ${count} elementos, más de los que la app puede leer de una vez.`,
     issueIsPullRequest: (number) => `#${number} es un pull request, no una issue. Usa las herramientas de pull request.`,
     ciLogGone: 'El log de ese job ya no está disponible (GitHub borra los logs antiguos).',
     workflowYamlError: (reason) => `El YAML no es válido: ${reason}.`,

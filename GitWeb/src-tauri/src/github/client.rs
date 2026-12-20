@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use serde::de::DeserializeOwned;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::js;
 use crate::credentials::{delete_secret, get_secret, save_secret, Cipher, OsCipher};
@@ -182,10 +182,12 @@ impl GitHub {
         parse(self.send(Method::GET, &url, token, None, timeout).await?.0)
     }
 
-    /// Follows the `Link: rel="next"` chain: one page stops at 100, so anyone
-    /// with more (repositories, files in a PR) would silently lose the rest.
-    /// `max_pages` only guards against a runaway loop.
-    pub async fn get_all<T: DeserializeOwned>(&self, path: impl AsRef<str>, token: &str, max_pages: usize) -> ApiResult<Vec<T>> {
+    /// Follows the `Link: rel="next"` chain up to `max_pages`: one page stops
+    /// at 100, so anyone with more (repositories, files in a PR) would lose
+    /// the rest. Also says whether GitHub still had a next page past the
+    /// last one read: for a list read newest first only as far as it is
+    /// useful (a PR list, the notifications).
+    pub async fn get_pages<T: DeserializeOwned>(&self, path: impl AsRef<str>, token: &str, max_pages: usize) -> ApiResult<(Vec<T>, bool)> {
         let path = path.as_ref();
         let base = self.rest_base()?;
         let mut items = Vec::new();
@@ -198,27 +200,62 @@ impl GitHub {
             // the API host asked for are followed.
             url = next.filter(|next| is_same_origin(next, &base));
         }
+        Ok((items, url.is_some()))
+    }
+
+    /// The whole list. Past `max_pages` it is an error instead of a list
+    /// cut short without saying so.
+    pub async fn get_all<T: DeserializeOwned>(&self, path: impl AsRef<str>, token: &str, max_pages: usize) -> ApiResult<Vec<T>> {
+        let (items, more) = self.get_pages(path, token, max_pages).await?;
+        if more {
+            return Err(msg!("github.listTooLong", items.len()).into());
+        }
         Ok(items)
     }
 
     /// A list GitHub wraps in an object with its total (check runs, jobs,
-    /// runs), 100 at a time up to `max_pages`.
-    pub async fn get_counted<T: DeserializeOwned>(&self, path: impl AsRef<str>, key: &str, token: &str, max_pages: u64) -> ApiResult<(Vec<T>, u64)> {
+    /// runs, a commit's statuses), 100 at a time up to `max_pages`: the
+    /// first page's object with the items of every page read under `key`
+    /// and the last page's total.
+    pub async fn get_counted_object(&self, path: impl AsRef<str>, key: &str, token: &str, max_pages: u64) -> ApiResult<Map<String, Value>> {
         let path = path.as_ref();
-        let mut items = Vec::new();
-        let mut total = 0;
+        let mut first: Option<Map<String, Value>> = None;
+        let mut items: Vec<Value> = Vec::new();
         let separator = if path.contains('?') { '&' } else { '?' };
         for page in 1..=max_pages {
-            let mut found: Value = self.get(&format!("{path}{separator}per_page=100&page={page}"), token).await?;
-            let list: Vec<T> = parse(found.get_mut(key).map(Value::take).filter(|v| !v.is_null()).unwrap_or(json!([])))?;
-            total = found.get("total_count").and_then(Value::as_u64).unwrap_or(0);
+            let mut found: Map<String, Value> = self.get(&format!("{path}{separator}per_page=100&page={page}"), token).await?;
+            let list: Vec<Value> = parse(found.remove(key).filter(|v| !v.is_null()).unwrap_or(json!([])))?;
+            let total = found.get("total_count").and_then(Value::as_u64).unwrap_or(0);
             let short = list.len() < 100;
             items.extend(list);
+            first.get_or_insert(found).insert("total_count".into(), json!(total));
             if short || items.len() as u64 >= total {
                 break;
             }
         }
-        Ok((items, total))
+        let mut found = first.unwrap_or_default();
+        found.insert(key.into(), Value::Array(items));
+        Ok(found)
+    }
+
+    /// The items and GitHub's total of a counted list (get_counted_object):
+    /// fewer items than the total when `max_pages` ran out.
+    pub async fn get_counted<T: DeserializeOwned>(&self, path: impl AsRef<str>, key: &str, token: &str, max_pages: u64) -> ApiResult<(Vec<T>, u64)> {
+        let mut found = self.get_counted_object(path, key, token, max_pages).await?;
+        let total = found.get("total_count").and_then(Value::as_u64).unwrap_or(0);
+        Ok((parse(found.remove(key).unwrap_or(json!([])))?, total))
+    }
+
+    /// The whole counted list. Every page read full and still short of the
+    /// total means `max_pages` ran out: an error instead of a list cut short
+    /// without saying so.
+    pub async fn get_counted_all<T: DeserializeOwned>(&self, path: impl AsRef<str>, key: &str, token: &str, max_pages: u64) -> ApiResult<Vec<T>> {
+        let (items, total) = self.get_counted(path, key, token, max_pages).await?;
+        let read = items.len() as u64;
+        if read == max_pages * 100 && read < total {
+            return Err(msg!("github.listTooLong", items.len()).into());
+        }
+        Ok(items)
     }
 
     /// GraphQL answers 200 even on failure, with the reasons in `errors`.

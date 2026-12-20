@@ -10,7 +10,7 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::client::{join_messages, parse, repository_path, GitHub};
+use super::client::{join_messages, parse, repository_path, ApiResult, GitHub};
 use super::issues::{any_of_terms, is_github_login, read_issue_comments, ApiIssueAuthor, PullRequestComment};
 use crate::js;
 use super::repos::ApiLogin;
@@ -100,14 +100,20 @@ fn to_pull_request(pr: ApiPullRequest) -> PullRequest {
     }
 }
 
+/// Pages of a PR list read, 100 each.
+const MAX_PULL_REQUEST_PAGES: usize = 10;
+
 pub async fn list_pull_requests(gh: &GitHub, owner: &str, repo: &str, state: Option<&str>, head_branch: Option<&str>) -> AppResult<Vec<PullRequest>> {
     let token = gh.require_token().await?;
     let head = match head_branch.filter(|b| !b.is_empty()) {
         Some(branch) => format!("&head={}", js::encode_uri_component(&format!("{owner}:{branch}"))),
         None => String::new(),
     };
-    let path = format!("{}/pulls?state={}&per_page=50{head}", repository_path(owner, repo), state.unwrap_or("open"));
-    let prs: Vec<ApiPullRequest> = gh.get(&path, &token).await?;
+    let path = format!("{}/pulls?state={}&per_page=100{head}", repository_path(owner, repo), state.unwrap_or("open"));
+    // Newest first, page after page: the open ones are all there unless a
+    // repository has more than MAX_PULL_REQUEST_PAGES pages of them; closed
+    // ones are history, and only its newest part is listed.
+    let (prs, _) = gh.get_pages::<ApiPullRequest>(&path, &token, MAX_PULL_REQUEST_PAGES).await?;
     Ok(prs.into_iter().map(to_pull_request).collect())
 }
 
@@ -262,6 +268,23 @@ pub(super) struct ApiCommitStatus {
     pub state: String,
     pub target_url: Option<String>,
     pub description: Option<String>,
+}
+
+/// Pages of a commit's statuses read, 100 contexts each: past them the report says it saw only part.
+const MAX_STATUS_PAGES: u64 = 5;
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub(super) struct ApiCombinedStatus {
+    pub sha: String,
+    pub total_count: u64,
+    pub statuses: Vec<ApiCommitStatus>,
+}
+
+/// The latest status per context of a commit (`reference` already encoded
+/// for the path), page after page: one page stops at 100 contexts.
+pub(super) async fn read_combined_status(gh: &GitHub, base: &str, reference: &str, token: &str) -> ApiResult<ApiCombinedStatus> {
+    parse(Value::Object(gh.get_counted_object(format!("{base}/commits/{reference}/status"), "statuses", token, MAX_STATUS_PAGES).await?))
 }
 
 /// One run per check name. A workflow triggered by both push and
@@ -456,12 +479,6 @@ struct ApiCheckRuns {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct ApiCombinedStatus {
-    statuses: Vec<ApiCommitStatus>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
 struct ApiReview {
     user: Option<ApiLogin>,
     state: String,
@@ -479,7 +496,7 @@ pub async fn get_pull_request_status(gh: &GitHub, owner: &str, repo: &str, numbe
     let (rules, runs, statuses, reviews, decision) = futures_util::join!(
         read_branch_rules(gh, &token, owner, repo, &pr.base_ref, None),
         gh.get::<ApiCheckRuns>(format!("{base}/commits/{}/check-runs?per_page=100", pr.head_sha), &token),
-        gh.get::<ApiCombinedStatus>(format!("{base}/commits/{}/status?per_page=100", pr.head_sha), &token),
+        read_combined_status(gh, &base, &pr.head_sha, &token),
         gh.get_all::<ApiReview>(format!("{base}/pulls/{number}/reviews?per_page=100"), &token, 50),
         gh.graphql(&token, decision_query, json!({ "owner": owner, "repo": repo, "number": number }), false),
     );
@@ -498,6 +515,9 @@ pub async fn get_pull_request_status(gh: &GitHub, owner: &str, repo: &str, numbe
     // The combined status already holds only the latest state per context.
     match statuses {
         Ok(statuses) => {
+            if statuses.total_count > statuses.statuses.len() as u64 {
+                check_errors.push(serde_json::to_value(msg!("github.statusesTruncated", statuses.statuses.len(), statuses.total_count))?);
+            }
             for status in statuses.statuses {
                 let pending = status.state == "pending";
                 checks.push(PullRequestCheck {

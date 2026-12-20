@@ -170,10 +170,14 @@ fn notification_web_url(notification: &ApiNotification) -> String {
     }
 }
 
+/// Pages of notifications read, 50 each.
+const MAX_NOTIFICATION_PAGES: usize = 10;
+
 /// Unread notifications, newest first. Invitations are left out: they have their own list, with their own actions.
 pub async fn get_notifications(gh: &GitHub) -> AppResult<Option<Vec<GitHubNotification>>> {
     when_signed_in(gh, |token| async move {
-        let notifications: Vec<ApiNotification> = gh.get("/notifications?per_page=50", &token).await?;
+        // 50 a page is the most this endpoint gives; past the pages read only the oldest are left out.
+        let (notifications, _) = gh.get_pages::<ApiNotification>("/notifications?per_page=50", &token, MAX_NOTIFICATION_PAGES).await?;
         Ok(notifications
             .iter()
             .filter(|n| n.subject.kind != "RepositoryInvitation")

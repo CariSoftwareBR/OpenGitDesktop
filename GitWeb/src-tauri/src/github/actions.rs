@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use super::ci_log::{ci_log_excerpt, ci_log_text, is_exit_code_notice, DEFAULT_MAX_CHARS, MAX_LOG_CHARS};
 use super::client::{repository_path, ApiError, ApiResult, GitHub};
 use crate::js;
-use super::pulls::{latest_check_runs, ApiCheckRun, ApiCommitStatus};
+use super::pulls::{latest_check_runs, read_combined_status, ApiCheckRun, ApiCombinedStatus};
 use super::repos::ApiLogin;
 use super::workflow_file::{parse_workflow_dispatch, WorkflowDispatchForm};
 use crate::error::AppResult;
@@ -121,9 +121,10 @@ async fn describe_failed_run(gh: &GitHub, owner: &str, repo: &str, run: &ApiChec
     // Each part may fail on its own: a token without Actions access still gets the annotations.
     let read_annotations = async {
         if count == 0 {
-            return Ok(Vec::new());
+            return Ok::<_, ApiError>(Vec::new());
         }
-        gh.get_all::<ApiAnnotation>(format!("{base}/check-runs/{}/annotations?per_page=100", run.id), token, 3).await
+        // The first pages only: the count says how many were left unread.
+        Ok(gh.get_pages::<ApiAnnotation>(format!("{base}/check-runs/{}/annotations?per_page=100", run.id), token, 3).await?.0)
     };
     // An Actions check run has the same id as its job.
     let read_job = async {
@@ -182,14 +183,6 @@ pub struct CiFailureReport {
     pub statuses_error: Option<Value>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct ApiStatuses {
-    sha: String,
-    total_count: u64,
-    statuses: Vec<ApiCommitStatus>,
-}
-
 /// What failed on a commit (a SHA or a branch name) and why: the failed check
 /// runs with their annotations and, for GitHub Actions, the failed steps and
 /// the part of the log around the error; and the failed commit statuses of
@@ -201,7 +194,7 @@ pub async fn get_ci_failures(gh: &GitHub, owner: &str, repo: &str, reference: &s
     // Each list may fail on its own (a token without Checks access still reads statuses): the report says which.
     let (checks_read, statuses_read) = futures_util::join!(
         gh.get_counted::<ApiCheckRun>(format!("{base}/commits/{path}/check-runs?filter=latest"), "check_runs", &token, MAX_CHECK_RUN_PAGES),
-        gh.get::<ApiStatuses>(format!("{base}/commits/{path}/status?per_page=100"), &token),
+        read_combined_status(gh, &base, &path, &token),
     );
     let (checks, checks_error) = match checks_read {
         Ok(checks) => (checks, None),
@@ -210,7 +203,7 @@ pub async fn get_ci_failures(gh: &GitHub, owner: &str, repo: &str, reference: &s
     };
     let (statuses, statuses_error) = match statuses_read {
         Ok(statuses) => (statuses, None),
-        Err(err) => (ApiStatuses::default(), Some(err.error.to_value())),
+        Err(err) => (ApiCombinedStatus::default(), Some(err.error.to_value())),
     };
     let (items, total) = checks;
     let latest = latest_check_runs(&items);
@@ -431,7 +424,7 @@ pub async fn list_workflow_jobs(gh: &GitHub, owner: &str, repo: &str, run_id: u6
     let token = gh.require_token().await?;
     // A matrix can have hundreds of jobs; GitHub allows up to 256 in one run.
     let path = format!("{}/actions/runs/{run_id}/jobs?filter=latest", repository_path(owner, repo));
-    let (jobs, _) = gh.get_counted::<ApiJob>(&path, "jobs", &token, 3).await?;
+    let jobs = gh.get_counted_all::<ApiJob>(&path, "jobs", &token, 3).await?;
     Ok(jobs
         .into_iter()
         .map(|job| WorkflowJob {
@@ -496,7 +489,7 @@ pub async fn list_workflows(gh: &GitHub, owner: &str, repo: &str) -> AppResult<V
         html_url: String,
     }
     let token = gh.require_token().await?;
-    let (workflows, _) = gh.get_counted::<ApiWorkflow>(format!("{}/actions/workflows", repository_path(owner, repo)), "workflows", &token, 5).await?;
+    let workflows = gh.get_counted_all::<ApiWorkflow>(format!("{}/actions/workflows", repository_path(owner, repo)), "workflows", &token, 5).await?;
     let mut workflows: Vec<Workflow> = workflows.into_iter().map(|w| Workflow { id: w.id, name: w.name, path: w.path, state: w.state, url: w.html_url }).collect();
     workflows.sort_by(|a, b| js::locale_compare(&a.name, &b.name));
     Ok(workflows)
