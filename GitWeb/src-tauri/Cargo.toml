@@ -38,6 +38,8 @@ tokio-util = "0.7"
 time = { version = "0.3", features = ["parsing"] }
 # NFD for the accent folding of the history search (already in the tree through url).
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+# Workflow files (on: workflow_dispatch inputs, and the check before saving one).
+serde_yaml_ng = "0.10"
 
 [dev-dependencies]
 # Writes the TypeScript twins of the IPC types (src/shared/generated) on `cargo test`.
