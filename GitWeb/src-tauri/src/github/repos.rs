@@ -145,17 +145,17 @@ pub async fn save_token(gh: &GitHub, token: &str) -> AppResult<GitHubUser> {
 /// token and switches the credential helper off, so a dead one left behind
 /// makes push and fetch fail instead of falling back to the system's
 /// credential manager. Anything else (offline, 5xx, rate limit) is no proof
-/// the token is bad and must never cost a working user their credential.
+/// the token is bad: it keeps the credential and is reported as the error it
+/// is, not as "signed out".
 pub async fn get_session(gh: &GitHub) -> AppResult<Option<GitHubUser>> {
     let Some(token) = gh.stored_token().await? else { return Ok(None) };
     match fetch_user(gh, &token).await {
         Ok(user) => Ok(Some(user)),
-        Err(err) => {
-            if err.is(401) {
-                gh.delete_token().await?;
-            }
+        Err(err) if err.is(401) => {
+            gh.delete_token().await?;
             Ok(None)
         }
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -279,12 +279,17 @@ pub struct RepositoryOwner {
 
 /// The account plus its organizations. An organization that has not approved
 /// this OAuth app, or a token without read:org, simply leaves orgs out: the
-/// account itself is always offered.
+/// account itself is always offered. Any other failure (offline, 5xx, rate
+/// limit) is reported: an empty list would read as "no organizations".
 pub async fn list_repository_owners(gh: &GitHub) -> AppResult<Vec<RepositoryOwner>> {
     let token = gh.require_token().await?;
     let me: ApiUser = gh.get("/user", &token).await?;
     let mut owners = vec![RepositoryOwner { login: me.login, kind: "user", avatar_url: me.avatar_url }];
-    let orgs: Vec<ApiUser> = gh.get_all("/user/orgs?per_page=100", &token, 5).await.unwrap_or_default();
+    let orgs: Vec<ApiUser> = match gh.get_all("/user/orgs?per_page=100", &token, 5).await {
+        Ok(orgs) => orgs,
+        Err(err) if err.is(403) => Vec::new(),
+        Err(err) => return Err(err.into()),
+    };
     owners.extend(orgs.into_iter().map(|org| RepositoryOwner { login: org.login, kind: "org", avatar_url: org.avatar_url }));
     Ok(owners)
 }

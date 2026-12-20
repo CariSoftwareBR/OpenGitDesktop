@@ -48,19 +48,36 @@ impl Api {
 
 /// A github.com sign-in ("token") on a server answering with `respond`.
 fn api(respond: impl Fn(&Seen) -> Answer + Send + 'static) -> Api {
-    let api = signed_out(respond);
+    sign_in(signed_out(respond))
+}
+
+/// Like `api`, each answer with the path and query of the next page, if any, in a `Link` header.
+fn paged_api(respond: impl Fn(&Seen) -> (Answer, Option<String>) + Send + 'static) -> Api {
+    sign_in(linked(respond))
+}
+
+fn sign_in(api: Api) -> Api {
     save_secret(&api.dir.0, &FakeCipher, &credential_key("github.com").unwrap(), "token").unwrap();
     api
 }
 
 fn signed_out(respond: impl Fn(&Seen) -> Answer + Send + 'static) -> Api {
+    linked(move |s| (respond(s), None))
+}
+
+fn linked(respond: impl Fn(&Seen) -> (Answer, Option<String>) + Send + 'static) -> Api {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
+    let origin = Arc::new(std::sync::OnceLock::<String>::new());
+    let at = origin.clone();
     let base = serve(move |s| {
         log.lock().unwrap().push(s.clone());
-        let (status, body) = respond(s);
-        (status, vec![("Content-Type".into(), "application/json".into())], body.map(|b| b.to_string().into_bytes()).unwrap_or_default())
+        let ((status, body), next) = respond(s);
+        let mut headers = vec![("Content-Type".to_string(), "application/json".to_string())];
+        headers.extend(next.map(|next| ("Link".to_string(), format!("<{}{next}>; rel=\"next\"", at.get().unwrap()))));
+        (status, headers, body.map(|b| b.to_string().into_bytes()).unwrap_or_default())
     });
+    origin.set(base.clone()).unwrap();
     let dir = TempDir::new("github");
     Api { gh: GitHub::at(&base, &dir.0, "github.com"), seen, dir }
 }
@@ -583,7 +600,7 @@ async fn fork_of_a_source_with_no_commits_is_not_waited_for() {
 
 #[tokio::test]
 async fn fork_stops_waiting_on_a_real_failure_and_gives_up_with_the_address_when_too_slow() {
-    let failing = api(routes(vec![
+    let failing = self::api(routes(vec![
         ("/repos/kanbn/kan", one(ok(kan()))),
         ("/repos/kanbn/kan/forks", one((202, Some(my_fork())))),
         ("/repos/paulo/kan/branches", one((401, Some(json!({ "message": "Bad credentials" }))))),
@@ -807,6 +824,23 @@ async fn ci_failures_count_a_cancelled_check_and_say_how_many_were_not_read() {
     assert_eq!(report.unread, 128);
 }
 
+fn commit_status(context: &str, state: &str) -> Value {
+    json!({ "context": context, "state": state, "target_url": null, "description": null })
+}
+
+#[tokio::test]
+async fn ci_failures_read_the_commit_statuses_past_the_first_100() {
+    let first: Vec<Value> = (0..100).map(|i| commit_status(&format!("ok{i}"), "success")).collect();
+    let api = api(issue_routes(vec![
+        ("/repos/acme/site/commits/main/check-runs", json!({ "total_count": 0, "check_runs": [] })),
+        ("/repos/acme/site/commits/main/status?per_page=100&page=1", json!({ "sha": "abc", "total_count": 101, "statuses": first })),
+        ("/repos/acme/site/commits/main/status?per_page=100&page=2", json!({ "sha": "abc", "total_count": 101, "statuses": [commit_status("deploy", "failure")] })),
+    ]));
+    let report = actions::get_ci_failures(&api.gh, "acme", "site", "main").await.unwrap();
+    assert_eq!(report.failures.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["deploy"]);
+    assert_eq!((report.sha.as_str(), report.unread), ("abc", 0));
+}
+
 #[tokio::test]
 async fn ci_failures_keep_the_check_runs_when_the_statuses_are_refused() {
     let api = api(issue_routes(vec![("/repos/acme/site/commits/main/check-runs", json!({ "total_count": 1, "check_runs": [check_run(2, "failure")] }))]));
@@ -906,6 +940,31 @@ async fn pull_request_status_reports_each_refused_read_on_its_own() {
 }
 
 #[tokio::test]
+async fn pull_request_status_reads_every_page_of_statuses_and_says_when_some_were_left_unread() {
+    let page = |from: usize, count: usize| -> Vec<Value> { (from..from + count).map(|i| commit_status(&format!("ctx{i}"), "success")).collect() };
+    let routes = pr_routes(vec![("/pulls/84", ok(pr())), ("/graphql", ok(json!({ "data": { "repository": { "pullRequest": { "reviewDecision": null } } } })))]);
+    let api = api(move |seen| match seen.path.strip_prefix("/repos/o/r/commits/abc1234def/status?per_page=100&page=") {
+        Some("1") => ok(json!({ "total_count": 101, "statuses": page(0, 100) })),
+        Some(_) => ok(json!({ "total_count": 101, "statuses": page(100, 1) })),
+        None => routes(seen),
+    });
+    let status = pulls::get_pull_request_status(&api.gh, "o", "r", 84).await.unwrap();
+    assert_eq!(status.checks.iter().filter(|c| c.name.starts_with("ctx")).count(), 101);
+    // The check runs were refused (404 here); the statuses were all read.
+    assert_eq!(status.checks_error, Some(json!("Not Found")));
+
+    // More contexts than the pages read.
+    let api2 = self::api(move |seen| match seen.path.split('?').next().unwrap() {
+        "/repos/o/r/commits/abc1234def/status" => ok(json!({ "total_count": 900, "statuses": page(0, 100) })),
+        "/repos/o/r/commits/abc1234def/check-runs" => ok(json!({ "total_count": 0, "check_runs": [] })),
+        _ => pr_routes(vec![("/pulls/84", ok(pr()))])(seen),
+    });
+    let status = pulls::get_pull_request_status(&api2.gh, "o", "r", 84).await.unwrap();
+    assert_eq!(status.checks.len(), 500);
+    assert_eq!(status.checks_error, Some(to_json(msg!("github.statusesTruncated", 500, 900))));
+}
+
+#[tokio::test]
 async fn pull_request_status_leaves_the_review_decision_unknown_when_graphql_answers_with_errors() {
     let api = api(pr_routes(vec![("/pulls/84", ok(pr())), ("/graphql", ok(json!({ "errors": [{ "message": "Resource not accessible" }] })))]));
     assert_eq!(pulls::get_pull_request_status(&api.gh, "o", "r", 84).await.unwrap().review_decision, None);
@@ -977,10 +1036,56 @@ async fn remote_tips_are_split_into_requests_of_10_sent_five_at_a_time() {
 #[tokio::test]
 async fn a_session_drops_a_revoked_token_but_keeps_one_github_could_not_check() {
     let api = api(routes(vec![("/user", vec![(500, Some(json!({ "message": "Server Error" }))), (401, Some(json!({ "message": "Bad credentials" })))])]));
-    assert_eq!(repos::get_session(&api.gh).await.unwrap(), None);
+    // GitHub having a bad day is an error, not "signed out".
+    assert_eq!(repos::get_session(&api.gh).await.unwrap_err(), AppError::raw("Server Error"));
     assert_eq!(api.token().as_deref(), Some("token"));
     assert_eq!(repos::get_session(&api.gh).await.unwrap(), None);
     assert_eq!(api.token(), None);
+}
+
+#[tokio::test]
+async fn repository_owners_leave_out_orgs_github_will_not_show_but_report_other_failures() {
+    let me = || one(ok(json!({ "login": "ana", "avatar_url": "a" })));
+    let api = api(routes(vec![("/user", me()), ("/user/orgs", one((403, Some(json!({ "message": "no scope" })))))]));
+    assert_eq!(to_json(repos::list_repository_owners(&api.gh).await.unwrap()), json!([{ "login": "ana", "kind": "user", "avatarUrl": "a" }]));
+    let failing = self::api(routes(vec![("/user", me()), ("/user/orgs", one((502, Some(json!({ "message": "Server Error" })))))]));
+    assert_eq!(repos::list_repository_owners(&failing.gh).await.unwrap_err(), AppError::raw("Server Error"));
+}
+
+#[tokio::test]
+async fn a_whole_list_longer_than_the_pages_read_is_an_error_not_a_shorter_list() {
+    // Every page of organizations says there is one more.
+    let api = paged_api(|seen| match seen.path.split('?').next().unwrap() {
+        "/user" => (ok(json!({ "login": "ana", "avatar_url": "a" })), None),
+        _ => {
+            let page: u64 = query_param(&seen.path, "page").and_then(|p| p.parse().ok()).unwrap_or(1);
+            (ok(json!([{ "login": format!("org{page}"), "avatar_url": "o" }])), Some(format!("/user/orgs?per_page=100&page={}", page + 1)))
+        }
+    });
+    assert_eq!(repos::list_repository_owners(&api.gh).await.unwrap_err(), msg!("github.listTooLong", 5).into());
+
+    let workflows: Vec<Value> = (0..100).map(|i| json!({ "id": i, "name": format!("w{i}"), "path": "p", "state": "active", "html_url": "u" })).collect();
+    let api = self::api(move |_| ok(json!({ "total_count": 600, "workflows": workflows })));
+    assert_eq!(actions::list_workflows(&api.gh, "o", "r").await.unwrap_err(), msg!("github.listTooLong", 500).into());
+}
+
+#[tokio::test]
+async fn pull_requests_and_notifications_are_read_past_the_first_page() {
+    let pull = |number: u64| with(pr(), json!({ "number": number }));
+    let api = paged_api(move |seen| match query_param(&seen.path, "page").as_deref() {
+        None => (ok(Value::Array((1..=100).map(pull).collect())), Some("/repos/o/r/pulls?state=open&per_page=100&page=2".into())),
+        _ => (ok(json!([pull(101)])), None),
+    });
+    let prs = pulls::list_pull_requests(&api.gh, "o", "r", None, None).await.unwrap();
+    assert_eq!((prs.len(), prs[100].number), (101, 101));
+    assert_eq!(api.urls(), ["/repos/o/r/pulls?state=open&per_page=100", "/repos/o/r/pulls?state=open&per_page=100&page=2"]);
+
+    let notification = |id: u64| json!({ "id": id.to_string(), "reason": "mention", "updated_at": "", "subject": { "title": "t", "type": "Issue", "url": null }, "repository": { "full_name": "o/r", "html_url": "h" } });
+    let api = paged_api(move |seen| match query_param(&seen.path, "page").as_deref() {
+        None => (ok(Value::Array((1..=50).map(notification).collect())), Some("/notifications?per_page=50&page=2".into())),
+        _ => (ok(json!([notification(51)])), None),
+    });
+    assert_eq!(inbox::get_notifications(&api.gh).await.unwrap().unwrap().len(), 51);
 }
 
 #[tokio::test]
