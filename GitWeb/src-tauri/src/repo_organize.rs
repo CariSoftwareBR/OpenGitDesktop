@@ -66,8 +66,9 @@ pub struct Suspect {
     pub from: String,
     pub to: String,
     pub problem: &'static str,
+    /// Text, or a catalog message the UI renders.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
+    pub detail: Option<Value>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -398,19 +399,20 @@ async fn snapshot(path: &str) -> AppResult<Snapshot> {
 
 /// Looks at the repository in its new folder: the first thing that isn't as
 /// it was, or None when it all checks out.
-async fn check_moved(plan: &RepoMove, before: Option<&Snapshot>) -> Option<(&'static str, Option<String>)> {
+async fn check_moved(plan: &RepoMove, before: Option<&Snapshot>) -> Option<(&'static str, Option<Value>)> {
     // After root/acme → root/acme/acme the old path is the account folder, so
     // only a repository there counts.
     if path_exists(&paths::join(&[&plan.from, ".git"])) {
         return Some(("leftBehind", None));
     }
-    let not_repository = |detail: String| Some(("notRepository", Some(detail)));
+    // An AppError goes as its value: a catalog message is rendered by the UI.
+    let not_repository = |detail: Value| Some(("notRepository", Some(detail)));
     let top = match read(&["rev-parse", "--show-toplevel"], Path::new(&plan.to)).await {
         Ok(top) => top,
-        Err(err) => return not_repository(err.to_string()),
+        Err(err) => return not_repository(err.to_value()),
     };
     if !top.ok() {
-        return Some(("notRepository", first_line(&top.stderr).map(str::to_string)));
+        return Some(("notRepository", first_line(&top.stderr).map(Value::from)));
     }
     // Git reports the physical path: under a symlinked root (macOS /var →
     // /private/var) only the real one matches.
@@ -419,14 +421,14 @@ async fn check_moved(plan: &RepoMove, before: Option<&Snapshot>) -> Option<(&'st
     if !same_path(&found, &plan.to) {
         match fsops::fs_realpath(plan.to.clone()) {
             Ok(real) if same_path(&found, &real) => {}
-            Ok(_) => return not_repository(reported.to_string()),
-            Err(err) => return not_repository(err.message().to_string()),
+            Ok(_) => return not_repository(Value::from(reported)),
+            Err(err) => return not_repository(Value::from(err.message())),
         }
     }
     let before = before?;
     let after = match snapshot(&plan.to).await {
         Ok(after) => after,
-        Err(err) => return not_repository(err.to_string()),
+        Err(err) => return not_repository(err.to_value()),
     };
     if after.head != before.head {
         return Some(("headChanged", None));
@@ -436,7 +438,7 @@ async fn check_moved(plan: &RepoMove, before: Option<&Snapshot>) -> Option<(&'st
     }
     // A status that already failed before the move isn't the move's doing.
     if after.status_error.is_some() && before.status_error.is_none() {
-        return Some(("statusFails", after.status_error));
+        return Some(("statusFails", after.status_error.map(Value::from)));
     }
     None
 }

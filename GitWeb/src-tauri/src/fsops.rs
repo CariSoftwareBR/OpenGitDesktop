@@ -26,7 +26,7 @@ impl NodeError {
     }
 }
 
-fn node_code(err: &io::Error) -> &'static str {
+pub(crate) fn node_code(err: &io::Error) -> &'static str {
     #[cfg(windows)]
     if let Some(raw) = err.raw_os_error() {
         // The mapping libuv applies, so the codes match what Node reported.
