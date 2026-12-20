@@ -1,12 +1,1814 @@
-//! (to be filled in: see the module list in git/mod.rs)
+//! Merge and revert, operations stopped midway, conflicts, stashes, the
+//! repository's own files (read, written, listed, ignored), and folders:
+//! repository scans, the base folder for clones, the file manager.
+//!
+//! Every file read or written by a repo-relative path goes through the real
+//! path check here (`resolve_real_within_repo`): links, junctions and Windows
+//! short names are resolved before the path is judged, so none of them leads
+//! outside the repository or into its `.git`.
 
+use std::collections::HashSet;
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
+use std::time::Duration;
+
+use regex::Regex;
+use serde::Serialize;
 use serde_json::Value;
+use tauri::Manager;
+use tauri_plugin_opener::OpenerExt;
 
+use super::{assert_not_option, check, read, run, GitOptions, GitResult, FS, RS};
 use crate::ctx::Ctx;
-use crate::error::AppResult;
-use crate::ipc::Args;
+use crate::error::{AppError, AppResult, Msg};
+use crate::fsops::{self, NodeError};
+use crate::ipc::{blocking, json, Args};
+use crate::{bail, msg};
+
+// --- Node's paths and fs errors -------------------------------------------
+//
+// The TS backend ran over Node's `path` and the fsops commands; the strings it
+// returned (resolveRepoPath, scan results) and the errors it branched on are
+// kept as they were.
+
+/// JS's `\s`: Rust's whitespace without U+0085, plus the BOM.
+fn is_js_space(c: char) -> bool {
+    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+}
+
+/// `String.prototype.trim`.
+fn js_trim(text: &str) -> &str {
+    text.trim_matches(is_js_space)
+}
+
+/// Node's path.normalize: `.` and `..` folded, native separators, no trailing separator.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => match out.components().next_back() {
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
+                // `..` at the root stays at the root.
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => out.push(".."),
+            },
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// Node's path.resolve(base, path).
+fn resolve(base: &str, path: &str) -> String {
+    let joined = Path::new(base).join(path);
+    let absolute = if joined.is_absolute() {
+        joined
+    } else {
+        std::env::current_dir().unwrap_or_default().join(joined)
+    };
+    text(&normalize(&absolute))
+}
+
+/// Node's path.join.
+fn join(base: &str, name: &str) -> String {
+    text(&normalize(&Path::new(base).join(name)))
+}
+
+/// Node's path.dirname of a resolved path: a root is its own parent.
+fn dirname(path: &str) -> String {
+    Path::new(path).parent().map(text).unwrap_or_else(|| path.to_string())
+}
+
+/// An fsops error's Node code (what the TS branched on) and its message.
+fn node_parts(err: &NodeError) -> (String, String) {
+    let value = serde_json::to_value(err).unwrap_or_default();
+    let field = |key: &str| value[key].as_str().unwrap_or_default().to_string();
+    (field("code"), field("message"))
+}
+
+fn fs_error(err: NodeError) -> AppError {
+    AppError::raw(node_parts(&err).1)
+}
+
+fn io_error(err: &io::Error, syscall: &str, path: &str) -> AppError {
+    fs_error(NodeError::from_io(err, syscall, path))
+}
+
+/// A missing file, as `err.code === 'ENOENT'` told it: fs errors read
+/// "<code>: ...", as Node's do.
+fn is_enoent(err: &AppError) -> bool {
+    matches!(err, AppError::Raw(text) if text.starts_with("ENOENT:"))
+}
+
+/// readFile(path, 'utf-8'): a leading BOM is kept, bad bytes become U+FFFD.
+fn read_text(path: &str) -> AppResult<String> {
+    fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|err| io_error(&err, "open", path))
+}
+
+/// Whether anything is at `path`, following links, as existsSync did.
+pub fn path_exists(path: &str) -> bool {
+    fsops::fs_access(path.to_string(), false).is_ok()
+}
+
+// --- Merge, revert, operations in progress ----------------------------------
+
+/// The commit's parents, as getCommitDetails read them (history.rs owns the
+/// full details): None when the ref names no commit.
+async fn commit_parents(cwd: &Path, reference: &str) -> AppResult<Option<Vec<String>>> {
+    assert_not_option(reference, msg!("git.labels.commitRef"))?;
+    let format = ["%H", "%h", "%an", "%ae", "%aI", "%s", "%b", "%P"].join(&FS.to_string());
+    let result = read(&["show".to_string(), "-s".into(), format!("--pretty=format:{format}{RS}"), reference.into()], cwd).await?;
+    if !result.ok() {
+        if Regex::new(r"(?i)unknown revision|bad revision|ambiguous argument").unwrap().is_match(&result.stderr) {
+            return Ok(None);
+        }
+        check(result.clone(), &["show"])?;
+    }
+    let first = result.stdout.split(RS).next().unwrap_or_default();
+    let record = first.strip_prefix('\n').unwrap_or(first);
+    if js_trim(record).is_empty() {
+        return Ok(None);
+    }
+    let parents = record.split(FS).nth(7).unwrap_or_default();
+    Ok(Some(parents.split_whitespace().map(str::to_string).collect()))
+}
+
+/// Like merge/pull, a conflict is a normal outcome: the result is returned,
+/// not thrown, and the UI reads the conflicted files from status.
+pub async fn revert_commit(hash: &str, cwd: &Path) -> AppResult<GitResult> {
+    assert_not_option(hash, msg!("git.labels.commitRef"))?;
+    let parents = commit_parents(cwd, hash).await?;
+    let mut args = vec!["revert", "--no-edit"];
+    if parents.is_some_and(|parents| parents.len() > 1) {
+        args.extend(["-m", "1"]);
+    }
+    args.push(hash);
+    run(&args, cwd, GitOptions::default()).await
+}
+
+pub async fn merge_branch(branch_name: &str, cwd: &Path) -> AppResult<GitResult> {
+    assert_not_option(branch_name, msg!("git.optionLabel.branchName"))?;
+    run(&["merge", "--no-edit", branch_name], cwd, GitOptions::default()).await
+}
+
+/// The merge, rebase, cherry-pick or revert that stopped midway (on
+/// conflicts, usually), or None. A rebase is told by its folder only: git
+/// leaves REBASE_HEAD behind after the rebase is over.
+pub async fn get_operation_in_progress(cwd: &Path) -> AppResult<Option<&'static str>> {
+    // One git call, then plain file checks: the status poll runs this every
+    // few seconds. The per-worktree git dir is where these files live.
+    let git_dir = read(&["rev-parse", "--absolute-git-dir"], cwd).await?;
+    if !git_dir.ok() {
+        return Ok(None);
+    }
+    let git_dir = PathBuf::from(js_trim(&git_dir.stdout));
+    Ok(blocking(move || {
+        let exists = |parts: &[&str]| path_exists(&text(&parts.iter().fold(git_dir.clone(), |path, part| path.join(part))));
+        if exists(&["rebase-merge"]) {
+            return Some("rebase");
+        }
+        // rebase-apply is also `git am`'s folder; this app neither starts nor continues one.
+        if exists(&["rebase-apply"]) && !exists(&["rebase-apply", "applying"]) {
+            return Some("rebase");
+        }
+        [("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert")]
+            .into_iter()
+            .find(|(file, _)| exists(&[file]))
+            .map(|(_, operation)| operation)
+    })
+    .await)
+}
+
+/// Aborts the operation in progress, back to where it started (`git <operation> --abort`).
+pub async fn abort_operation(cwd: &Path) -> AppResult<()> {
+    let Some(operation) = get_operation_in_progress(cwd).await? else {
+        bail!(msg!("git.noOperationInProgress"));
+    };
+    let args = [operation, "--abort"];
+    check(run(&args, cwd, GitOptions::default()).await?, &args)?;
+    Ok(())
+}
+
+/// Continues a rebase, cherry-pick or revert once its conflicts are resolved,
+/// keeping each commit's own message (GIT_EDITOR=true skips the editor). A
+/// merge is not continued here: it ends with a commit. The result comes back
+/// as is: a rebase can stop again on the next commit's conflicts.
+///
+/// `skip` drops the commit it stopped on instead, for when the resolution left
+/// it empty. Only then: with anything staged or changed against HEAD, a skip
+/// would throw that work away, so it is refused.
+pub async fn continue_operation(cwd: &Path, skip: bool) -> AppResult<GitResult> {
+    let operation = match get_operation_in_progress(cwd).await? {
+        None | Some("merge") => bail!(msg!("git.nothingToContinue")),
+        Some(operation) => operation,
+    };
+    if skip {
+        let (staged, unstaged) = tokio::join!(read(&["diff", "--cached", "--quiet"], cwd), read(&["diff", "--quiet"], cwd));
+        if !staged?.ok() || !unstaged?.ok() {
+            bail!(msg!("git.skipNotEmpty"));
+        }
+    }
+    let env = [("GIT_EDITOR".to_string(), "true".to_string())].into();
+    run(&[operation, if skip { "--skip" } else { "--continue" }], cwd, GitOptions::env(env)).await
+}
+
+// --- Conflicts --------------------------------------------------------------
+
+/// A pathspec that matches this one path: `[ab].txt` or `*.png` are file names here, not globs.
+fn literal_path(relative_path: &str) -> String {
+    format!(":(literal){relative_path}")
+}
+
+/// Whether each side of a conflict still has the file; false means that side deleted it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ConflictSides {
+    pub ours: bool,
+    pub theirs: bool,
+}
+
+/// Which sides of a conflicted path still have the file: index stage 2 (ours,
+/// HEAD) and 3 (theirs, what is coming in). A missing side deleted it.
+pub async fn get_conflict_sides(cwd: &Path, relative_path: &str) -> AppResult<ConflictSides> {
+    let listed = read(&["ls-files".to_string(), "-u".into(), "-z".into(), "--".into(), literal_path(relative_path)], cwd).await?;
+    let listed = check(listed, &["ls-files", "-u"])?;
+    // Each record: "<mode> <object> <stage><TAB><path>".
+    let stages: HashSet<Option<&str>> = listed
+        .stdout
+        .split('\0')
+        .filter(|record| !record.is_empty())
+        .map(|record| record.split('\t').next().unwrap_or_default().split(' ').nth(2))
+        .collect();
+    if stages.is_empty() {
+        bail!(msg!("git.notConflicted", relative_path));
+    }
+    Ok(ConflictSides { ours: stages.contains(&Some("2")), theirs: stages.contains(&Some("3")) })
+}
+
+/// JS's String(value), for the value echoed back in a refusal.
+fn js_string(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Ends a conflict by keeping one side's whole file: for what has no text
+/// blocks to pick from (binary files, one side deleted the file). When that
+/// side deleted it, keeping it means accepting the deletion.
+pub async fn resolve_conflict_with_side(cwd: &Path, relative_path: &str, side: &Value) -> AppResult<()> {
+    // Anything else would land in the `git rm` branch below.
+    let side = match side.as_str() {
+        Some(side @ ("ours" | "theirs")) => side,
+        _ => bail!(msg!("git.invalidValue", js_string(side))),
+    };
+    let sides = get_conflict_sides(cwd, relative_path).await?;
+    let literal = literal_path(relative_path);
+    if if side == "ours" { sides.ours } else { sides.theirs } {
+        let flag = format!("--{side}");
+        check(run(&["checkout", &flag, "--", &literal], cwd, GitOptions::default()).await?, &["checkout", &flag])?;
+        check(run(&["add", "--", &literal], cwd, GitOptions::default()).await?, &["add"])?;
+    } else {
+        check(run(&["rm", "-q", "--", &literal], cwd, GitOptions::default()).await?, &["rm"])?;
+    }
+    Ok(())
+}
+
+/// A conflicted file merged again in diff3 style, so each block also carries
+/// the merge-base lines: what the code looked like before either side changed
+/// it. Built from the index stages (1 base, 2 ours, 3 theirs) in a temp folder;
+/// the working copy, which the user may be editing, is never touched. None when
+/// a stage is missing (add/add, modify/delete) or the merge itself fails.
+pub async fn get_conflict_diff3(cwd: &Path, relative_path: &str) -> AppResult<Option<String>> {
+    let specs = [1, 2, 3].map(|stage| ["show".to_string(), format!(":{stage}:{relative_path}")]);
+    let (base, ours, theirs) = tokio::join!(read(&specs[0], cwd), read(&specs[1], cwd), read(&specs[2], cwd));
+    let stages = [base?, ours?, theirs?];
+    if stages.iter().any(|stage| !stage.ok()) {
+        return Ok(None);
+    }
+
+    let prefix = text(&std::env::temp_dir().join("opengitdesktop-merge-"));
+    let dir = blocking(move || fsops::fs_mkdtemp(prefix)).await.map_err(fs_error)?;
+    let merged = merge_stages(cwd, &dir, stages).await;
+    let cleanup = dir.clone();
+    blocking(move || fsops::fs_rm(cleanup, true, true)).await.map_err(fs_error)?;
+    merged
+}
+
+async fn merge_stages(cwd: &Path, dir: &str, stages: [GitResult; 3]) -> AppResult<Option<String>> {
+    let [base, ours, theirs] = ["base", "ours", "theirs"].map(|name| join(dir, name));
+    let files = [(base.clone(), stages[0].stdout.clone()), (ours.clone(), stages[1].stdout.clone()), (theirs.clone(), stages[2].stdout.clone())];
+    blocking(move || {
+        files.iter().try_for_each(|(path, content)| fs::write(path, content).map_err(|err| io_error(&err, "open", path)))
+    })
+    .await?;
+    // zdiff3 moves the lines both sides share out of the conflict, as the
+    // default style git merge wrote into the working file does; plain diff3
+    // keeps them in, and the blocks would no longer match (attachBaseLines).
+    // zdiff3 needs git 2.35+; older ones fall back to diff3.
+    let (ours, base, theirs) = (ours.as_str(), base.as_str(), theirs.as_str());
+    let merge_file = |style: &'static str| async move {
+        read(&["merge-file", "-p", style, "-L", "ours", "-L", "base", "-L", "theirs", ours, base, theirs], cwd).await
+    };
+    // The exit code is the number of conflicts (capped at 127); above that,
+    // git failed (bad option 129, error 255).
+    let failed = |result: &GitResult| result.exit_code.is_none_or(|code| code > 127);
+    let mut merged = merge_file("--zdiff3").await?;
+    if failed(&merged) {
+        merged = merge_file("--diff3").await?;
+    }
+    Ok(if failed(&merged) { None } else { Some(merged.stdout) })
+}
+
+// --- Stashes ------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct StashEntry {
+    /// stash@{n}: shifts when an older or newer stash is popped or dropped.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    /// The stash commit: what identifies this stash across those shifts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+pub async fn list_stashes(cwd: &Path) -> AppResult<Vec<StashEntry>> {
+    let result = read(&["stash".to_string(), "list".into(), format!("--pretty=format:%gd{FS}%H{FS}%s")], cwd).await?;
+    let result = check(result, &["stash", "list"])?;
+    Ok(result
+        .stdout
+        .split('\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let mut fields = line.split(FS).map(str::to_string);
+            StashEntry { reference: fields.next().unwrap_or_default(), hash: fields.next(), message: fields.next() }
+        })
+        .collect())
+}
+
+pub async fn push_stash(cwd: &Path, message: &str) -> AppResult<()> {
+    let message = js_trim(message);
+    let args = if message.is_empty() { vec!["stash", "push", "-u"] } else { vec!["stash", "push", "-u", "-m", message] };
+    check(run(&args, cwd, GitOptions::default()).await?, &args)?;
+    Ok(())
+}
+
+/// Full patch of a stash, so its content can be reviewed before applying.
+/// --include-untracked (git >= 2.32) adds the new files `stash push -u` saved;
+/// older git rejects the flag and gets the tracked part only.
+pub async fn get_stash_patch(cwd: &Path, reference: &str) -> AppResult<String> {
+    assert_not_option(reference, msg!("git.labels.stashRef"))?;
+    // core.quotePath=false keeps non-ASCII names unquoted, so splitPatchByFile reads their headers.
+    let with_untracked = read(&["-c", "core.quotePath=false", "stash", "show", "-p", "--include-untracked", reference], cwd).await?;
+    if with_untracked.ok() {
+        return Ok(with_untracked.stdout);
+    }
+    if !Regex::new(r"(?i)unknown option|include-untracked").unwrap().is_match(&with_untracked.stderr) {
+        check(with_untracked, &["stash", "show"])?;
+    }
+    let plain = read(&["-c", "core.quotePath=false", "stash", "show", "-p", reference], cwd).await?;
+    Ok(check(plain, &["stash", "show"])?.stdout)
+}
+
+/// stash@{n} shifts when a stash is created or removed (here, in a terminal,
+/// by another tool): with the stash commit the user picked, the action only
+/// runs if the ref still names it.
+async fn assert_stash_at(cwd: &Path, reference: &str, expected_hash: Option<&str>) -> AppResult<()> {
+    assert_not_option(reference, msg!("git.labels.stashRef"))?;
+    let Some(expected) = expected_hash.filter(|hash| !hash.is_empty()) else {
+        return Ok(());
+    };
+    let current = read(&["rev-parse", "--verify", "--quiet", reference], cwd).await?;
+    if !current.ok() || js_trim(&current.stdout) != expected {
+        bail!(msg!("git.stashMoved", reference));
+    }
+    Ok(())
+}
+
+/// `git stash apply|pop|drop <ref>`, once the ref still names the stash picked.
+pub async fn stash_action(cwd: &Path, action: &str, reference: &str, expected_hash: Option<&str>) -> AppResult<()> {
+    assert_stash_at(cwd, reference, expected_hash).await?;
+    check(run(&["stash", action, reference], cwd, GitOptions::default()).await?, &["stash", action])?;
+    Ok(())
+}
+
+
+// --- Paths inside the repository -----------------------------------------------
+
+/// Resolves a repo-relative path and guards against escaping the repo root,
+/// since these are used to read/write arbitrary tracked files by path.
+fn resolve_within_repo(cwd: &str, relative_path: &str) -> AppResult<String> {
+    let root = resolve(cwd, "");
+    let target = resolve(cwd, relative_path);
+    let (root_cmp, target_cmp) = if cfg!(windows) { (root.to_lowercase(), target.to_lowercase()) } else { (root, target.clone()) };
+    if target_cmp != root_cmp && !target_cmp.starts_with(&format!("{root_cmp}{MAIN_SEPARATOR}")) {
+        bail!(msg!("paths.outsideRepo", relative_path));
+    }
+    Ok(target)
+}
+
+fn is_same_or_inside(root: &str, target: &str) -> bool {
+    let (a, b) = if cfg!(windows) { (root.to_lowercase(), target.to_lowercase()) } else { (root.to_string(), target.to_string()) };
+    b == a || b.starts_with(&if a.ends_with(MAIN_SEPARATOR) { a.clone() } else { format!("{a}{MAIN_SEPARATOR}") })
+}
+
+/// What follows `root` in `target`, a path inside it (`target.slice(root.length)`).
+fn inside_part<'a>(root: &str, target: &'a str) -> &'a str {
+    let skip = root.chars().count();
+    target.char_indices().nth(skip).map_or("", |(at, _)| &target[at..])
+}
+
+/// path.relative(realRoot, target) with `/`, for a target inside the root.
+fn to_repo_relative(real_root: &str, target: &str) -> String {
+    inside_part(real_root, target).split(MAIN_SEPARATOR).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("/")
+}
+
+fn realpath(path: &str) -> AppResult<String> {
+    fsops::fs_realpath(path.to_string()).map_err(fs_error)
+}
+
+/// The real target and the real repository root.
+///
+/// resolve_within_repo is purely lexical, so a symlink committed to a cloned
+/// repo ("notes.txt -> ~/.ssh/id_rsa") or a Windows alias of .git (the 8.3
+/// short name "GIT~1", or ".git." — Win32 drops trailing dots) walks right
+/// past it. realpath resolves all of those to the real on-disk location, which
+/// is what gets checked here. For a path that does not exist yet, the nearest
+/// existing ancestor is what gets resolved.
+fn resolve_real(cwd: &str, relative_path: &str) -> AppResult<(String, String)> {
+    let lexical = resolve_within_repo(cwd, relative_path)?;
+    let real_root = realpath(&resolve(cwd, ""))?;
+
+    let mut existing = PathBuf::from(lexical);
+    let mut suffix: Option<PathBuf> = None;
+    loop {
+        match fsops::fs_realpath(text(&existing)) {
+            Ok(real) => {
+                let target = match &suffix {
+                    Some(suffix) => text(&Path::new(&real).join(suffix)),
+                    None => real,
+                };
+                if !is_same_or_inside(&real_root, &target) {
+                    bail!(msg!("paths.outsideRepo", relative_path));
+                }
+                return Ok((target, real_root));
+            }
+            Err(err) => {
+                let (code, message) = node_parts(&err);
+                if code != "ENOENT" {
+                    bail!(AppError::raw(message));
+                }
+                // There but unresolvable: a link to a missing target, which a
+                // write would create wherever the link points.
+                if fsops::fs_stat(text(&existing), false).is_ok() {
+                    bail!(msg!("paths.outsideRepo", relative_path));
+                }
+                let Some(parent) = existing.parent().map(Path::to_path_buf) else {
+                    bail!(AppError::raw(message));
+                };
+                let name = PathBuf::from(existing.file_name().unwrap_or_default());
+                suffix = Some(match suffix {
+                    Some(suffix) => name.join(suffix),
+                    None => name,
+                });
+                existing = parent;
+            }
+        }
+    }
+}
+
+pub fn resolve_real_within_repo(cwd: &str, relative_path: &str) -> AppResult<String> {
+    Ok(resolve_real(cwd, relative_path)?.0)
+}
+
+/// The repo-relative name of the file `relative_path` really reads (links and Windows short names resolved).
+pub fn real_repo_relative_path(cwd: &str, relative_path: &str) -> AppResult<String> {
+    let (target, real_root) = resolve_real(cwd, relative_path)?;
+    Ok(to_repo_relative(&real_root, &target))
+}
+
+/// The .gitignore rule alone leaves a hole: git never ignores its own
+/// directory, so check-ignore reports .git/config as readable, and that file
+/// routinely holds an embedded token ("https://user:ghp_xxx@github.com/..."),
+/// which is the exact thing the ignore rule exists to keep away from the model.
+/// The repo's internals are not source code the agent has any reason to read.
+///
+/// Takes the already-resolved absolute path, so "src/../.git/config" cannot
+/// slip past a string match. Every segment is checked rather than just the
+/// first: a nested clone or a vendored dependency carries its own .git with
+/// its own credentials.
+fn is_inside_git_dir(root: &str, absolute_target: &str) -> bool {
+    inside_part(root, absolute_target).split(['\\', '/']).any(|segment| segment.to_lowercase() == ".git")
+}
+
+/// resolve_real, refusing the repo's own internals too (see is_inside_git_dir):
+/// .git/config can hold a token, and a write to .git/config or .git/hooks runs
+/// code on the next git command.
+fn resolve_real_outside_git_dir(cwd: &str, relative_path: &str, refusal: fn(&str) -> Msg) -> AppResult<(String, String)> {
+    let (target, real_root) = resolve_real(cwd, relative_path)?;
+    if is_inside_git_dir(&real_root, &target) {
+        bail!(refusal(relative_path));
+    }
+    Ok((target, real_root))
+}
+
+fn inside_git_dir_refusal(path: &str) -> Msg {
+    msg!("paths.insideGitDir", path)
+}
+
+pub fn read_repo_file(cwd: &str, relative_path: &str) -> AppResult<String> {
+    // Same real-path check as write_repo_file. A lexical join follows a symlink
+    // (`notes.txt` → `~/.ssh/id_rsa`) out of the repo, and this reader feeds
+    // the diff, conflict resolution and the fix proposal that goes to the model.
+    let (target, _) = resolve_real_outside_git_dir(cwd, relative_path, inside_git_dir_refusal)?;
+    read_text(&target)
+}
+
+pub fn write_repo_file(cwd: &str, relative_path: &str, content: &str) -> AppResult<()> {
+    // Real path, so a symlinked file or folder in the repo cannot redirect the
+    // write (a conflict resolution or an AI-proposed fix) outside of it.
+    let (target, _) = resolve_real_outside_git_dir(cwd, relative_path, inside_git_dir_refusal)?;
+    fsops::fs_mkdir(dirname(&target), true, None).map_err(fs_error)?;
+    fs::write(&target, content).map_err(|err| io_error(&err, "open", &target))
+}
+
+pub fn resolve_repo_path(cwd: &str, relative_path: &str) -> AppResult<String> {
+    resolve_within_repo(cwd, relative_path)
+}
+
+// --- Files the AI agent is allowed to see -------------------------------------
+//
+// One rule, enforced in the backend so no UI caller can forget it: tracked
+// files plus new files that are not gitignored. Whatever the user deliberately
+// kept out of git (.env, keys, credentials) is exactly what must not be
+// shipped to a cloud model, and node_modules would only burn tokens.
+
+/// `--cached` are the tracked files; `--others --exclude-standard` adds new
+/// ones that .gitignore does not cover. Together they *are* the policy, so the
+/// listing can never show a file that read_file_for_agent would refuse.
+pub async fn list_repo_files(cwd: &Path, pattern: Option<&str>) -> AppResult<Vec<String>> {
+    // -z: names come raw, not quoted ("caf\303\251.txt") and not trimmed.
+    let mut args = vec!["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+    // After `--` so a pattern starting with "-" cannot be read as an option.
+    if let Some(pattern) = pattern.map(js_trim).filter(|pattern| !pattern.is_empty()) {
+        args.extend(["--", pattern]);
+    }
+    let result = check(read(&args, cwd).await?, &args)?;
+    Ok(result.stdout.split('\0').filter(|name| !name.is_empty()).map(str::to_string).collect())
+}
+
+/// check-ignore consults the index by default, so a tracked file that happens
+/// to match a .gitignore pattern is correctly reported as NOT ignored.
+pub async fn is_path_ignored(cwd: &Path, relative_path: &str) -> AppResult<bool> {
+    Ok(read(&["check-ignore", "-q", "--", relative_path], cwd).await?.ok())
+}
+
+/// A NUL byte in the head of the file is the usual "this is not text" signal.
+fn looks_binary(content: &str) -> bool {
+    content.encode_utf16().take(8000).any(|unit| unit == 0)
+}
+
+// The model reads by line range and sees a few thousand characters at a time;
+// past this, the whole file would only sit in memory.
+pub const AGENT_READ_MAX_MB: u64 = 10;
+
+pub async fn read_file_for_agent(cwd: &str, relative_path: &str) -> AppResult<String> {
+    // Refuses anything outside the repo, and hands back the real (symlinks and
+    // Windows aliases resolved) absolute path, which is what makes the .git
+    // check safe to do by segment.
+    let (owned_cwd, owned_path) = (cwd.to_string(), relative_path.to_string());
+    let (target, real_root) =
+        blocking(move || resolve_real_outside_git_dir(&owned_cwd, &owned_path, |path| msg!("git.agentReadGitDir", path))).await?;
+    // Both names: a symlink or a Windows short name ("SECRET~1.LOC") is not
+    // what .gitignore lists, but the file it reads is.
+    let repo = Path::new(cwd);
+    if is_path_ignored(repo, relative_path).await? || is_path_ignored(repo, &to_repo_relative(&real_root, &target)).await? {
+        bail!(msg!("git.agentReadIgnored", relative_path));
+    }
+    let relative_path = relative_path.to_string();
+    blocking(move || {
+        let size = fs::metadata(&target).map_err(|err| io_error(&err, "stat", &target))?.len();
+        if size > AGENT_READ_MAX_MB * 1024 * 1024 {
+            bail!(msg!("git.agentReadTooLarge", relative_path, AGENT_READ_MAX_MB));
+        }
+        let content = read_text(&target)?;
+        if looks_binary(&content) {
+            bail!(msg!("git.agentReadBinary", relative_path));
+        }
+        Ok(content)
+    })
+    .await
+}
+
+/// read_file on a .env, a private key…: refused outright, like an ignored file.
+pub fn assert_agent_may_read(user_data: &Path, path: &str, is_sensitive: bool) -> AppResult<()> {
+    if is_sensitive && crate::settings::get_settings(user_data).get("sensitiveCheck").and_then(Value::as_bool).unwrap_or(false) {
+        bail!(msg!("git.agentReadSensitive", path));
+    }
+    Ok(())
+}
+
+// --- History of one file --------------------------------------------------------
+
+// "Published" means some remote-tracking ref already has the commit, not "is
+// behind the upstream": a branch pushed without -u has no upstream, yet its
+// commits are on the remote (push updates refs/remotes/<remote>/<branch>).
+const UNPUBLISHED_RANGE: [&str; 3] = ["HEAD", "--not", "--remotes"];
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileHistoryLocation {
+    pub path: String,
+    pub upstream: Option<String>,
+    /// Unpublished commits that add or change the file (deletions excluded),
+    /// including ones on merged branches, newest first.
+    pub local_commits: Vec<LocalCommit>,
+    /// How many `reset --soft HEAD~1` it takes to get past the oldest of them.
+    pub undo_count: usize,
+    /// Some commit already on the upstream touches the path (maybe an older version).
+    pub on_remote: bool,
+    pub exists_on_disk: bool,
+    pub in_index: bool,
+}
+
+pub async fn locate_file_in_history(cwd: &str, relative_path: &str) -> AppResult<FileHistoryLocation> {
+    let path = normalize_git_ignore_pattern(relative_path);
+    let absolute = resolve_within_repo(cwd, &path)?;
+    let repo = Path::new(cwd);
+    let literal = literal_path(&path);
+
+    let upstream_result = read(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], repo).await?;
+    let upstream = Some(js_trim(&upstream_result.stdout)).filter(|name| upstream_result.ok() && !name.is_empty()).map(str::to_string);
+
+    // --full-history without --first-parent: push sends every unpublished
+    // commit, including a merged branch's commit that added the file and a
+    // later one that removed it before the merge. --diff-filter=d skips
+    // deletions, so the fix commit that only drops the file is never mistaken
+    // for the offending one. Diff merges against their first parent too:
+    // conflict resolutions can add content absent from both parents. This does
+    // not limit history traversal. --no-patch drops the patch output
+    // --diff-merges turns on; only metadata is needed.
+    let mut log_args = vec!["log", "--full-history", "--diff-merges=first-parent", "--no-patch", "--diff-filter=d", "--format=%H%x09%h%x09%s"];
+    log_args.extend(UNPUBLISHED_RANGE);
+    log_args.extend(["--", &literal]);
+    let touching = read(&log_args, repo).await?;
+    let local_commits: Vec<LocalCommit> = if touching.ok() {
+        touching
+            .stdout
+            .split('\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                let mut fields = line.split('\t');
+                let hash = fields.next().unwrap_or_default().to_string();
+                let short_hash = fields.next().unwrap_or_default().to_string();
+                LocalCommit { hash, short_hash, summary: fields.collect::<Vec<_>>().join("\t") }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    // `reset --soft HEAD~1` walks first parents only: a commit on a merged
+    // branch is gone once the oldest first-parent commit containing it (the
+    // merge) is.
+    let mut undo_count = 0;
+    if !local_commits.is_empty() {
+        let mut fp_args = vec!["rev-list", "--first-parent"];
+        fp_args.extend(UNPUBLISHED_RANGE);
+        let fp_result = read(&fp_args, repo).await?;
+        let first_parents: Vec<&str> =
+            if fp_result.ok() { fp_result.stdout.split('\n').map(js_trim).filter(|line| !line.is_empty()).collect() } else { Vec::new() };
+        for commit in &local_commits {
+            let mut index = first_parents.iter().position(|hash| *hash == commit.hash);
+            if index.is_none() {
+                for (i, first_parent) in first_parents.iter().enumerate().rev() {
+                    if read(&["merge-base", "--is-ancestor", &commit.hash, first_parent], repo).await?.ok() {
+                        index = Some(i);
+                        break;
+                    }
+                }
+            }
+            undo_count = undo_count.max(index.map_or(0, |i| i + 1));
+        }
+    }
+
+    let remote_result = read(&["log", "-1", "--format=%h", "--remotes", "--", &literal], repo).await?;
+    let on_remote = remote_result.ok() && !js_trim(&remote_result.stdout).is_empty();
+    let exists_on_disk = path_exists(&absolute);
+    let in_index = read(&["ls-files", "--error-unmatch", "--", &literal], repo).await?.ok();
+
+    Ok(FileHistoryLocation { path, upstream, local_commits, undo_count, on_remote, exists_on_disk, in_index })
+}
+
+// --- .gitignore and tracking ------------------------------------------------------
+
+/// Windows separators become /, but a backslash that escapes a glob character,
+/// #, !, a space or itself stays: it is how a literal name is written
+/// (toIgnorePattern writes "file\[1\].txt"). An escaped trailing space is kept.
+fn normalize_git_ignore_pattern(pattern: &str) -> String {
+    const ESCAPABLE: [char; 8] = ['[', ']', '*', '?', '#', '!', ' ', '\\'];
+    let chars: Vec<char> = pattern.chars().collect();
+    let slashed: String = chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| if c == '\\' && !chars.get(i + 1).is_some_and(|next| ESCAPABLE.contains(next)) { '/' } else { c })
+        .collect();
+    let mut kept: Vec<char> = slashed.trim_start_matches(is_js_space).chars().collect();
+    // The trailing run of spaces goes, but not one a backslash escapes.
+    let mut start = kept.len();
+    while start > 0 && is_js_space(kept[start - 1]) {
+        start -= 1;
+    }
+    if start > 0 && kept[start - 1] == '\\' {
+        start += 1;
+    }
+    kept.truncate(start);
+    let mut normalized: String = kept.into_iter().collect();
+    while let Some(rest) = normalized.strip_prefix("./") {
+        normalized = rest.to_string();
+    }
+    normalized
+}
+
+/// `{ success, message }`; the message is a catalog message or text from elsewhere.
+#[derive(Debug, Serialize)]
+pub struct Outcome {
+    pub success: bool,
+    pub message: Value,
+}
+
+impl Outcome {
+    fn new(success: bool, message: impl Serialize) -> Self {
+        Outcome { success, message: serde_json::to_value(message).unwrap_or_default() }
+    }
+
+    /// `{ success: false, message: err.message }`.
+    fn failed(err: AppError) -> Self {
+        match err {
+            AppError::Msg(message) => Outcome::new(false, message),
+            AppError::Raw(text) => Outcome::new(false, text),
+        }
+    }
+}
+
+pub fn add_to_git_ignore(cwd: &str, patterns: &[String]) -> Outcome {
+    // A line break would slip extra rules (a "!" negation, say) into the file.
+    if patterns.iter().any(|pattern| pattern.contains(['\r', '\n'])) {
+        return Outcome::new(false, msg!("git.gitignorePatternMultiline"));
+    }
+    let mut normalized: Vec<String> = Vec::new();
+    for pattern in patterns.iter().map(|pattern| normalize_git_ignore_pattern(pattern)) {
+        if !pattern.is_empty() && !normalized.contains(&pattern) {
+            normalized.push(pattern);
+        }
+    }
+    if normalized.is_empty() {
+        return Outcome::new(true, "");
+    }
+    append_to_git_ignore(cwd, normalized).unwrap_or_else(Outcome::failed)
+}
+
+fn append_to_git_ignore(cwd: &str, normalized: Vec<String>) -> AppResult<Outcome> {
+    // Through read_repo_file/write_repo_file: a .gitignore committed as a link
+    // to a file outside the repo (~/.gitconfig) is refused, not appended to.
+    let existing_text = match read_repo_file(cwd, ".gitignore") {
+        Ok(text) => text,
+        Err(err) if is_enoent(&err) => String::new(),
+        Err(err) => return Err(err),
+    };
+    let existing: HashSet<&str> = existing_text.split('\n').map(js_trim).collect();
+
+    let to_add: Vec<String> = normalized.into_iter().filter(|pattern| !existing.contains(pattern.as_str())).collect();
+    if to_add.is_empty() {
+        return Ok(Outcome::new(true, msg!("git.gitignorePatternExists")));
+    }
+
+    let mut next = existing_text.clone();
+    if !next.is_empty() && !next.ends_with('\n') {
+        next.push('\n');
+    }
+    for pattern in &to_add {
+        next.push_str(pattern);
+        next.push('\n');
+    }
+    write_repo_file(cwd, ".gitignore", &next)?;
+    Ok(Outcome::new(true, msg!("git.gitignoreAdded", to_add.join(", "))))
+}
+
+pub async fn stop_tracking(cwd: &Path, paths: &[String]) -> AppResult<Outcome> {
+    let mut distinct: Vec<&str> = Vec::new();
+    for path in paths.iter().filter(|path| !path.is_empty()) {
+        if !distinct.contains(&path.as_str()) {
+            distinct.push(path);
+        }
+    }
+    if distinct.is_empty() {
+        return Ok(Outcome::new(true, ""));
+    }
+
+    let mut args = vec!["rm".to_string(), "--cached".into(), "-f".into(), "--".into()];
+    args.extend(distinct.iter().map(|path| literal_path(path)));
+    let result = run(&args, cwd, GitOptions::default()).await?;
+    if result.ok() {
+        return Ok(Outcome::new(true, ""));
+    }
+    let message = js_trim(if result.stderr.is_empty() { &result.stdout } else { &result.stderr });
+    Ok(if message.is_empty() { Outcome::new(false, msg!("git.stopTrackingFailed")) } else { Outcome::new(false, message) })
+}
+
+// --- Repository scans and the base folder ---------------------------------------
+
+const MAX_SCAN_DEPTH: usize = 2;
+const MAX_RESULTS: usize = 200;
+const SKIP_DIR_NAMES: [&str; 7] = ["node_modules", "dist", "build", "out", "venv", "__pycache__", "vendor"];
+
+/// The folders in `dir`, or None when it cannot be listed.
+fn subfolders(dir: &str) -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        // Not followed: a link to a folder is not walked into, as Node's Dirent told it.
+        if entry.file_type().ok()?.is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    Some(names)
+}
+
+fn scan_level(dir: &str, depth: usize, max_depth: usize, max: usize, results: &mut Vec<String>) {
+    if results.len() >= max {
+        return;
+    }
+    let Some(names) = subfolders(dir) else { return };
+    let mut sub_dirs = Vec::new();
+    for name in names {
+        if name == ".git" {
+            results.push(dir.to_string());
+            return; // don't recurse into a repo's own working tree
+        }
+        if name.starts_with('.') || SKIP_DIR_NAMES.contains(&name.as_str()) {
+            continue;
+        }
+        sub_dirs.push(name);
+    }
+    if depth >= max_depth {
+        return;
+    }
+    for name in sub_dirs {
+        if results.len() >= max {
+            return;
+        }
+        scan_level(&join(dir, &name), depth + 1, max_depth, max, results);
+    }
+}
+
+/// Finds git repositories nested inside a chosen folder (e.g. a projects
+/// folder containing many repos as immediate or one-level-deep children).
+/// Stops descending as soon as it finds a `.git` folder, so it returns
+/// top-level repos rather than every nested submodule. At most `max`: a list
+/// to pick from stops at 200, but whoever acts on every repository
+/// (reorganizing the folder) passes usize::MAX, since a silent cut would leave
+/// the rest out.
+pub fn scan_for_repositories(root_path: &str, max_depth: usize, max: usize) -> Vec<String> {
+    let mut results = Vec::new();
+    let Some(names) = subfolders(root_path) else { return results };
+    for name in names.iter().filter(|name| !name.starts_with('.') && !SKIP_DIR_NAMES.contains(&name.as_str())) {
+        if results.len() >= max {
+            break;
+        }
+        scan_level(&join(root_path, name), 1, max_depth, max, &mut results);
+    }
+    results
+}
+
+#[derive(PartialEq)]
+enum Kind {
+    Folder,
+    Other,
+}
+
+fn kind(path: &str) -> Option<Kind> {
+    fs::metadata(path).ok().map(|meta| if meta.is_dir() { Kind::Folder } else { Kind::Other })
+}
+
+/// Where people usually keep repositories (GitHub Desktop's default first), else ~/GitHub.
+pub fn suggest_base_folder(home: &str) -> String {
+    let candidates = [join(&join(home, "Documents"), "GitHub"), join(home, "GitHub"), join(&join(home, "source"), "repos")];
+    candidates.into_iter().find(|path| kind(path) == Some(Kind::Folder)).unwrap_or_else(|| join(home, "GitHub"))
+}
+
+// Writing a file is the only test that holds on Windows, where access(W_OK)
+// looks at the read-only flag and not at the folder's permissions.
+fn can_write(folder: &str) -> bool {
+    let mut random = [0u8; 4];
+    let _ = getrandom::getrandom(&mut random);
+    let hex: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let probe = join(folder, &format!(".ogd-write-{hex}"));
+    if fs::write(&probe, "").is_err() {
+        return false;
+    }
+    // The write is the answer. An antivirus may hold the new file for a moment:
+    // the removal retries (EBUSY, EPERM) so no probe is left behind in the
+    // user's folder, as Node's rm with maxRetries 5 did.
+    for attempt in 1..=6u64 {
+        match fsops::fs_rm(probe.clone(), false, true) {
+            Err(err) if attempt < 6 && ["EBUSY", "EMFILE", "ENFILE", "ENOTEMPTY", "EPERM"].contains(&node_parts(&err).0.as_str()) => {
+                std::thread::sleep(Duration::from_millis(100 * attempt));
+            }
+            _ => break,
+        }
+    }
+    true
+}
+
+/// What the welcome screen learns about the folder chosen for repositories.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseFolderCheck {
+    pub path: String,
+    /// false: the folder will be created (its nearest existing parent is what `writable` checks).
+    pub exists: bool,
+    /// Something other than a folder sits at that path.
+    pub not_folder: bool,
+    pub writable: bool,
+    /// The folder is itself a repository, not a folder that holds them.
+    pub is_repository: bool,
+    pub repositories: Vec<String>,
+}
+
+pub fn inspect_base_folder(raw_path: &str) -> BaseFolderCheck {
+    let path = resolve(raw_path, "");
+    let found = kind(&path);
+    let empty = BaseFolderCheck {
+        path: path.clone(),
+        exists: found.is_some(),
+        not_folder: found == Some(Kind::Other),
+        writable: false,
+        is_repository: false,
+        repositories: Vec::new(),
+    };
+    match found {
+        Some(Kind::Other) => empty,
+        None => {
+            // It will be created inside its nearest existing parent.
+            let mut parent = dirname(&path);
+            while kind(&parent).is_none() && dirname(&parent) != parent {
+                parent = dirname(&parent);
+            }
+            BaseFolderCheck { writable: kind(&parent) == Some(Kind::Folder) && can_write(&parent), ..empty }
+        }
+        Some(Kind::Folder) => {
+            let is_repository = kind(&join(&path, ".git")).is_some();
+            BaseFolderCheck {
+                writable: can_write(&path),
+                is_repository,
+                repositories: if is_repository { Vec::new() } else { scan_for_repositories(&path, MAX_SCAN_DEPTH, MAX_RESULTS) },
+                ..empty
+            }
+        }
+    }
+}
+
+pub fn create_base_folder(path: &str) -> AppResult<()> {
+    fsops::fs_mkdir(resolve(path, ""), true, None).map_err(fs_error)
+}
+
+// --- File manager and default app -------------------------------------------------
+
+// Real paths: a symlinked file or folder in the repo must not lead the file
+// manager or the default app (which may run it) outside of it.
+pub async fn show_item_in_folder(ctx: &Ctx, cwd: &str, relative_path: &str) -> AppResult<()> {
+    let (owned_cwd, owned_path) = (cwd.to_string(), relative_path.to_string());
+    let full_path = blocking(move || resolve_real_within_repo(&owned_cwd, &owned_path)).await?;
+    if !path_exists(&full_path) {
+        bail!(msg!("shell.fileNotFound", full_path));
+    }
+    // Not waited on, and its failure not reported, as before.
+    if let Some(app) = ctx.app().cloned() {
+        tauri::async_runtime::spawn_blocking(move || {
+            let _ = app.opener().reveal_item_in_dir(full_path);
+        });
+    }
+    Ok(())
+}
+
+pub async fn open_path(ctx: &Ctx, cwd: &str, relative_path: &str) -> AppResult<String> {
+    let (owned_cwd, owned_path) = (cwd.to_string(), relative_path.to_string());
+    let full_path = blocking(move || resolve_real_within_repo(&owned_cwd, &owned_path)).await?;
+    let target = if path_exists(&full_path) {
+        full_path
+    } else {
+        // Open parent folder when the path is a deleted file. A missing path is
+        // never the repo root itself, so its parent is still inside the repo.
+        let parent = dirname(&full_path);
+        if !path_exists(&parent) {
+            bail!(msg!("shell.fileNotFound", full_path));
+        }
+        parent
+    };
+    if let Some(app) = ctx.app().cloned() {
+        if let Err(err) = blocking(move || app.opener().open_path(target, None::<&str>)).await {
+            let message = err.to_string();
+            if !message.is_empty() {
+                bail!(AppError::raw(message));
+            }
+        }
+    }
+    Ok(String::new())
+}
+
+/// The user's home folder, as `os.homedir()` gave it.
+fn home_dir(ctx: &Ctx) -> String {
+    let home = ctx.app().and_then(|app| app.path().home_dir().ok()).or_else(std::env::home_dir).unwrap_or_default();
+    text(&home)
+}
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Option<Value>> {
-    let _ = (ctx, channel, args);
-    Ok(None)
+    // Most channels take the repository first; merge and revert take it second.
+    let string = |index: usize| args.get::<String>(index);
+    let value = match channel {
+        "git:merge" => json(merge_branch(&string(0)?, Path::new(&string(1)?)).await?)?,
+        "git:revertCommit" => json(revert_commit(&string(0)?, Path::new(&string(1)?)).await?)?,
+        "git:abortOperation" => json(abort_operation(Path::new(&string(0)?)).await?)?,
+        "git:operationInProgress" => json(get_operation_in_progress(Path::new(&string(0)?)).await?)?,
+        "git:continueOperation" => {
+            let skip: Option<bool> = args.get(1)?;
+            json(continue_operation(Path::new(&string(0)?), skip.unwrap_or(false)).await?)?
+        }
+        "git:conflictSides" => json(get_conflict_sides(Path::new(&string(0)?), &string(1)?).await?)?,
+        "git:resolveConflictWithSide" => {
+            json(resolve_conflict_with_side(Path::new(&string(0)?), &string(1)?, &args.get::<Value>(2)?).await?)?
+        }
+        "git:conflictDiff3" => json(get_conflict_diff3(Path::new(&string(0)?), &string(1)?).await?)?,
+
+        "git:stashList" => json(list_stashes(Path::new(&string(0)?)).await?)?,
+        "git:stashPush" => json(push_stash(Path::new(&string(0)?), &string(1)?).await?)?,
+        "git:stashPatch" => json(get_stash_patch(Path::new(&string(0)?), &string(1)?).await?)?,
+        "git:stashApply" | "git:stashPop" | "git:stashDrop" => {
+            let (cwd, reference, hash): (String, String, Option<String>) = (string(0)?, string(1)?, args.get(2)?);
+            let action = channel.trim_start_matches("git:stash").to_lowercase();
+            json(stash_action(Path::new(&cwd), &action, &reference, hash.as_deref()).await?)?
+        }
+
+        "fs:readRepoFile" => {
+            let (cwd, path) = (string(0)?, string(1)?);
+            json(blocking(move || read_repo_file(&cwd, &path)).await?)?
+        }
+        "fs:writeRepoFile" => {
+            let (cwd, path, content) = (string(0)?, string(1)?, string(2)?);
+            json(blocking(move || write_repo_file(&cwd, &path, &content)).await?)?
+        }
+        "fs:resolveRepoPath" => json(resolve_repo_path(&string(0)?, &string(1)?)?)?,
+        "fs:pathExists" => {
+            let path = string(0)?;
+            json(blocking(move || path_exists(&path)).await)?
+        }
+
+        "git:listFiles" => {
+            let pattern: Option<String> = args.get(1)?;
+            json(list_repo_files(Path::new(&string(0)?), pattern.as_deref()).await?)?
+        }
+        "git:readFileForAgent" => {
+            let (cwd, path) = (string(0)?, string(1)?);
+            // The name the model gave and the file it really reads (a link or a Windows short name).
+            let (owned_cwd, owned_path) = (cwd.clone(), path.clone());
+            let real = blocking(move || real_repo_relative_path(&owned_cwd, &owned_path)).await?;
+            let sensitive = crate::sensitive::sensitive_file_kind(&path).is_some() || crate::sensitive::sensitive_file_kind(&real).is_some();
+            let (user_data, owned_path) = (ctx.user_data.clone(), path.clone());
+            blocking(move || assert_agent_may_read(&user_data, &owned_path, sensitive)).await?;
+            json(read_file_for_agent(&cwd, &path).await?)?
+        }
+        "git:isPathIgnored" => json(is_path_ignored(Path::new(&string(0)?), &string(1)?).await?)?,
+        "git:locateFileInHistory" => json(locate_file_in_history(&string(0)?, &string(1)?).await?)?,
+        "git:addToGitIgnore" => {
+            let (cwd, patterns): (String, Vec<String>) = (string(0)?, args.get(1)?);
+            json(blocking(move || add_to_git_ignore(&cwd, &patterns)).await)?
+        }
+        "git:stopTracking" => {
+            let paths: Vec<String> = args.get(1)?;
+            json(stop_tracking(Path::new(&string(0)?), &paths).await?)?
+        }
+
+        "git:scanForRepositories" => {
+            let root = string(0)?;
+            json(blocking(move || scan_for_repositories(&root, MAX_SCAN_DEPTH, MAX_RESULTS)).await)?
+        }
+        "baseFolder:suggest" => {
+            let home = home_dir(ctx);
+            json(blocking(move || suggest_base_folder(&home)).await)?
+        }
+        "baseFolder:inspect" => {
+            let path = string(0)?;
+            json(blocking(move || inspect_base_folder(&path)).await)?
+        }
+        "baseFolder:create" => {
+            let path = string(0)?;
+            json(blocking(move || create_base_folder(&path)).await?)?
+        }
+
+        "shell:showItemInFolder" => json(show_item_in_folder(ctx, &string(0)?, &string(1)?).await?)?,
+        "shell:openPath" => json(open_path(ctx, &string(0)?, &string(1)?).await?)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{commit_file, git, repo, TempDir};
+
+    fn key(err: AppError) -> &'static str {
+        match err {
+            AppError::Msg(message) => message.key,
+            AppError::Raw(text) => panic!("expected a catalog message, got {text:?}"),
+        }
+    }
+
+    /// For commands expected to stop on conflicts (non-zero exit): whether it succeeded.
+    fn git_may_fail(cwd: &Path, args: &[&str]) -> bool {
+        std::process::Command::new("git").args(args).current_dir(cwd).output().unwrap().status.success()
+    }
+
+    fn read_file(dir: &TempDir, name: &str) -> String {
+        fs::read_to_string(dir.path(name)).unwrap()
+    }
+
+    fn write_file(dir: &TempDir, name: &str, content: &str) {
+        fs::write(dir.path(name), content).unwrap();
+    }
+
+    /// A folder link: a junction on Windows, which needs no extra rights.
+    fn link_dir(target: &str, link: &str) {
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J", link, target]).output().unwrap().status.success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    /// A file link, or false where the OS refuses one (Windows without developer mode).
+    fn link_file(target: &str, link: &str) -> bool {
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_file(target, link).is_ok();
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, link).is_ok();
+    }
+
+    fn plain_repo(label: &str) -> TempDir {
+        let dir = repo(label);
+        git(&dir.0, &["config", "core.autocrlf", "false"]);
+        dir
+    }
+
+    // --- getConflictDiff3 ---
+
+    /// The base lines of the first conflict block of a diff3-style merge.
+    fn base_lines(diff3: &str) -> Vec<&str> {
+        diff3.lines().skip_while(|line| *line != "||||||| base").skip(1).take_while(|line| *line != "=======").collect()
+    }
+
+    const BASE: &str = "const config = {\n  porta: 3000,\n  timeout: 5000,\n  log: 'info'\n}\n";
+
+    fn diff3_repo() -> TempDir {
+        let dir = plain_repo("diff3");
+        commit_file(&dir.0, "config.js", BASE, "base");
+        git(&dir.0, &["checkout", "-q", "-b", "feature"]);
+        commit_file(&dir.0, "config.js", &BASE.replace("timeout: 5000", "timeout: 10000"), "feature");
+        git(&dir.0, &["checkout", "-q", "main"]);
+        commit_file(&dir.0, "config.js", &BASE.replace("porta: 3000", "porta: 8080").replace("'info'", "'warn'"), "main");
+        assert!(!git_may_fail(&dir.0, &["merge", "feature"]));
+        dir
+    }
+
+    #[tokio::test]
+    async fn diff3_rebuilds_the_conflict_with_the_merge_base_lines_leaving_the_working_file_alone() {
+        let dir = diff3_repo();
+        let before = read_file(&dir, "config.js");
+        let diff3 = get_conflict_diff3(&dir.0, "config.js").await.unwrap().unwrap();
+        assert!(diff3.contains("||||||| base"));
+        assert_eq!(read_file(&dir, "config.js"), before);
+        assert_eq!(base_lines(&diff3), ["  porta: 3000,", "  timeout: 5000,", "  log: 'info'"]);
+    }
+
+    #[tokio::test]
+    async fn diff3_matches_the_working_file_when_both_sides_add_the_same_lines() {
+        let dir = plain_repo("zdiff3");
+        commit_file(&dir.0, "f.txt", "k1\na\nk2\n", "base");
+        git(&dir.0, &["checkout", "-q", "-b", "other"]);
+        commit_file(&dir.0, "f.txt", "k1\nx\nz\nk2\n", "other");
+        git(&dir.0, &["checkout", "-q", "main"]);
+        commit_file(&dir.0, "f.txt", "k1\nx\ny\nk2\n", "main");
+        git_may_fail(&dir.0, &["merge", "other"]);
+        let diff3 = get_conflict_diff3(&dir.0, "f.txt").await.unwrap().unwrap();
+        assert_eq!(base_lines(&diff3), ["a"]);
+    }
+
+    #[tokio::test]
+    async fn diff3_is_none_for_a_file_not_in_conflict() {
+        let dir = diff3_repo();
+        write_file(&dir, "other.txt", "x\n");
+        assert_eq!(get_conflict_diff3(&dir.0, "other.txt").await.unwrap(), None);
+    }
+
+    // --- operations in progress and conflicts ---
+
+    /// main and feature both change a.txt; feature also deletes gone.txt, which main changes.
+    fn conflict_repo() -> TempDir {
+        let dir = plain_repo("conflicts");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "base\n", "initial");
+        commit_file(cwd, "gone.txt", "keep me\n", "add gone.txt");
+        git(cwd, &["checkout", "-q", "-b", "feature"]);
+        commit_file(cwd, "a.txt", "feature\n", "feature edit");
+        git(cwd, &["rm", "-q", "gone.txt"]);
+        git(cwd, &["commit", "-q", "-m", "delete gone.txt"]);
+        git(cwd, &["checkout", "-q", "main"]);
+        commit_file(cwd, "a.txt", "main\n", "main edit");
+        commit_file(cwd, "gone.txt", "changed on main\n", "main changes gone.txt");
+        dir
+    }
+
+    fn merged_conflict_repo() -> TempDir {
+        let dir = conflict_repo();
+        git_may_fail(&dir.0, &["merge", "feature"]);
+        dir
+    }
+
+    #[tokio::test]
+    async fn tells_a_merge_from_a_rebase_and_nothing_from_both() {
+        let dir = conflict_repo();
+        let cwd = &dir.0;
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
+
+        git_may_fail(cwd, &["merge", "feature"]);
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), Some("merge"));
+        abort_operation(cwd).await.unwrap();
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
+
+        git(cwd, &["checkout", "-q", "feature"]);
+        git_may_fail(cwd, &["rebase", "main"]);
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), Some("rebase"));
+        abort_operation(cwd).await.unwrap();
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
+        assert_eq!(git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]), "feature");
+    }
+
+    #[tokio::test]
+    async fn reports_nothing_for_a_stash_pop_that_conflicted() {
+        let dir = conflict_repo();
+        let cwd = &dir.0;
+        write_file(&dir, "a.txt", "stashed\n");
+        git(cwd, &["stash", "push", "-q"]);
+        commit_file(cwd, "a.txt", "newer on main\n", "move a.txt on");
+        git_may_fail(cwd, &["stash", "pop"]);
+
+        assert!(git(cwd, &["status", "--porcelain"]).contains("UU a.txt"));
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
+        assert_eq!(key(abort_operation(cwd).await.unwrap_err()), "git.noOperationInProgress");
+    }
+
+    #[tokio::test]
+    async fn continue_refuses_a_merge_and_finishes_a_rebase_without_opening_an_editor() {
+        let dir = conflict_repo();
+        let cwd = &dir.0;
+        git_may_fail(cwd, &["merge", "feature"]);
+        assert_eq!(key(continue_operation(cwd, false).await.unwrap_err()), "git.nothingToContinue");
+        abort_operation(cwd).await.unwrap();
+
+        git(cwd, &["checkout", "-q", "feature"]);
+        git_may_fail(cwd, &["rebase", "main"]);
+        write_file(&dir, "a.txt", "both\n");
+        git(cwd, &["add", "a.txt"]);
+        // Stops again on the next commit: feature deletes gone.txt, which main changed.
+        let first = continue_operation(cwd, false).await.unwrap();
+        assert_ne!(first.exit_code, Some(0));
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), Some("rebase"));
+
+        resolve_conflict_with_side(cwd, "gone.txt", &Value::from("theirs")).await.unwrap();
+        let second = continue_operation(cwd, false).await.unwrap();
+        assert_eq!(second.exit_code, Some(0));
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
+        assert_eq!(read_file(&dir, "a.txt"), "both\n");
+        assert!(!Path::new(&dir.path("gone.txt")).exists());
+        assert_eq!(git(cwd, &["log", "-1", "--format=%s"]), "delete gone.txt");
+    }
+
+    #[tokio::test]
+    async fn skips_a_cherry_pick_left_empty_and_refuses_to_skip_one_with_changes() {
+        let dir = conflict_repo();
+        let cwd = &dir.0;
+        git_may_fail(cwd, &["cherry-pick", "feature~1"]);
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), Some("cherry-pick"));
+
+        // Keeping main's a.txt leaves the picked commit with nothing in it.
+        resolve_conflict_with_side(cwd, "a.txt", &Value::from("ours")).await.unwrap();
+        write_file(&dir, "stray.txt", "x\n");
+        git(cwd, &["add", "stray.txt"]);
+        assert_eq!(key(continue_operation(cwd, true).await.unwrap_err()), "git.skipNotEmpty");
+        git(cwd, &["rm", "-q", "--cached", "stray.txt"]);
+        fs::remove_file(dir.path("stray.txt")).unwrap();
+
+        let stuck = continue_operation(cwd, false).await.unwrap();
+        assert_ne!(stuck.exit_code, Some(0));
+        let said = format!("{}{}", stuck.stderr, stuck.stdout);
+        assert!(Regex::new(r"(?i)now empty|no changes|nothing to commit").unwrap().is_match(&said), "{said}");
+
+        let head = git(cwd, &["rev-parse", "HEAD"]);
+        let skipped = continue_operation(cwd, true).await.unwrap();
+        assert_eq!(skipped.exit_code, Some(0));
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
+        assert_eq!(git(cwd, &["rev-parse", "HEAD"]), head);
+    }
+
+    #[tokio::test]
+    async fn says_which_side_deleted_the_file() {
+        let dir = merged_conflict_repo();
+        assert_eq!(get_conflict_sides(&dir.0, "gone.txt").await.unwrap(), ConflictSides { ours: true, theirs: false });
+        assert_eq!(get_conflict_sides(&dir.0, "a.txt").await.unwrap(), ConflictSides { ours: true, theirs: true });
+        assert_eq!(key(get_conflict_sides(&dir.0, "nope.txt").await.unwrap_err()), "git.notConflicted");
+    }
+
+    #[tokio::test]
+    async fn keeps_our_modified_file_over_their_deletion() {
+        let dir = merged_conflict_repo();
+        resolve_conflict_with_side(&dir.0, "gone.txt", &Value::from("ours")).await.unwrap();
+        assert_eq!(read_file(&dir, "gone.txt"), "changed on main\n");
+        assert_eq!(git(&dir.0, &["status", "--porcelain", "--", "gone.txt"]), "");
+    }
+
+    #[tokio::test]
+    async fn accepts_their_deletion() {
+        let dir = merged_conflict_repo();
+        resolve_conflict_with_side(&dir.0, "gone.txt", &Value::from("theirs")).await.unwrap();
+        assert!(!Path::new(&dir.path("gone.txt")).exists());
+        assert_eq!(git(&dir.0, &["status", "--porcelain", "--", "gone.txt"]), "D  gone.txt");
+    }
+
+    #[tokio::test]
+    async fn treats_the_conflicted_path_literally_not_as_a_glob() {
+        let dir = merged_conflict_repo();
+        let cwd = &dir.0;
+        abort_operation(cwd).await.unwrap();
+        commit_file(cwd, "[b].txt", "base\n", "add [b].txt");
+        commit_file(cwd, "b.txt", "b\n", "add b.txt");
+        git(cwd, &["checkout", "-q", "-b", "glob"]);
+        commit_file(cwd, "[b].txt", "glob side\n", "glob edit");
+        git(cwd, &["checkout", "-q", "main"]);
+        commit_file(cwd, "[b].txt", "main side\n", "main edit of [b].txt");
+        git_may_fail(cwd, &["merge", "glob"]);
+        write_file(&dir, "b.txt", "unsaved work\n");
+
+        assert_eq!(get_conflict_sides(cwd, "[b].txt").await.unwrap(), ConflictSides { ours: true, theirs: true });
+        resolve_conflict_with_side(cwd, "[b].txt", &Value::from("theirs")).await.unwrap();
+        assert_eq!(read_file(&dir, "[b].txt"), "glob side\n");
+        assert_eq!(read_file(&dir, "b.txt"), "unsaved work\n");
+    }
+
+    #[tokio::test]
+    async fn takes_their_whole_version_of_a_text_file() {
+        let dir = merged_conflict_repo();
+        resolve_conflict_with_side(&dir.0, "a.txt", &Value::from("theirs")).await.unwrap();
+        assert_eq!(read_file(&dir, "a.txt"), "feature\n");
+        assert_eq!(git(&dir.0, &["status", "--porcelain", "--", "a.txt"]), "M  a.txt");
+    }
+
+    #[tokio::test]
+    async fn refuses_an_unknown_conflict_side() {
+        let dir = plain_repo("enum");
+        commit_file(&dir.0, "a.txt", "a\n", "initial");
+        let err = resolve_conflict_with_side(&dir.0, "a.txt", &Value::from("base")).await.unwrap_err();
+        assert_eq!(err, msg!("git.invalidValue", "base").into());
+        assert_eq!(git(&dir.0, &["ls-files", "a.txt"]), "a.txt");
+    }
+
+    // --- stashes ---
+
+    #[tokio::test]
+    async fn refuses_when_the_stash_ref_names_another_stash_by_now_and_runs_when_it_does_not() {
+        let dir = plain_repo("stash-moved");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "base\n", "base");
+        for n in ["one", "two"] {
+            write_file(&dir, "a.txt", &format!("{n}\n"));
+            git(cwd, &["stash", "push", "-q", "-m", n]);
+        }
+        let last_words = |stashes: Vec<StashEntry>| -> Vec<String> {
+            stashes.into_iter().map(|s| s.message.unwrap().rsplit(": ").next().unwrap().to_string()).collect()
+        };
+
+        let one = list_stashes(cwd).await.unwrap().remove(1);
+        assert!(one.message.as_deref().unwrap().contains("one"));
+        // Another stash created meanwhile (a terminal, another tool): "one" is stash@{2} now.
+        write_file(&dir, "a.txt", "three\n");
+        git(cwd, &["stash", "push", "-q", "-m", "three"]);
+
+        let err = stash_action(cwd, "drop", &one.reference, one.hash.as_deref()).await.unwrap_err();
+        assert_eq!(key(err), "git.stashMoved");
+        assert_eq!(last_words(list_stashes(cwd).await.unwrap()), ["three", "two", "one"]);
+
+        let fresh = list_stashes(cwd).await.unwrap().into_iter().find(|s| s.hash == one.hash).unwrap();
+        stash_action(cwd, "pop", &fresh.reference, fresh.hash.as_deref()).await.unwrap();
+        assert_eq!(last_words(list_stashes(cwd).await.unwrap()), ["three", "two"]);
+    }
+
+    #[tokio::test]
+    async fn stash_patch_keeps_an_accented_file_name_unquoted() {
+        let dir = repo("stash-patch");
+        let cwd = &dir.0;
+        write_file(&dir, "café.txt", "a\n");
+        write_file(&dir, "plain.txt", "a\n");
+        git(cwd, &["add", "."]);
+        git(cwd, &["commit", "-q", "-m", "initial"]);
+        write_file(&dir, "café.txt", "b\n");
+        write_file(&dir, "plain.txt", "b\n");
+        git(cwd, &["stash", "push", "-q"]);
+
+        // One diff per file, as splitPatchByFile (TS) cuts the patch.
+        let patch = get_stash_patch(cwd, "stash@{0}").await.unwrap();
+        let files: Vec<&str> = patch.split("diff --git ").filter(|file| !file.is_empty()).collect();
+        assert_eq!(files.len(), 2);
+        assert!(files[0].starts_with("a/café.txt b/café.txt"), "{patch}");
+        assert!(files[0].contains("+b") && !files[0].contains("plain.txt"));
+        assert!(files[1].starts_with("a/plain.txt b/plain.txt"));
+    }
+
+    // --- .gitignore ---
+
+    fn is_ignored(cwd: &Path, path: &str) -> bool {
+        git_may_fail(cwd, &["check-ignore", "-q", "--", path])
+    }
+
+    // check-ignore matches names, existing or not: * and ? cannot even be file names on Windows.
+    #[test]
+    fn ignores_exactly_the_named_file_glob_characters_and_all() {
+        let dir = plain_repo("ignore-glob");
+        // What toIgnorePattern (renderer) writes for file[1].txt, a*b.txt, #notes.txt and q?.txt.
+        let patterns = [r"/file\[1\].txt", r"/a\*b.txt", "/#notes.txt", r"/q\?.txt"].map(String::from);
+        assert!(add_to_git_ignore(&text(&dir.0), &patterns).success);
+        let cwd = &dir.0;
+        assert!(is_ignored(cwd, "file[1].txt"));
+        assert!(!is_ignored(cwd, "file1.txt"));
+        assert!(is_ignored(cwd, "a*b.txt"));
+        assert!(!is_ignored(cwd, "aXb.txt"));
+        assert!(is_ignored(cwd, "#notes.txt"));
+        assert!(is_ignored(cwd, "q?.txt"));
+        assert!(!is_ignored(cwd, "qq.txt"));
+    }
+
+    #[test]
+    fn still_turns_windows_separators_into_slashes() {
+        let dir = plain_repo("ignore-sep");
+        add_to_git_ignore(&text(&dir.0), &[r"logs\app.log".to_string()]);
+        assert!(is_ignored(&dir.0, "logs/app.log"));
+    }
+
+    #[test]
+    fn refuses_a_pattern_with_a_line_break_and_adds_a_plain_one() {
+        let dir = plain_repo("ignore-plain");
+        let cwd = text(&dir.0);
+        assert!(!add_to_git_ignore(&cwd, &["a.log\n!secret.env".to_string()]).success);
+        assert!(!Path::new(&dir.path(".gitignore")).exists());
+        let added = add_to_git_ignore(&cwd, &["a.log".to_string()]);
+        assert!(added.success);
+        assert_eq!(added.message, serde_json::to_value(msg!("git.gitignoreAdded", "a.log")).unwrap());
+        assert_eq!(read_file(&dir, ".gitignore"), "a.log\n");
+    }
+
+    #[test]
+    fn refuses_a_gitignore_that_links_out_of_the_repo_leaving_its_target_alone() {
+        let dir = plain_repo("ignore-link");
+        let outside = TempDir::new("outside");
+        let target = outside.path("gitconfig");
+        fs::write(&target, "keep\n").unwrap();
+        if !link_file(&target, &dir.path(".gitignore")) {
+            return; // file symlinks need extra rights on Windows
+        }
+        assert!(!add_to_git_ignore(&text(&dir.0), &["*.log".to_string()]).success);
+        assert_eq!(fs::read_to_string(&target).unwrap(), "keep\n");
+    }
+
+    #[test]
+    fn does_not_create_the_missing_target_of_a_gitignore_link() {
+        let dir = plain_repo("ignore-missing");
+        let outside = TempDir::new("outside");
+        let target = outside.path("missing");
+        if !link_file(&target, &dir.path(".gitignore")) {
+            return;
+        }
+        assert!(!add_to_git_ignore(&text(&dir.0), &["*.log".to_string()]).success);
+        assert!(!Path::new(&target).exists());
+    }
+
+    // --- repository files ---
+
+    #[tokio::test]
+    async fn refuses_an_ignored_file_reached_by_its_short_name() {
+        if !cfg!(windows) {
+            return; // Windows gives long names an 8.3 alias that .gitignore does not list.
+        }
+        let dir = plain_repo("short-name");
+        write_file(&dir, ".gitignore", "*.local\n");
+        write_file(&dir, "secret.env.local", "TOKEN=1\n");
+        if !Path::new(&dir.path("SECRET~1.LOC")).exists() {
+            return; // short names off on this volume
+        }
+        assert_eq!(key(read_file_for_agent(&text(&dir.0), "SECRET~1.LOC").await.unwrap_err()), "git.agentReadIgnored");
+    }
+
+    #[tokio::test]
+    async fn refuses_a_file_too_large_to_hold_in_memory() {
+        let dir = plain_repo("too-large");
+        fs::write(dir.path("dump.sql"), vec![b'a'; 11 * 1024 * 1024]).unwrap();
+        let err = read_file_for_agent(&text(&dir.0), "dump.sql").await.unwrap_err();
+        assert_eq!(err, msg!("git.agentReadTooLarge", "dump.sql", 10).into());
+    }
+
+    #[tokio::test]
+    async fn lists_non_ascii_names_and_leading_spaces_as_they_are() {
+        let dir = plain_repo("list-files");
+        write_file(&dir, "café.txt", "x\n");
+        write_file(&dir, " lead.txt", "x\n");
+        git(&dir.0, &["add", "-A"]);
+        git(&dir.0, &["commit", "-q", "-m", "initial"]);
+        write_file(&dir, "nova ação.txt", "y\n");
+        let mut files = list_repo_files(&dir.0, None).await.unwrap();
+        files.sort();
+        assert_eq!(files, [" lead.txt", "café.txt", "nova ação.txt"]);
+    }
+
+    #[test]
+    fn read_and_write_refuse_the_git_internals() {
+        let dir = plain_repo("git-internals");
+        let cwd = text(&dir.0);
+        assert_eq!(key(read_repo_file(&cwd, ".git/config").unwrap_err()), "paths.insideGitDir");
+        assert_eq!(key(write_repo_file(&cwd, "src/../.git/hooks/pre-commit", "x").unwrap_err()), "paths.insideGitDir");
+        assert!(!Path::new(&dir.path(".git/hooks/pre-commit")).exists());
+    }
+
+    #[test]
+    fn write_refuses_a_link_to_a_missing_folder_out_of_the_repo_without_creating_it() {
+        let dir = plain_repo("missing-link");
+        let outside = TempDir::new("outside");
+        let missing = outside.path("missing");
+        link_dir(&missing, &dir.path("leak"));
+        assert_eq!(key(write_repo_file(&text(&dir.0), "leak/x.txt", "x").unwrap_err()), "paths.outsideRepo");
+        assert!(!Path::new(&missing).exists());
+    }
+
+    #[test]
+    fn reads_a_file_inside_the_repo_and_refuses_a_link_that_leaves_it() {
+        let dir = repo("read-link");
+        commit_file(&dir.0, "a.txt", "a\n", "initial");
+        let cwd = text(&dir.0);
+        assert_eq!(read_repo_file(&cwd, "a.txt").unwrap(), "a\n");
+        let outside = TempDir::new("outside");
+        fs::write(outside.path("secret.txt"), "secret").unwrap();
+        link_dir(&text(&outside.0), &dir.path("leak"));
+        assert_eq!(key(read_repo_file(&cwd, "leak/secret.txt").unwrap_err()), "paths.outsideRepo");
+    }
+
+    #[tokio::test]
+    async fn shell_does_not_open_or_reveal_a_file_reached_through_a_link_out_of_the_repo() {
+        let dir = plain_repo("shell-link");
+        let (ctx, _) = Ctx::for_test(dir.0.clone());
+        let outside = TempDir::new("outside");
+        fs::write(outside.path("run.cmd"), "x").unwrap();
+        link_dir(&text(&outside.0), &dir.path("leak"));
+        let cwd = text(&dir.0);
+        assert_eq!(key(open_path(&ctx, &cwd, "leak/run.cmd").await.unwrap_err()), "paths.outsideRepo");
+        assert_eq!(key(open_path(&ctx, &cwd, "leak/gone.txt").await.unwrap_err()), "paths.outsideRepo");
+        assert_eq!(key(show_item_in_folder(&ctx, &cwd, "leak/run.cmd").await.unwrap_err()), "paths.outsideRepo");
+    }
+
+    // --- locateFileInHistory ---
+
+    /// A clone of a bare remote, with base.txt pushed to origin/main.
+    struct Published {
+        _root: TempDir,
+        local: PathBuf,
+    }
+
+    fn published() -> Published {
+        let root = TempDir::new("locate");
+        let (remote, local) = (root.path("remote.git"), root.path("local"));
+        git(&root.0, &["init", "-q", "--bare", "-b", "main", &remote]);
+        git(&root.0, &["clone", "-q", &remote, &local]);
+        let local = PathBuf::from(local);
+        git(&local, &["config", "user.name", "Test"]);
+        git(&local, &["config", "user.email", "test@example.com"]);
+        git(&local, &["config", "commit.gpgsign", "false"]);
+        git(&local, &["checkout", "-q", "-B", "main"]);
+        commit_file(&local, "base.txt", "base\n", "base");
+        git(&local, &["push", "-q", "-u", "origin", "main"]);
+        Published { _root: root, local }
+    }
+
+    async fn locate(cwd: &Path, path: &str) -> FileHistoryLocation {
+        locate_file_in_history(&text(cwd), path).await.unwrap()
+    }
+
+    fn summaries(info: &FileHistoryLocation) -> Vec<&str> {
+        info.local_commits.iter().map(|commit| commit.summary.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn locate_a_file_only_in_unpushed_commits_deleted_from_disk() {
+        let Published { local, .. } = &published();
+        commit_file(local, "big.sql", "dump\n", "add dump");
+        commit_file(local, "later.txt", "l\n", "later work");
+        git(local, &["rm", "-q", "big.sql"]);
+
+        let info = locate(local, "big.sql").await;
+        assert_eq!(info.upstream.as_deref(), Some("origin/main"));
+        assert_eq!(summaries(&info), ["add dump"]);
+        // "add dump" is the second commit ahead, so two undos get past it.
+        assert_eq!(info.undo_count, 2);
+        assert!(!info.on_remote);
+        assert!(!info.exists_on_disk);
+        assert!(!info.in_index);
+    }
+
+    #[tokio::test]
+    async fn locate_a_small_version_on_the_upstream_replaced_by_a_local_commit() {
+        let Published { local, .. } = &published();
+        commit_file(local, "backup.sql", "small\n", "small backup");
+        git(local, &["push", "-q"]);
+        commit_file(local, "backup.sql", "huge\n", "huge backup");
+
+        let info = locate(local, "backup.sql").await;
+        assert!(info.on_remote);
+        assert_eq!(summaries(&info), ["huge backup"]);
+        assert_eq!(info.undo_count, 1);
+    }
+
+    #[tokio::test]
+    async fn locate_the_fix_commit_that_only_removes_the_file_is_not_a_culprit() {
+        let Published { local, .. } = &published();
+        commit_file(local, "backup.sql", "small\n", "small backup");
+        git(local, &["push", "-q"]);
+        commit_file(local, "backup.sql", "huge\n", "huge backup");
+        // The flow: undo, stop tracking, commit the removal.
+        git(local, &["reset", "-q", "--soft", "HEAD~1"]);
+        git(local, &["rm", "-q", "--cached", "backup.sql"]);
+        git(local, &["commit", "-q", "-m", "stop tracking backup"]);
+
+        let info = locate(local, "backup.sql").await;
+        assert!(info.local_commits.is_empty());
+        assert_eq!(info.undo_count, 0);
+    }
+
+    #[tokio::test]
+    async fn locate_a_removal_on_top_does_not_hide_the_commit_that_added_it() {
+        let Published { local, .. } = &published();
+        commit_file(local, "big.sql", "dump\n", "add dump");
+        git(local, &["rm", "-q", "big.sql"]);
+        git(local, &["commit", "-q", "-m", "remove dump"]);
+
+        let info = locate(local, "big.sql").await;
+        // push would still send "add dump"
+        assert_eq!(summaries(&info), ["add dump"]);
+        assert_eq!(info.undo_count, 2);
+    }
+
+    #[tokio::test]
+    async fn locate_finds_a_file_added_and_removed_inside_a_merged_branch() {
+        let Published { local, .. } = &published();
+        git(local, &["checkout", "-q", "-b", "feature"]);
+        commit_file(local, "big.sql", "dump\n", "add dump");
+        git(local, &["rm", "-q", "big.sql"]);
+        git(local, &["commit", "-q", "-m", "remove dump"]);
+        commit_file(local, "more.txt", "x\n", "more feature work");
+        git(local, &["checkout", "-q", "main"]);
+        commit_file(local, "main.txt", "m\n", "main work");
+        git(local, &["merge", "-q", "--no-ff", "--no-edit", "feature"]);
+
+        let info = locate(local, "big.sql").await;
+        // The merge result never has the file, but push sends "add dump". It
+        // sits behind the merge, which is HEAD: one first-parent undo, not four.
+        assert_eq!(summaries(&info), ["add dump"]);
+        assert_eq!(info.undo_count, 1);
+    }
+
+    #[tokio::test]
+    async fn locate_finds_a_file_added_or_modified_by_the_merge_resolution_itself() {
+        for change in ["added", "modified"] {
+            let Published { local, .. } = &published();
+            if change == "modified" {
+                commit_file(local, "backup.sql", "small\n", "small backup");
+                git(local, &["push", "-q"]);
+            }
+            git(local, &["checkout", "-q", "-b", "feature"]);
+            commit_file(local, "base.txt", "feature\n", "feature work");
+            git(local, &["checkout", "-q", "main"]);
+            commit_file(local, "base.txt", "main\n", "main work");
+            assert!(!git_may_fail(local, &["merge", "--no-ff", "--no-edit", "feature"]));
+
+            // The rejected content exists only in the merge resolution, not in
+            // either parent's history. Later work also needs undoing to get past the merge.
+            fs::write(local.join("base.txt"), "resolved\n").unwrap();
+            git(local, &["add", "base.txt"]);
+            commit_file(local, "backup.sql", "large dump\n", "resolve merge with dump");
+            let merge_hash = git(local, &["rev-parse", "HEAD"]);
+            assert_eq!(git(local, &["rev-list", "--parents", "-1", "HEAD"]).split(' ').count(), 3);
+            commit_file(local, "later.txt", "later\n", "later work");
+
+            let info = locate(local, "backup.sql").await;
+            let hashes: Vec<&str> = info.local_commits.iter().map(|commit| commit.hash.as_str()).collect();
+            assert_eq!(hashes, [merge_hash.as_str()], "{change}");
+            assert_eq!(info.undo_count, 2, "{change}");
+            assert_eq!(info.on_remote, change == "modified");
+        }
+    }
+
+    #[tokio::test]
+    async fn locate_a_branch_pushed_without_upstream_counts_as_published() {
+        let Published { local, .. } = &published();
+        git(local, &["checkout", "-q", "-b", "topic"]);
+        commit_file(local, "big.sql", "dump\n", "add dump");
+        git(local, &["push", "-q", "origin", "topic"]);
+
+        let info = locate(local, "big.sql").await;
+        assert_eq!(info.upstream, None);
+        assert!(info.local_commits.is_empty());
+    }
+
+    #[tokio::test]
+    async fn locate_a_file_already_on_the_upstream() {
+        let Published { local, .. } = &published();
+        let info = locate(local, "base.txt").await;
+        assert!(info.local_commits.is_empty());
+        assert_eq!(info.undo_count, 0);
+        assert!(info.on_remote);
+        assert!(info.exists_on_disk);
+        assert!(info.in_index);
+    }
+
+    // --- repository scans and the base folder ---
+
+    #[test]
+    fn scan_stops_at_200_for_a_list_to_pick_from_and_finds_them_all_when_asked_to() {
+        let root = TempDir::new("scan");
+        for i in 0..205 {
+            root.dir(&format!("repo-{i}/.git"));
+        }
+        let root_path = text(&root.0);
+        assert_eq!(scan_for_repositories(&root_path, MAX_SCAN_DEPTH, MAX_RESULTS).len(), 200);
+        assert_eq!(scan_for_repositories(&root_path, 2, usize::MAX).len(), 205);
+    }
+
+    #[test]
+    fn inspect_finds_the_repositories_in_a_folder_and_leaves_no_write_probe_behind() {
+        let root = TempDir::new("base");
+        root.dir("acme/site/.git");
+        root.dir("notes");
+        let check = inspect_base_folder(&text(&root.0));
+        assert!(check.exists && !check.not_folder && check.writable && !check.is_repository);
+        assert_eq!(check.repositories, [root.path("acme/site")]);
+        let mut names: Vec<String> = fs::read_dir(&root.0).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["acme", "notes"]);
+    }
+
+    #[test]
+    fn inspect_checks_a_missing_folder_against_the_parent_it_would_be_created_in() {
+        let root = TempDir::new("base-missing");
+        let check = inspect_base_folder(&root.path("new/deeper"));
+        assert!(!check.exists && !check.not_folder && check.writable);
+        assert!(check.repositories.is_empty());
+    }
+
+    #[test]
+    fn inspect_refuses_a_file_and_a_folder_that_is_a_repository_itself() {
+        let root = TempDir::new("base-refuse");
+        fs::write(root.path("file.txt"), "").unwrap();
+        let file = inspect_base_folder(&root.path("file.txt"));
+        assert!(file.not_folder && !file.writable);
+        root.dir("repo/.git");
+        let repository = inspect_base_folder(&root.path("repo"));
+        assert!(repository.is_repository && repository.repositories.is_empty());
+    }
+
+    #[test]
+    fn creates_the_base_folder_with_its_parents() {
+        let root = TempDir::new("base-create");
+        create_base_folder(&root.path("a/b")).unwrap();
+        assert!(inspect_base_folder(&root.path("a/b")).exists);
+    }
 }
