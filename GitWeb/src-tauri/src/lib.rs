@@ -18,6 +18,7 @@ mod proc;
 mod process;
 mod recent_repos;
 mod remote;
+mod repo_organize;
 mod secrets;
 mod sensitive;
 mod settings;

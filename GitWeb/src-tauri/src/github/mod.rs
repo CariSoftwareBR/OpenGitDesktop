@@ -11,6 +11,7 @@ mod device_flow;
 pub mod inbox;
 mod issues;
 mod people;
+mod publish;
 mod pulls;
 pub mod repos;
 mod workflow_file;
@@ -43,6 +44,11 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
 
         "github:listUserRepos" => json(repos::list_user_repos(&gh()?).await?)?,
         "github:listRepositoryOwners" => json(repos::list_repository_owners(&gh()?).await?)?,
+        // The cwd comes first here: a repository is only ever published to github.com.
+        "github:publishRepository" => {
+            let gh = GitHub::new(ctx, publish::HOST);
+            json(publish::publish_repository(ctx, &gh, std::path::Path::new(&text(0)?), &args.get(1)?).await?)?
+        }
         "github:getForkSource" => json(repos::get_fork_source(&gh()?, &text(1)?, &text(2)?).await?)?,
         "github:forkRepository" => {
             let input: repos::ForkInput = args.get(3)?;

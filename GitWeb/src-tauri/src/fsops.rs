@@ -17,6 +17,17 @@ pub struct NodeError {
     message: String,
 }
 
+impl NodeError {
+    /// Node's error code ("ENOENT", "EBUSY"...), what the TS backend branched on.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
 fn node_code(err: &io::Error) -> &'static str {
     #[cfg(windows)]
     if let Some(raw) = err.raw_os_error() {

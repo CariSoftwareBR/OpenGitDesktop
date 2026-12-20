@@ -35,9 +35,7 @@ use crate::{bail, msg};
 
 /// An fsops error's Node code (what the TS branched on) and its message.
 fn node_parts(err: &NodeError) -> (String, String) {
-    let value = serde_json::to_value(err).unwrap_or_default();
-    let field = |key: &str| value[key].as_str().unwrap_or_default().to_string();
-    (field("code"), field("message"))
+    (err.code().to_string(), err.message().to_string())
 }
 
 fn fs_error(err: NodeError) -> AppError {

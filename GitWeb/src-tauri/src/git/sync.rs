@@ -517,9 +517,14 @@ async fn count_ahead_behind(cwd: &Path, left: &str, right: &str) -> AppResult<Op
     })
 }
 
+/// The first non-blank line of git's output.
+pub fn first_line(value: &str) -> Option<&str> {
+    value.split('\n').map(str::trim).find(|line| !line.is_empty())
+}
+
 /// The first non-blank line of git's output, else `fallback`.
 pub fn first_error_line(value: &str, fallback: Msg) -> Value {
-    match value.split('\n').map(str::trim).find(|line| !line.is_empty()) {
+    match first_line(value) {
         Some(line) => json!(line),
         None => json!(fallback),
     }

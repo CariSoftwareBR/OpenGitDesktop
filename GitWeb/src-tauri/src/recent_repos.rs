@@ -64,7 +64,7 @@ struct StoredFile {
     repos: Vec<StoredRepo>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct RepoMove {
     pub from: String,
     pub to: String,
