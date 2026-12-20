@@ -434,26 +434,11 @@ export interface LocalRebaseResult {
   commitCount: number
 }
 
-/** A user-created folder on the initial screen. Purely an organisation device. */
-export interface RepoGroup {
-  id: string
-  name: string
-  collapsed: boolean
-}
-
-export interface RecentRepository {
-  name: string
-  path: string
-  /** null = loose, in the "Sem pasta" section. */
-  groupId: string | null
-  /** Recomputed on every list(); never persisted. */
-  missing: boolean
-}
-
-export interface RecentReposData {
-  groups: RepoGroup[]
-  repos: RecentRepository[]
-}
+// The recents and their folders are defined in src-tauri/src/recent_repos.rs;
+// `cargo test` writes these from there.
+export type { RepoGroup } from './generated/RepoGroup'
+export type { RecentRepository } from './generated/RecentRepository'
+export type { RecentReposData } from './generated/RecentReposData'
 
 /**
  * A checkout git refused: because it would overwrite local changes

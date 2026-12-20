@@ -1,5 +1,8 @@
+mod app_data;
 mod fsops;
+mod ipc;
 mod process;
+mod recent_repos;
 mod secrets;
 
 use std::collections::HashMap;
@@ -68,19 +71,25 @@ fn uid() -> Option<u32> {
     None
 }
 
+/// Where settings, recents and saved logins live.
+pub(crate) fn user_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let app_data = app.path().config_dir().map_err(|err| err.to_string())?;
+    // Unpackaged only, as in the Electron build: another profile, say an empty
+    // one to go through the welcome screen without touching your own.
+    Ok(std::env::var("OGD_USER_DATA_DIR")
+        .ok()
+        .filter(|dir| tauri::is_dev() && !dir.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| app_data.join(USER_DATA_DIR)))
+}
+
 /// Everything the Node-shaped backend reads once at startup: `process`, `os`
 /// and Electron's `app.getPath`.
 #[tauri::command]
 fn runtime_info(app: AppHandle) -> Result<Runtime, String> {
     let paths = app.path();
     let app_data = paths.config_dir().map_err(|err| err.to_string())?;
-    // Unpackaged only, as in the Electron build: another profile, say an empty
-    // one to go through the welcome screen without touching your own.
-    let user_data = std::env::var("OGD_USER_DATA_DIR")
-        .ok()
-        .filter(|dir| tauri::is_dev() && !dir.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| app_data.join(USER_DATA_DIR));
+    let user_data = user_data_dir(&app)?;
     Ok(Runtime {
         platform: platform(),
         arch: arch(),
@@ -130,6 +139,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             runtime_info,
+            ipc::ipc,
             process::process_spawn,
             process::process_kill,
             fsops::fs_read_file,

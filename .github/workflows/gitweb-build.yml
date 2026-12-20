@@ -98,6 +98,19 @@ jobs:
       - name: Test
         run: npm test
 
+      # The Rust backend's tests. They also rewrite src/shared/generated (the
+      # IPC types the UI imports), which must match what was committed.
+      - name: Test (Rust)
+        shell: bash
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          stale="$(git status --porcelain -- src/shared/generated)"
+          if [ -n "$stale" ]; then
+            echo "::error::src/shared/generated is out of date: run cargo test in GitWeb/src-tauri and commit it."
+            echo "$stale"
+            exit 1
+          fi
+
       # The updater artifacts need the signing key, which PRs (forks
       # included) never see: they are left out here, and only here.
       - name: Build and package

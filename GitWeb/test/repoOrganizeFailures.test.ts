@@ -24,14 +24,12 @@ vi.mock('fs/promises', async (importOriginal) => {
   }
 })
 
-const recents = { failWrite: false, file: undefined as unknown }
-vi.mock('../src/main/appDataStore', () => ({
-  readJson: vi.fn(async (_name: string, fallback: unknown) => recents.file ?? fallback),
-  writeJson: vi.fn(async () => undefined),
-  updateJson: vi.fn(async (_name: string, fallback: unknown, updater: (current: unknown) => unknown) => {
+const recents = { failWrite: false }
+vi.mock('../src/main/recentRepositories', () => ({
+  listRecentRepositories: vi.fn(async () => ({ groups: [], repos: [] })),
+  moveRecentRepositories: vi.fn(async () => {
     if (recents.failWrite) throw new Error('EPERM: recent-repos.json')
-    recents.file = await updater(recents.file ?? fallback)
-    return recents.file
+    return { groups: [], repos: [] }
   })
 }))
 
@@ -56,7 +54,7 @@ describe('when moving goes wrong', () => {
   beforeEach(() => {
     root = resolve(mkdtempSync(join(tmpdir(), 'ogd-organize-fail-')))
     Object.assign(lock, { whenLeavingAside: false, alsoOnTheWayBack: false, original: '' })
-    Object.assign(recents, { failWrite: false, file: undefined })
+    recents.failWrite = false
   })
 
   afterEach(() => {

@@ -3,26 +3,21 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RecentReposData } from '../src/shared/git'
 
 vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
 vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
 
-// Recents kept in memory, so the test exercises the real merge logic without Electron's userData.
-const files = new Map<string, unknown>()
-vi.mock('../src/main/appDataStore', () => ({
-  readJson: vi.fn(async (name: string, fallback: unknown) => files.get(name) ?? fallback),
-  writeJson: vi.fn(async (name: string, value: unknown) => void files.set(name, value)),
-  updateJson: vi.fn(async (name: string, fallback: unknown, updater: (current: unknown) => unknown) => {
-    const next = await updater(files.get(name) ?? fallback)
-    files.set(name, next)
-    return next
-  })
+// The recents live in the Rust backend (tested there); here only what is handed to them.
+const recents = vi.hoisted(() => ({
+  moveRecentRepositories: vi.fn(
+    async (_moves: { from: string; to: string }[]): Promise<RecentReposData> => ({ groups: [], repos: [] })
+  ),
+  listRecentRepositories: vi.fn(async (): Promise<RecentReposData> => ({ groups: [], repos: [] }))
 }))
+vi.mock('../src/main/recentRepositories', () => recents)
 
 const { applyReorganization, planReorganization, reorganizeRepositories } = await import('../src/main/repoOrganize')
-const { addRecentRepositories, createRepoGroup, moveRecentRepositories, setRepoGroup } = await import(
-  '../src/main/recentRepositories'
-)
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -51,7 +46,7 @@ describe('reorganizing repositories', () => {
     // The spelling git reports: tmpdir() can be an 8.3 name (Windows runners) or
     // go through a symlink (/var → /private/var on macOS).
     root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ogd-organize-')))
-    files.clear()
+    recents.moveRecentRepositories.mockClear()
   })
 
   afterEach(() => {
@@ -415,39 +410,15 @@ describe('reorganizing repositories', () => {
     }
   }, 15000)
 
-  it('updates the recents in place, keeping their order and group', async () => {
+  it('hands the moves to the recents and returns what they became', async () => {
     const site = repo('site', 'https://github.com/acme/site.git')
-    const api = repo('api', 'https://github.com/acme/api.git')
-    await addRecentRepositories([api, site])
-    const data = await createRepoGroup('Work')
-    await setRepoGroup(site, data.groups[0].id)
-
-    const { moved } = await applyReorganization(root, [
-      { from: site, to: join(root, 'acme', 'site') },
-      { from: api, to: join(root, 'acme', 'api') }
-    ])
-    const recent = await moveRecentRepositories(moved)
-
-    expect(recent.repos.map((entry) => entry.path)).toEqual([join(root, 'acme', 'api'), join(root, 'acme', 'site')])
-    expect(recent.repos[1].groupId).toBe(data.groups[0].id)
-    expect(recent.repos.every((entry) => !entry.missing)).toBe(true)
-  })
-
-  it('updates descendant recents without losing their order or groups, or matching sibling prefixes', async () => {
-    const site = repo('site', 'https://github.com/acme/site.git')
-    const child = repo('site/nested/child')
-    const sibling = repo('site-other')
-    await addRecentRepositories([child, site, sibling])
-    const data = await createRepoGroup('Work')
-    await setRepoGroup(child, data.groups[0].id)
+    const updated: RecentReposData = { groups: [], repos: [{ name: 'site', path: join(root, 'acme', 'site'), groupId: null, missing: false }] }
+    recents.moveRecentRepositories.mockResolvedValueOnce(updated)
 
     const result = await reorganizeRepositories(root, [{ from: site, to: join(root, 'acme', 'site') }])
 
-    expect(result.recent.repos.map((entry) => entry.path)).toEqual([
-      join(root, 'acme', 'site', 'nested', 'child'), join(root, 'acme', 'site'), sibling
-    ])
-    expect(result.recent.repos[0].name).toBe('child')
-    expect(result.recent.repos[0].groupId).toBe(data.groups[0].id)
-    expect(result.recent.repos.every((entry) => !entry.missing)).toBe(true)
+    expect(recents.moveRecentRepositories).toHaveBeenCalledWith(result.moved)
+    expect(result.moved).toEqual([{ from: site, to: join(root, 'acme', 'site') }])
+    expect(result.recent).toEqual(updated)
   })
 })

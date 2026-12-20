@@ -30,6 +30,10 @@ base64 = "0.22"
 getrandom = "0.2"
 trash = "5"
 
+[dev-dependencies]
+# Writes the TypeScript twins of the IPC types (src/shared/generated) on `cargo test`.
+ts-rs = "11"
+
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading"] }

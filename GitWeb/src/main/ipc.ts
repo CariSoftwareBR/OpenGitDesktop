@@ -116,17 +116,6 @@ import type {
   WorkflowRunFilter
 } from '../shared/github'
 import { openDirectoryDialog } from './dialogs'
-import {
-  addRecentRepositories,
-  addRecentRepository,
-  createRepoGroup,
-  deleteRepoGroup,
-  listRecentRepositories,
-  removeRecentRepository,
-  renameRepoGroup,
-  setRepoGroup,
-  setRepoGroupCollapsed
-} from './recentRepositories'
 import { scanForRepositories } from './repoScan'
 import { createBaseFolder, inspectBaseFolder, suggestBaseFolder } from './baseFolder'
 import { planReorganization, reorganizeRepositories } from './repoOrganize'
@@ -593,20 +582,7 @@ export function registerIpcHandlers(): void {
       if (!event.sender.isDestroyed()) event.sender.send('repoOrganize:progress', progress)
     })
   )
-  handle('recentRepos:list', () => listRecentRepositories())
-  handle('recentRepos:add', (_e, path: string) => addRecentRepository(path))
-  handle('recentRepos:addMany', (_e, paths: string[]) => addRecentRepositories(paths))
-  handle('recentRepos:remove', (_e, path: string) => removeRecentRepository(path))
-
-  handle('recentRepos:createGroup', (_e, name: string) => createRepoGroup(name))
-  handle('recentRepos:renameGroup', (_e, id: string, name: string) => renameRepoGroup(id, name))
-  handle('recentRepos:deleteGroup', (_e, id: string) => deleteRepoGroup(id))
-  handle('recentRepos:setRepoGroup', (_e, path: string, groupId: string | null) =>
-    setRepoGroup(path, groupId)
-  )
-  handle('recentRepos:setGroupCollapsed', (_e, id: string, collapsed: boolean) =>
-    setRepoGroupCollapsed(id, collapsed)
-  )
+  // recentRepos:* are served by the Rust backend: src-tauri/src/recent_repos.rs.
 
   handle('settings:get', () => getSettings())
   handle('settings:setLastRepositoryPath', (_e, path: string | null) => setLastRepositoryPath(path))

@@ -127,10 +127,22 @@ export const ipcMain = {
   }
 }
 
+/**
+ * A channel already moved to the Rust backend (src-tauri/src/ipc.rs). Its
+ * errors arrive as text and are rethrown as Error, as a TypeScript handler's were.
+ */
+export async function invokeRust<T>(channel: string, ...args: unknown[]): Promise<T> {
+  try {
+    return await invoke<T>('ipc', { channel, args })
+  } catch (err) {
+    throw err instanceof Error ? err : new Error(String(err))
+  }
+}
+
 export const ipcRenderer = {
   async invoke(channel: string, ...args: unknown[]): Promise<unknown> {
     const handler = handlers.get(channel)
-    if (!handler) throw new Error(`No handler registered for '${channel}'`)
+    if (!handler) return invokeRust(channel, ...args)
     return clone(await handler({ sender: webContents }, ...clone(args)))
   },
   on(channel: string, listener: RendererListener): void {
