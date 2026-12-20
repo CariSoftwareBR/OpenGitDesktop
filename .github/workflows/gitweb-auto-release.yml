@@ -202,7 +202,7 @@ jobs:
       # Routing them through Actions artifacts instead once ran out the
       # storage quota and published a release with no assets at all.
       - name: Build, sign and upload
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
