@@ -814,7 +814,7 @@ function NewPullRequestWizard({
                     checked={branchMode === 'current'}
                     onChange={() => setBranchMode('current')}
                     disabled={!currentBranch}
-                    className="mt-2.5 size-4 shrink-0 accent-command-blue"
+                    className="file-check mt-2.5"
                   />
                   <span className="empty-medallion size-9 shrink-0">
                     <GitBranch size={16} aria-hidden />
@@ -837,7 +837,7 @@ function NewPullRequestWizard({
                     name="pr-branch-mode"
                     checked={branchMode === 'new'}
                     onChange={() => setBranchMode('new')}
-                    className="mt-2.5 size-4 shrink-0 accent-command-blue"
+                    className="file-check mt-2.5"
                   />
                   <span className="empty-medallion size-9 shrink-0">
                     <GitBranchPlus size={16} aria-hidden />
