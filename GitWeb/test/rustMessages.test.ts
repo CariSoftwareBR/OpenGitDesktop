@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { getMessages, type Locale } from '../src/shared/i18n'
 
 // The Rust backend names catalog messages with msg!("path.under.main", args…)
-// and src/main/desktop.ts renders them. A path that does not exist, or a
+// and the frontend renders them. A path that does not exist, or a
 // different number of arguments, would reach the user as a bare key.
 
 const SRC = join(__dirname, '..', 'src-tauri', 'src')

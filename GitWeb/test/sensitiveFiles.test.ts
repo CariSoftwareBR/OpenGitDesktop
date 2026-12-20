@@ -1,8 +1,4 @@
-import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { redactSensitiveText, scanForSensitive, sensitiveFileKind, sensitiveLineKind } from '../src/shared/sensitiveFiles'
 
 // Fake secrets are assembled at runtime so no literal in this file looks like
@@ -23,12 +19,6 @@ const fake = {
   slackHook: 'https://hooks.slack' + '.com/services/' + 'T0A1B2C3D/B4E5F6G7H/' + 'q1W2e3R4t5Y6u7I8o9P0aSdF'
 }
 /* oxlint-enable no-useless-concat */
-
-vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() }, app: { getPath: () => tmpdir() } }))
-vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
-vi.mock('../src/main/settings', () => ({
-  getSettings: vi.fn(async () => ({ sensitiveCheck: true, sensitiveCheckMode: 'block' }))
-}))
 
 describe('sensitiveFileKind', () => {
   it('flags env files but not their templates', () => {
@@ -126,47 +116,6 @@ describe('scanForSensitive', () => {
       { path: 'a.ts', kind: 'awsKey', line: 1 },
       { path: 'new.txt', kind: 'privateKey', line: 2 }
     ])
-  })
-})
-
-describe('scanSensitive in a real repository', () => {
-  it('sees staged files, and new files only in the "all" scope', async () => {
-    const { scanSensitive, assertNoBlockedSensitive } = await import('../src/main/sensitiveScan')
-    const repo = mkdtempSync(join(tmpdir(), 'ogd-sensitive-'))
-    try {
-      const git = (...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
-      git('init', '-q')
-      writeFileSync(join(repo, '.env'), 'DB_URL=postgres://localhost\n')
-      mkdirSync(join(repo, 'src'))
-      writeFileSync(join(repo, 'src', 'client.ts'), `export const key = "${fake.openai}"\n`)
-      git('add', '.env')
-
-      expect(await scanSensitive(repo, 'staged')).toEqual({ findings: [{ path: '.env', kind: 'envFile' }], truncated: false })
-      expect(await scanSensitive(repo, 'all')).toEqual({
-        findings: [
-          { path: '.env', kind: 'envFile' },
-          { path: 'src/client.ts', kind: 'openaiKey', line: 1 }
-        ],
-        truncated: false
-      })
-      // A new file over the read cap: its name still counts, its content is
-      // unread, and the result says the scan was partial.
-      writeFileSync(join(repo, 'src', 'big.txt'), 'x'.repeat(600 * 1024))
-      expect((await scanSensitive(repo, 'all')).truncated).toBe(true)
-      rmSync(join(repo, 'src', 'big.txt'))
-      await expect(assertNoBlockedSensitive(repo)).rejects.toThrow('.env')
-
-      git('reset', '-q')
-      await expect(assertNoBlockedSensitive(repo)).resolves.toBeUndefined()
-
-      // Concluding a merge is never blocked: what it records is already in both histories.
-      git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'base')
-      git('add', '.env')
-      writeFileSync(join(repo, '.git', 'MERGE_HEAD'), `${git('rev-parse', 'HEAD')}\n`)
-      await expect(assertNoBlockedSensitive(repo)).resolves.toBeUndefined()
-    } finally {
-      rmSync(repo, { recursive: true, force: true })
-    }
   })
 })
 

@@ -5,11 +5,6 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toIgnorePattern } from '../src/renderer/src/lib/path'
 
-vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
-vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
-
-const { addToGitIgnore, listStashes, popStash, dropStash } = await import('../src/main/gitProcess')
-
 const github = { getPullRequest: vi.fn(), mergePullRequest: vi.fn(async () => undefined), listPullRequests: vi.fn(async () => []) }
 vi.stubGlobal('window', { api: { github, git: {} } })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
@@ -44,8 +39,8 @@ afterEach(() => {
 
 describe('toIgnorePattern', () => {
   // check-ignore matches names, existing or not: * and ? cannot even be file names on Windows.
-  it('ignores exactly the named file, glob characters and all', async () => {
-    await addToGitIgnore(repo, ['file[1].txt', 'a*b.txt', '#notes.txt', 'q?.txt'].map(toIgnorePattern))
+  it('ignores exactly the named file, glob characters and all', () => {
+    writeFileSync(join(repo, '.gitignore'), ['file[1].txt', 'a*b.txt', '#notes.txt', 'q?.txt'].map(toIgnorePattern).join('\n') + '\n')
     expect(isIgnored(repo, 'file[1].txt')).toBe(true)
     expect(isIgnored(repo, 'file1.txt')).toBe(false)
     expect(isIgnored(repo, 'a*b.txt')).toBe(true)
@@ -53,38 +48,6 @@ describe('toIgnorePattern', () => {
     expect(isIgnored(repo, '#notes.txt')).toBe(true)
     expect(isIgnored(repo, 'q?.txt')).toBe(true)
     expect(isIgnored(repo, 'qq.txt')).toBe(false)
-  })
-
-  it('still turns Windows separators into /', async () => {
-    await addToGitIgnore(repo, ['logs\\app.log'])
-    expect(isIgnored(repo, 'logs/app.log')).toBe(true)
-  })
-})
-
-describe('stash actions', () => {
-  beforeEach(() => {
-    writeFileSync(join(repo, 'a.txt'), 'base\n')
-    git(repo, 'add', 'a.txt')
-    git(repo, 'commit', '-q', '-m', 'base')
-    for (const n of ['one', 'two']) {
-      writeFileSync(join(repo, 'a.txt'), `${n}\n`)
-      git(repo, 'stash', 'push', '-q', '-m', n)
-    }
-  })
-
-  it('refuses when stash@{n} names another stash by now, and runs when it does not', async () => {
-    const [, one] = await listStashes(repo)
-    expect(one.message).toContain('one')
-    // Another stash created meanwhile (a terminal, another tool): "one" is stash@{2} now.
-    writeFileSync(join(repo, 'a.txt'), 'three\n')
-    git(repo, 'stash', 'push', '-q', '-m', 'three')
-
-    await expect(dropStash(repo, one.ref, one.hash)).rejects.toThrow()
-    expect((await listStashes(repo)).map((s) => s.message.split(': ').pop())).toEqual(['three', 'two', 'one'])
-
-    const fresh = (await listStashes(repo)).find((s) => s.hash === one.hash)
-    await popStash(repo, fresh?.ref ?? '', fresh?.hash)
-    expect((await listStashes(repo)).map((s) => s.message.split(': ').pop())).toEqual(['three', 'two'])
   })
 })
 
