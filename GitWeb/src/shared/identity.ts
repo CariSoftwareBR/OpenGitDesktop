@@ -42,10 +42,6 @@ export interface IdentityOverview {
   repo: RepoIdentity | null
 }
 
-// Defined by the Rust backend (src-tauri/src/identity.rs), which applies it too.
-export { MAX_IDENTITY_PROFILES } from './generated/constants'
-import { MAX_IDENTITY_PROFILES } from './generated/constants'
-
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+$/
 
 export function isValidEmail(email: string): boolean {
@@ -55,54 +51,6 @@ export function isValidEmail(email: string): boolean {
 /** Git rejects a name made only of characters it strips (`<`, `>`, newlines). */
 export function isValidName(name: string): boolean {
   return /[^\s<>]/.test(name) && !/[<>\n]/.test(name)
-}
-
-/** The address GitHub links to an account without exposing a real e-mail. */
-export function githubNoreplyEmail(id: number, login: string): string {
-  return `${id}+${login}@users.noreply.github.com`
-}
-
-/**
- * The folder as includeIf wants it: forward slashes and a trailing slash, which
- * makes the match cover every repository below it, not only the folder itself.
- */
-export function gitdirPattern(folder: string): string {
-  const forward = folder.trim().replace(/\\/g, '/').replace(/\/+$/, '')
-  return `${forward}/`
-}
-
-/**
- * The global-config key for a profile's folder. Case-insensitive on Windows
- * and macOS, whose file systems are, so `c:\github\acme` still matches a
- * profile saved as `C:\Github\Acme`.
- */
-export function includeIfKey(folder: string, platform: string): string {
-  const condition = platform === 'win32' || platform === 'darwin' ? 'gitdir/i' : 'gitdir'
-  return `includeIf.${condition}:${gitdirPattern(folder)}.path`
-}
-
-function cleanText(value: unknown, max: number): string {
-  return typeof value === 'string' ? value.trim().slice(0, max) : ''
-}
-
-/** Drops malformed entries (hand-edited settings, an older shape) instead of breaking the tab. */
-export function sanitizeProfiles(value: unknown): IdentityProfile[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const result: IdentityProfile[] = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue
-    const raw = item as Record<string, unknown>
-    const id = cleanText(raw.id, 64)
-    const name = cleanText(raw.name, 200)
-    const email = cleanText(raw.email, 320)
-    if (!id || seen.has(id) || !isValidName(name) || !isValidEmail(email)) continue
-    const account = cleanText(raw.account, 200) || null
-    const folder = cleanText(raw.folder, 1000) || null
-    seen.add(id)
-    result.push({ id, account, folder, name, email })
-  }
-  return result.slice(0, MAX_IDENTITY_PROFILES)
 }
 
 function sameAccount(a: string, b: string): boolean {

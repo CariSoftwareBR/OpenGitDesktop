@@ -23,14 +23,9 @@ use crate::sensitive::{finding_paths, scan_for_sensitive, ExtraFile, SensitiveFi
 /// The project's co-author identity: the GitHub no-reply address of
 /// CariSoftwareBRDev, the CariSoftwareBR project account (an organization
 /// can't be a co-author). GitHub links the credit to that profile without
-/// exposing any real e-mail address.
-macro_rules! project_co_author {
-    () => {
-        "OpenGitDesktop <347057149+CariSoftwareBRDev@users.noreply.github.com>"
-    };
-}
-pub const PROJECT_CO_AUTHOR: &str = project_co_author!();
-pub const PROJECT_CO_AUTHOR_TRAILER: &str = concat!("Co-authored-by: ", project_co_author!());
+/// exposing any real e-mail address. The UI shows it in the settings.
+pub const PROJECT_CO_AUTHOR_TRAILER: &str =
+    "Co-authored-by: OpenGitDesktop <347057149+CariSoftwareBRDev@users.noreply.github.com>";
 
 /// `source` for resolve_case_collision: keep what is on disk now.
 pub const CASE_COLLISION_DISK_SOURCE: &str = ":disk";
@@ -1237,7 +1232,6 @@ mod tests {
     #[test]
     fn co_author_credits_only_the_project() {
         assert!(PROJECT_CO_AUTHOR_TRAILER.starts_with("Co-authored-by: OpenGitDesktop <"));
-        assert_eq!(PROJECT_CO_AUTHOR_TRAILER, format!("Co-authored-by: {PROJECT_CO_AUTHOR}"));
         assert!(!PROJECT_CO_AUTHOR_TRAILER.to_lowercase().contains("paulocarinhena"));
     }
 
@@ -1247,7 +1241,7 @@ mod tests {
         write(&dir.0, "a.txt", "a\n");
         git(&dir.0, &["add", "a.txt"]);
         commit("Add a", &with_project_co_author("Why a exists."), &dir.0, None, no_guard).await.unwrap();
-        assert_eq!(git(&dir.0, &["log", "-1", "--format=%(trailers:key=Co-authored-by,valueonly)"]), PROJECT_CO_AUTHOR);
+        assert_eq!(git(&dir.0, &["log", "-1", "--format=%(trailers:key=Co-authored-by,valueonly)"]), PROJECT_CO_AUTHOR_TRAILER.trim_start_matches("Co-authored-by: "));
     }
 
     // --- with real repositories: a bare remote, and two clones of it ---

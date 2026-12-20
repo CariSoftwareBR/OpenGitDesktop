@@ -465,28 +465,6 @@ export function parseWorktreeConflict(message: string): { branch: string; path: 
 }
 
 /**
- * Files listed under git's "would be overwritten by checkout:" headers (tracked
- * changes and untracked files alike), or null when the failure is something
- * else. Expects git's untranslated output — the caller runs it with LC_ALL=C.
- */
-export function parseCheckoutBlockers(stderr: string): string[] | null {
-  const files: string[] = []
-  let inList = false
-  let matched = false
-  for (const line of stderr.split(/\r?\n/)) {
-    if (/would be overwritten by checkout:\s*$/.test(line)) {
-      inList = true
-      matched = true
-    } else if (inList && line.startsWith('\t')) {
-      files.push(line.trim())
-    } else {
-      inList = false
-    }
-  }
-  return matched ? files : null
-}
-
-/**
  * Branch a stash was made on, from git's own subject: "On <branch>: <message>"
  * or "WIP on <branch>: <hash> <subject>". Null for anything else.
  */

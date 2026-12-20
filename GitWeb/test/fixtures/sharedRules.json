@@ -1,5 +1,5 @@
 {
-  "_comment": "Rules the UI (src/shared, TypeScript) and the backend (src-tauri, Rust) both apply. test/sharedRules.test.ts and src-tauri/src/shared_rules.rs run every case: change a rule in one language and these fail until the other matches.",
+  "_comment": "Rules of the backend (src-tauri, Rust): src-tauri/src/shared_rules.rs runs every case. test/sharedRules.test.ts runs the cases of the rules the UI (src/shared, TypeScript) applies too: change one of those in one language and these fail until the other matches.",
   "isValidEmail": [
     ["ana@example.com", true],
     ["  ana@example.com  ", true],

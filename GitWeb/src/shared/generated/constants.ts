@@ -32,8 +32,6 @@ export const MAX_CLONE_BASE_FOLDERS = 10
 
 export const MAX_PROTECTED_BRANCHES = 30
 
-export const MAX_IDENTITY_PROFILES = 20
-
 export const HARNESS_IDS: readonly HarnessId[] = [
   "claude-code",
   "codex",
@@ -69,3 +67,5 @@ export const MIN_MAX_DIFF_CHARS = 1000
 export const DEFAULT_INVESTIGATION_CONCURRENCY = 1
 
 export const DEFAULT_INVESTIGATION_CONTEXT_TOKENS = 32768
+
+export const PROJECT_CO_AUTHOR_TRAILER = "Co-authored-by: OpenGitDesktop <347057149+CariSoftwareBRDev@users.noreply.github.com>"

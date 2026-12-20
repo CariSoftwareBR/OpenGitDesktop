@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { parseWorktreeConflict } from '../src/shared/git'
-import { parseWorktreeList } from '../src/shared/gitParsing'
 import { displayFolder } from '../src/renderer/src/lib/path'
 
 describe('parseWorktreeConflict', () => {
@@ -26,37 +25,6 @@ describe('parseWorktreeConflict', () => {
 
   it('returns null for any other failure', () => {
     expect(parseWorktreeConflict("error: pathspec 'nope' did not match any file(s) known to git")).toBeNull()
-  })
-})
-
-describe('parseWorktreeList', () => {
-  it('parses branches, detached heads, locked and prunable entries; the first one is the main worktree', () => {
-    const porcelain = [
-      'worktree C:/Github/Dublagem',
-      'HEAD 4556382b1540d5758cef1cbfe3621f2ff5608a28',
-      'branch refs/heads/main',
-      '',
-      'worktree C:/Users/p/orca/Dublagem',
-      'HEAD 4556382b1540d5758cef1cbfe3621f2ff5608a28',
-      'branch refs/heads/paulo/Dublagem',
-      'locked',
-      '',
-      'worktree /tmp/detached',
-      'HEAD 1111111111111111111111111111111111111111',
-      'detached',
-      '',
-      'worktree /tmp/gone',
-      'HEAD 2222222222222222222222222222222222222222',
-      'branch refs/heads/old',
-      'prunable gitdir file points to non-existent location',
-      ''
-    ].join('\r\n')
-    expect(parseWorktreeList(porcelain)).toEqual([
-      { path: 'C:/Github/Dublagem', branch: 'main', head: '4556382b1540d5758cef1cbfe3621f2ff5608a28', isMain: true, locked: false, missing: false },
-      { path: 'C:/Users/p/orca/Dublagem', branch: 'paulo/Dublagem', head: '4556382b1540d5758cef1cbfe3621f2ff5608a28', isMain: false, locked: true, missing: false },
-      { path: '/tmp/detached', branch: null, head: '1111111111111111111111111111111111111111', isMain: false, locked: false, missing: false },
-      { path: '/tmp/gone', branch: 'old', head: '2222222222222222222222222222222222222222', isMain: false, locked: false, missing: true }
-    ])
   })
 })
 

@@ -2,17 +2,22 @@
 //! send events (progress, notifications) to the window.
 
 use std::path::PathBuf;
+#[cfg(test)]
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
+/// Tests: the events, in order, for the test to look at.
+#[cfg(test)]
+type Events = Arc<Mutex<Vec<(String, Value)>>>;
+
 #[derive(Clone)]
 enum Sink {
     App(AppHandle),
-    /// Tests: the events, in order, for the test to look at.
-    Recorded(Arc<Mutex<Vec<(String, Value)>>>),
+    #[cfg(test)]
+    Recorded(Events),
 }
 
 #[derive(Clone)]
@@ -28,7 +33,7 @@ impl Ctx {
 
     /// A context whose events are kept for the test to read.
     #[cfg(test)]
-    pub fn for_test(user_data: PathBuf) -> (Self, Arc<Mutex<Vec<(String, Value)>>>) {
+    pub fn for_test(user_data: PathBuf) -> (Self, Events) {
         let events = Arc::new(Mutex::new(Vec::new()));
         (Ctx { user_data, sink: Sink::Recorded(events.clone()) }, events)
     }
@@ -36,6 +41,7 @@ impl Ctx {
     pub fn app(&self) -> Option<&AppHandle> {
         match &self.sink {
             Sink::App(app) => Some(app),
+            #[cfg(test)]
             Sink::Recorded(_) => None,
         }
     }
@@ -48,6 +54,7 @@ impl Ctx {
             Sink::App(app) => {
                 let _ = app.emit(channel, value);
             }
+            #[cfg(test)]
             Sink::Recorded(events) => {
                 events.lock().unwrap_or_else(|p| p.into_inner()).push((channel.to_string(), value));
             }

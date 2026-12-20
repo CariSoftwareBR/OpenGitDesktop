@@ -1,24 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDecorations, parseRebasePlan, validateRebasePlan } from '../src/shared/gitParsing'
-
-describe('parseDecorations', () => {
-  it('reads current, local, remote and tag refs and drops remote HEAD', () => {
-    const refs = parseDecorations('HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v1.0')
-    expect(refs).toEqual([
-      { name: 'main', kind: 'local', current: true },
-      { name: 'origin/main', kind: 'remote' },
-      { name: 'v1.0', kind: 'tag' }
-    ])
-  })
-
-  it('keeps a local branch whose name looks like a remote one local', () => {
-    expect(parseDecorations('refs/heads/origin/x')).toEqual([{ name: 'origin/x', kind: 'local' }])
-  })
-
-  it('marks a detached HEAD', () => {
-    expect(parseDecorations('HEAD, refs/stash')).toEqual([{ name: 'HEAD', kind: 'head' }])
-  })
-})
+import { parseRebasePlan, validateRebasePlan } from '../src/shared/gitParsing'
 
 describe('rebase plans', () => {
   const local = ['aaaa1111'.padEnd(40, '0'), 'bbbb2222'.padEnd(40, '0'), 'cccc3333'.padEnd(40, '0')]

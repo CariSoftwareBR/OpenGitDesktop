@@ -3,12 +3,14 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { isValidEmail, isValidName } from '../src/shared/identity'
 import { sanitizeBranchList, sanitizeHexColor } from '../src/shared/settings'
-import { apiBaseForHost, credentialKey, graphqlUrlForHost, isValidGitHubHost, nextPageUrl, parseGitHubRemote } from '../src/shared/githubRemote'
+import { apiBaseForHost, credentialKey, isValidGitHubHost, parseGitHubRemote } from '../src/shared/githubRemote'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, ownerFolders, parseRemoteUrl } from '../src/shared/remoteOwner'
-import { redactSensitiveText, scanForSensitive, sensitiveFileKind, sensitiveLineKind } from '../src/shared/sensitiveFiles'
-import { isHarnessProvider, normalizeMaxDiffChars, normalizeReasoningEffort, normalizeSamplingMode, type AiProvider } from '../src/shared/ai'
+import { sensitiveFileKind } from '../src/shared/sensitiveFiles'
+import { isHarnessProvider, normalizeMaxDiffChars, normalizeSamplingMode, type AiProvider } from '../src/shared/ai'
 
-// The same cases src-tauri/src/shared_rules.rs runs against the Rust backend.
+// The cases src-tauri/src/shared_rules.rs runs against the Rust backend. The
+// rules the UI also runs are checked here too, so the two cannot drift apart;
+// the rest live only in Rust.
 const fixture = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'sharedRules.json'), 'utf8')) as Record<string, [unknown, unknown][]>
 
 /**
@@ -44,27 +46,21 @@ const rules: Record<string, (input: never) => unknown> = {
   sanitizeHexColor: (input: unknown) => sanitizeHexColor(input),
   normalizeMaxDiffChars: (input: unknown) => normalizeMaxDiffChars(input),
   isHarnessProvider: (input: string) => isHarnessProvider(input as AiProvider),
-  normalizeReasoningEffort: (input: unknown) => normalizeReasoningEffort(input),
   normalizeSamplingMode: (input: unknown) => normalizeSamplingMode(input),
   parseGitHubRemote: (input: string) => parseGitHubRemote(input),
   isValidGitHubHost: (input: string) => isValidGitHubHost(input),
   apiBaseForHost: orNull(apiBaseForHost),
-  graphqlUrlForHost: orNull(graphqlUrlForHost),
   credentialKey: orNull(credentialKey),
-  nextPageUrl: (input: string | null) => nextPageUrl(input),
   parseRemoteUrl: (input: string) => parseRemoteUrl(input),
   ownerFolders: (input: string) => ownerFolders(input),
   isAbsoluteLocalPath: (input: string) => isAbsoluteLocalPath(input),
   isAllowedCloneUrl: (input: string) => isAllowedCloneUrl(input),
-  sensitiveFileKind: (input: string) => sensitiveFileKind(input),
-  sensitiveLineKind: (input: string) => sensitiveLineKind(input),
-  scanForSensitive: (input: [string[], string, { path: string; content: string }[]]) => scanForSensitive(...input),
-  redactSensitiveText: (input: [string, string]) => redactSensitiveText(...input)
+  sensitiveFileKind: (input: string) => sensitiveFileKind(input)
 }
 
 describe('rules shared with the Rust backend', () => {
-  it('has a TypeScript rule for every rule in the fixture', () => {
-    expect(Object.keys(fixture).filter((key) => !key.startsWith('_')).sort()).toEqual(Object.keys(rules).sort())
+  it('has fixture cases for every TypeScript rule', () => {
+    expect(Object.keys(rules).filter((name) => !fixture[name]?.length)).toEqual([])
   })
 
   for (const [name, rule] of Object.entries(rules)) {

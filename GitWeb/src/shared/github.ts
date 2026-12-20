@@ -483,14 +483,6 @@ export function canManageCollaborator(
   return collaboratorLock(collaborator, context) === null
 }
 
-export type PullRequestReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'
-
-export interface PullRequestReviewCommentInput {
-  path: string
-  body: string
-  line: number
-}
-
 // --- Forks --------------------------------------------------------------------
 
 export interface ForkTarget {

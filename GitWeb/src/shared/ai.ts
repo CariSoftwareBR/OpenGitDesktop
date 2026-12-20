@@ -47,12 +47,6 @@ export type ReasoningEffort = (typeof REASONING_EFFORT_LEVELS)[number]
 /** Level every new chat starts at; independent of the saved `reasoningEffort` setting. */
 export const DEFAULT_CHAT_REASONING_EFFORT: ReasoningEffort = 'low'
 
-export function normalizeReasoningEffort(value: unknown): ReasoningEffort {
-  // 'max' was the old top level; OpenAI calls it 'xhigh'.
-  if (value === 'max') return 'xhigh'
-  return REASONING_EFFORT_LEVELS.includes(value as ReasoningEffort) ? (value as ReasoningEffort) : 'off'
-}
-
 /** Sampling fields sent with every AI request (see main/aiProxy.ts applySampling). */
 export interface SamplingParams {
   temperature: number
@@ -72,7 +66,6 @@ export interface SamplingProfile {
 /** 'system' = SYSTEM_SAMPLING, 'user' = the user's own profile, 'none' = send no sampling fields. */
 export type SamplingMode = 'system' | 'user' | 'none'
 const SAMPLING_MODES: SamplingMode[] = ['system', 'user', 'none']
-
 
 // Settings saved before sampling profiles existed (or edited by hand) fall back
 // to the system profile, so existing installs keep working without any action.

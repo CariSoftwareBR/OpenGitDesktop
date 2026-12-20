@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use crate::{identity, settings};
+use crate::{git, settings};
 
 /// `name`, its TypeScript type annotation (or `as const`), and its value.
 fn constants() -> Vec<(&'static str, &'static str, Value)> {
@@ -14,13 +14,13 @@ fn constants() -> Vec<(&'static str, &'static str, Value)> {
         ("GITIN_LOOKS", " as const", serde_json::json!(settings::GITIN_LOOKS)),
         ("MAX_CLONE_BASE_FOLDERS", "", num(settings::MAX_CLONE_BASE_FOLDERS as i64)),
         ("MAX_PROTECTED_BRANCHES", "", num(settings::MAX_PROTECTED_BRANCHES as i64)),
-        ("MAX_IDENTITY_PROFILES", "", num(identity::MAX_IDENTITY_PROFILES as i64)),
         ("HARNESS_IDS", ": readonly HarnessId[]", serde_json::json!(settings::HARNESS_IDS)),
         ("SYSTEM_SAMPLING", ": SamplingProfile", settings::system_sampling()),
         ("DEFAULT_MAX_DIFF_CHARS", "", num(settings::DEFAULT_MAX_DIFF_CHARS)),
         ("MIN_MAX_DIFF_CHARS", "", num(settings::MIN_MAX_DIFF_CHARS)),
         ("DEFAULT_INVESTIGATION_CONCURRENCY", "", num(settings::DEFAULT_INVESTIGATION_CONCURRENCY)),
         ("DEFAULT_INVESTIGATION_CONTEXT_TOKENS", "", num(settings::DEFAULT_INVESTIGATION_CONTEXT_TOKENS)),
+        ("PROJECT_CO_AUTHOR_TRAILER", "", serde_json::json!(git::repo::PROJECT_CO_AUTHOR_TRAILER)),
     ]
 }
 

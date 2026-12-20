@@ -14,14 +14,6 @@ export const LOCALE_NATIVE_NAMES: Record<Locale, string> = {
 
 export const FALLBACK_LOCALE: Locale = 'en'
 
-export function isLocale(value: unknown): value is Locale {
-  return typeof value === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(value)
-}
-
-export function isLanguagePreference(value: unknown): value is LanguagePreference {
-  return value === 'system' || isLocale(value)
-}
-
 /**
  * First supported language in an ordered BCP 47 list (OS or browser
  * preferences). Any Portuguese variant maps to pt-BR, any Spanish one to es;
