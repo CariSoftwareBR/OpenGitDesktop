@@ -211,7 +211,10 @@ pub async fn list_user_repos(gh: &GitHub) -> AppResult<Vec<GitHubRepoSummary>> {
 /// the token instead of reading the store, and never keeps it.
 pub async fn list_user_repos_with_token(gh: &GitHub, token: &str) -> AppResult<Vec<GitHubRepoSummary>> {
     assert_typed_host(&gh.host)?;
-    let repos: Vec<ApiRepo> = gh.get_all("/user/repos?per_page=100&sort=updated", js::trim(token), 50).await?;
+    // Most recently updated first: past the pages read (5000 repositories,
+    // an enterprise member sees every internal one) only the oldest are left
+    // out, as before, instead of the whole list failing.
+    let (repos, _) = gh.get_pages::<ApiRepo>("/user/repos?per_page=100&sort=updated", js::trim(token), 50).await?;
     Ok(repos.iter().map(to_repo).collect())
 }
 
