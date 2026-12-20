@@ -10,6 +10,7 @@ use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+use crate::js;
 use crate::credentials::{delete_secret, get_secret, save_secret, Cipher, OsCipher};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
@@ -58,15 +59,6 @@ impl From<ApiError> for AppError {
     }
 }
 
-/// An error's message as a field of a result: text as it is, a catalog
-/// message for the UI to render.
-pub fn message_value(err: &AppError) -> Value {
-    match err {
-        AppError::Msg(msg) => serde_json::to_value(msg).unwrap_or(Value::Null),
-        AppError::Raw(text) => Value::String(text.clone()),
-    }
-}
-
 /// Several messages joined with " — ". Text joins as text; a catalog message
 /// can only be rendered by the UI, so with one among several they go as a
 /// list, each still readable.
@@ -82,7 +74,7 @@ pub fn join_messages(parts: Vec<Value>) -> Value {
 
 /// `/repos/{owner}/{repo}`, each part encoded so neither can climb out of it.
 pub fn repository_path(owner: &str, repo: &str) -> String {
-    format!("/repos/{}/{}", super::js::encode_uri_component(owner), super::js::encode_uri_component(repo))
+    format!("/repos/{}/{}", js::encode_uri_component(owner), js::encode_uri_component(repo))
 }
 
 /// Decodes `value` into an API shape; a mismatch is reported as it is.
@@ -237,12 +229,12 @@ impl GitHub {
         let body = json!({ "query": query, "variables": variables });
         let (mut answer, _) = self.send(Method::POST, &self.graphql_url()?, token, Some(&body), None).await?;
         let errors = answer.get("errors").and_then(Value::as_array).cloned().unwrap_or_default();
-        let data = answer.get_mut("data").map(Value::take).filter(is_truthy);
+        let data = answer.get_mut("data").map(Value::take).filter(|v| js::truthy(Some(v)));
         match data {
             Some(data) if errors.is_empty() || partial => Ok(data),
             _ => {
                 // Array.join writes a missing message as nothing.
-                let joined = errors.iter().map(|e| e.get("message").filter(|m| !m.is_null()).map(js_string).unwrap_or_default()).collect::<Vec<_>>().join(" — ");
+                let joined = errors.iter().map(|e| e.get("message").filter(|m| !m.is_null()).map(js::string).unwrap_or_default()).collect::<Vec<_>>().join(" — ");
                 let error = if joined.is_empty() { msg!("github.requestRejected", 200).into() } else { AppError::raw(joined) };
                 Err(ApiError::new(200, error))
             }
@@ -260,34 +252,11 @@ fn refusal_reason(body: &Value) -> Option<String> {
         // Not a list: reading it failed, and the generic message stays.
         Some(_) => return None,
     };
-    let parts: Vec<String> = std::iter::once(body.get("message")).chain(errors).flatten().filter(|v| is_truthy(v)).map(js_string).collect();
+    let parts: Vec<String> = std::iter::once(body.get("message")).chain(errors).flatten().filter(|v| js::truthy(Some(v))).map(js::string).collect();
     match parts.as_slice() {
         [] => None,
         [only] if only == "Unprocessable Entity" => None,
         _ => Some(parts.join(" — ")),
-    }
-}
-
-/// JavaScript's truthiness of a JSON value.
-pub fn is_truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|n| n != 0.0 && !n.is_nan()),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
-
-/// `String(value)` for a JSON value.
-pub fn js_string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => n.as_i64().map(|n| n.to_string()).unwrap_or_else(|| super::js::number(n.as_f64().unwrap_or(f64::NAN))),
-        Value::Array(items) => items.iter().map(|v| if v.is_null() { String::new() } else { js_string(v) }).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".into(),
     }
 }
 

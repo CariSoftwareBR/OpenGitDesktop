@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::client::{js_string, message_value, GitHub};
-use super::js;
+use super::client::{GitHub};
+use crate::js;
 use super::repos::{fetch_user, GitHubUser};
 use crate::error::{AppError, AppResult};
 use crate::http::{self, Options, Request};
@@ -195,7 +195,7 @@ pub async fn poll_device_flow(flow_id: &str, origin: &str, github: impl FnOnce(&
     match outcome {
         Ok(result) => result,
         Err(_) if flow.cancel.is_cancelled() => DeviceFlowPollResult::status("cancelled"),
-        Err(err) => DeviceFlowPollResult::error(message_value(&err)),
+        Err(err) => DeviceFlowPollResult::error(err.to_value()),
     }
 }
 
@@ -208,7 +208,7 @@ async fn poll_until_done(flow: &PendingFlow, origin: &str, gh: &GitHub) -> AppRe
             _ = tokio::time::sleep(wait) => {}
         }
         let result = poll_once(origin, &flow.device_code, &flow.cancel).await?;
-        if let Some(token) = result.get("access_token").filter(|t| super::client::is_truthy(t)).map(js_string) {
+        if let Some(token) = result.get("access_token").filter(|t| js::truthy(Some(t))).map(js::string) {
             let user = fetch_user(gh, &token).await?;
             gh.save_token(&token).await?;
             return Ok(DeviceFlowPollResult { status: "success", user: Some(user), error_message: None });
@@ -226,7 +226,7 @@ async fn poll_until_done(flow: &PendingFlow, origin: &str, gh: &GitHub) -> AppRe
             Some("expired_token") => return Ok(DeviceFlowPollResult::status("expired")),
             Some("access_denied") => return Ok(DeviceFlowPollResult::status("denied")),
             _ => {
-                let described = [result.get("error_description"), error].into_iter().flatten().find(|v| super::client::is_truthy(v)).map(|v| Value::String(js_string(v)));
+                let described = [result.get("error_description"), error].into_iter().flatten().find(|v| js::truthy(Some(v))).map(|v| Value::String(js::string(v)));
                 let message = described.unwrap_or_else(|| serde_json::to_value(msg!("github.unknownError")).unwrap_or(Value::Null));
                 return Ok(DeviceFlowPollResult::error(message));
             }

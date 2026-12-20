@@ -4,8 +4,8 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::client::{message_value, parse, repository_path, ApiError, GitHub};
-use super::js;
+use super::client::{parse, repository_path, ApiError, GitHub};
+use crate::js;
 use crate::error::AppResult;
 use crate::msg;
 
@@ -129,7 +129,7 @@ pub async fn get_repository_collaborators(gh: &GitHub, owner: &str, repo: &str) 
         // An organization can refuse this list to a sign-in that works
         // everywhere else, so a bare "Forbidden" would not say where to go next.
         Err(err) if owner_kind == "org" && (err.is(403) || err.is(404)) => {
-            return Err(ApiError::new(err.status, msg!("github.collaboratorsForbidden", message_value(&err.error))).into());
+            return Err(ApiError::new(err.status, msg!("github.collaboratorsForbidden", err.error.to_value())).into());
         }
         Err(err) => return Err(err.into()),
     };
@@ -140,7 +140,7 @@ pub async fn get_repository_collaborators(gh: &GitHub, owner: &str, repo: &str) 
     if can_administer {
         match gh.get_all::<ApiInvitation>(format!("{base}/invitations?per_page=100"), &token, 50).await {
             Ok(list) => invitations = list.into_iter().map(to_invitation).collect(),
-            Err(err) => invitations_error = Some(message_value(&err.error)),
+            Err(err) => invitations_error = Some(err.error.to_value()),
         }
     }
 

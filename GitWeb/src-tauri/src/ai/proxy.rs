@@ -14,11 +14,12 @@ use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    error_value, harness, js_trim, present, sanitize_tool_json, to_tool_arguments, utf16_head,
-    AiError, ChatMessage, ChatRequestOutcome, ChatResponse, ResolvedAiConfig, ToolCallRequest,
+    harness, present, sanitize_tool_json, to_tool_arguments, AiError, ChatMessage,
+    ChatRequestOutcome, ChatResponse, ResolvedAiConfig, ToolCallRequest,
 };
 use crate::error::{AppError, AppResult};
 use crate::http::{self, Request};
+use crate::js;
 use crate::msg;
 use crate::settings::is_harness_provider;
 
@@ -111,7 +112,7 @@ impl Drop for Registration {
 }
 
 fn normalize_base_url(url: &str) -> AppResult<String> {
-    let mut trimmed = js_trim(url).trim_end_matches('/').to_string();
+    let mut trimmed = js::trim(url).trim_end_matches('/').to_string();
     // Plain http stays allowed (Ollama, LM Studio, a server on the LAN); any
     // other scheme, or no URL at all, is a settings mistake.
     let scheme = url::Url::parse(&trimmed)
@@ -134,7 +135,7 @@ fn normalize_base_url(url: &str) -> AppResult<String> {
 }
 
 fn default_base_url(settings: &ResolvedAiConfig) -> AppResult<String> {
-    if !js_trim(&settings.api_base_url).is_empty() {
+    if !js::trim(&settings.api_base_url).is_empty() {
         return normalize_base_url(&settings.api_base_url);
     }
     Ok(match settings.provider.as_str() {
@@ -153,7 +154,7 @@ fn default_base_url(settings: &ResolvedAiConfig) -> AppResult<String> {
 fn strip_think_tags(text: &str) -> String {
     static THINK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?is)<think>.*?</think>").unwrap());
-    js_trim(&THINK.replace_all(text, "")).to_string()
+    js::trim(&THINK.replace_all(text, "")).to_string()
 }
 
 /// The AI settings' sampling profile, sent as-is to every provider; none
@@ -219,9 +220,7 @@ fn to_openai_messages(messages: &[ChatMessage]) -> Vec<Value> {
                             ("name", Some(tc.name.clone())),
                             (
                                 "arguments",
-                                Some(json!(super::js_stringify(&arguments_or_empty(
-                                    &tc.arguments
-                                )))),
+                                Some(json!(js::stringify(&arguments_or_empty(&tc.arguments)))),
                             ),
                         ]);
                         object([
@@ -271,7 +270,7 @@ fn rejected(label: &str, response: &http::Response) -> AiError {
         json!(status),
         AppError::raw(format!(
             "{label} respondeu {status}: {}",
-            utf16_head(&response.text(), 300)
+            js::head(&response.text(), 300)
         )),
     )
 }
@@ -403,7 +402,7 @@ fn to_claude_messages(messages: &[ChatMessage]) -> Vec<Value> {
             "assistant" => match has_tool_calls(m) {
                 Some(calls) => {
                     let mut blocks = Vec::new();
-                    if !js_trim(&m.content).is_empty() {
+                    if !js::trim(&m.content).is_empty() {
                         blocks.push(json!({ "type": "text", "text": m.content }));
                     }
                     for tc in calls {
@@ -484,11 +483,7 @@ async fn send_claude(
             .filter(move |b| b.get("type").and_then(Value::as_str) == Some(kind))
     };
     let content: String = of_type("text")
-        .map(|b| {
-            present(b.get("text"))
-                .map(super::js_string)
-                .unwrap_or_default()
-        })
+        .map(|b| present(b.get("text")).map(js::string).unwrap_or_default())
         .collect();
     let tool_calls = of_type("tool_use")
         .map(|b| ToolCallRequest {
@@ -626,18 +621,18 @@ pub async fn send_tool_aware_chat_request(
         },
         Err(AiError::Aborted) => ChatRequestOutcome {
             ok: false,
-            error_message: Some(error_value(msg!("network.cancelled").into())),
+            error_message: Some(AppError::from(msg!("network.cancelled")).to_value()),
             ..Default::default()
         },
         Err(AiError::Status(status, err)) => ChatRequestOutcome {
             ok: false,
             status_code: Some(status),
-            error_message: Some(error_value(err)),
+            error_message: Some(err.to_value()),
             ..Default::default()
         },
         Err(AiError::Other(err)) => ChatRequestOutcome {
             ok: false,
-            error_message: Some(error_value(err)),
+            error_message: Some(err.to_value()),
             ..Default::default()
         },
     }
@@ -674,9 +669,9 @@ pub async fn list_models(settings: &ResolvedAiConfig, api_key: &str) -> AppResul
         .collect();
     // Array.prototype.sort: by UTF-16 code units of each id as a string, a missing one last.
     ids.sort_by(|a, b| match (a.is_null(), b.is_null()) {
-        (false, false) => super::js_string(a)
+        (false, false) => js::string(a)
             .encode_utf16()
-            .cmp(super::js_string(b).encode_utf16()),
+            .cmp(js::string(b).encode_utf16()),
         (a_null, b_null) => a_null.cmp(&b_null),
     });
     Ok(ids)
@@ -765,7 +760,7 @@ mod tests {
         assert!(!outcome.ok);
         assert_eq!(
             outcome.error_message,
-            Some(error_value(msg!("network.cancelled").into()))
+            Some(AppError::from(msg!("network.cancelled")).to_value())
         );
         assert_eq!(hits.load(Ordering::SeqCst), 0);
     }
@@ -783,7 +778,7 @@ mod tests {
         .await;
         assert_eq!(
             outcome.error_message,
-            Some(error_value(msg!("network.cancelled").into()))
+            Some(AppError::from(msg!("network.cancelled")).to_value())
         );
         assert!(registry().early.iter().all(|id| id != "req-early"));
     }
@@ -802,7 +797,7 @@ mod tests {
             assert!(!outcome.ok);
             assert_eq!(
                 outcome.error_message,
-                Some(error_value(msg!("ai.invalidBaseUrl", url).into()))
+                Some(AppError::from(msg!("ai.invalidBaseUrl", url)).to_value())
             );
         }
     }

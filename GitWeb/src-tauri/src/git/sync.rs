@@ -15,7 +15,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::{assert_not_option, auth_env, check, cwd_arg, exec, lock, queue_key, read, read_with, run, GitOptions, GitResult, FS};
+use super::{ref_exists, assert_not_option, auth_env, check, cwd_arg, exec, lock, queue_key, read, read_with, run, GitOptions, GitResult, FS};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
 use crate::identity::{is_valid_email, is_valid_name, sanitize_profiles, IdentityProfile};
@@ -32,14 +32,6 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("valid pattern")
-}
-
-/// An error as the text a result carries (a reason, a status message).
-fn error_value(err: AppError) -> Value {
-    match err {
-        AppError::Msg(msg) => json!(msg),
-        AppError::Raw(text) => json!(text),
-    }
 }
 
 fn assert_safe_clone_url(url: &str) -> AppResult<()> {
@@ -431,7 +423,7 @@ pub async fn get_remote_url(cwd: &Path, remote_name: &str, strict: bool) -> AppR
     Ok(Some(result.stdout.trim().to_string()).filter(|url| !url.is_empty()))
 }
 
-async fn origin_auth_env(ctx: &Ctx, cwd: &Path) -> AppResult<HashMap<String, String>> {
+pub async fn origin_auth_env(ctx: &Ctx, cwd: &Path) -> AppResult<HashMap<String, String>> {
     auth_env(ctx, get_remote_url(cwd, "origin", false).await?.as_deref()).await
 }
 
@@ -471,10 +463,6 @@ async fn read_origin_head(cwd: &Path) -> AppResult<Option<String>> {
     }
     let value = result.stdout.trim(); // "origin/main"
     Ok(Some(value.strip_prefix("origin/").unwrap_or(value).to_string()).filter(|name| !name.is_empty()))
-}
-
-async fn ref_exists(cwd: &Path, reference: &str) -> AppResult<bool> {
-    Ok(read(&["rev-parse", "--verify", "--quiet", reference], cwd).await?.ok())
 }
 
 /// The remote's default branch ('main', 'master'...) without `origin/`.
@@ -669,44 +657,6 @@ async fn read_last_commit(cwd: &Path) -> AppResult<Option<LastCommit>> {
     Ok((!date.is_empty()).then(|| LastCommit { date: date.to_string(), subject: subject.to_string() }))
 }
 
-/// What `git status` says that the update status needs. The full status
-/// (operation in progress, case collisions) belongs to repo.rs; this reads
-/// the same command and counts the same entries.
-struct StatusSummary {
-    branch: Option<String>,
-    ahead: u64,
-    behind: u64,
-    changes: usize,
-}
-
-async fn status_summary(cwd: &Path) -> AppResult<StatusSummary> {
-    static HEADER: LazyLock<Regex> = LazyLock::new(|| regex(r"^## (?:No commits yet on )?(.+?)(?:\.\.\.(\S+))?(?:\s|$)"));
-    static AHEAD: LazyLock<Regex> = LazyLock::new(|| regex(r"ahead ([0-9]+)"));
-    static BEHIND: LazyLock<Regex> = LazyLock::new(|| regex(r"behind ([0-9]+)"));
-    let result = check(read(&["status", "--porcelain=v1", "-z", "-b", "--untracked-files=all"], cwd).await?, &["status"])?;
-    let raw = result.stdout.as_str();
-    let (header, rest) = raw.split_once('\0').unwrap_or((raw, ""));
-    let branch = if header.starts_with("## HEAD (no branch)") {
-        None
-    } else {
-        HEADER.captures(header).map(|c| c[1].trim().to_string()).filter(|b| !b.is_empty())
-    };
-    let count = |pattern: &Regex| pattern.captures(header).and_then(|c| c[1].parse::<u64>().ok()).unwrap_or(0);
-
-    // -z puts a rename's source in the next record, whichever column says R/C.
-    let mut changes = 0;
-    let mut records = rest.split('\0').filter(|record| !record.is_empty());
-    while let Some(record) = records.next() {
-        let bytes = record.as_bytes();
-        let renamed = |i: usize| matches!(bytes.get(i), Some(b'R' | b'C'));
-        if renamed(0) || renamed(1) {
-            records.next();
-        }
-        changes += 1;
-    }
-    Ok(StatusSummary { branch, ahead: count(&AHEAD), behind: count(&BEHIND), changes })
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoUpdateStatus {
@@ -731,7 +681,7 @@ pub struct RepoUpdateStatus {
 /// which is what makes the counts trustworthy.
 pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppResult<RepoUpdateStatus> {
     // All read-only and outside the repository's queue, so they can overlap.
-    let (status, remote_url, last_commit) = tokio::try_join!(status_summary(cwd), get_remote_url_for_polling(cwd), read_last_commit(cwd))?;
+    let (status, remote_url, last_commit) = tokio::try_join!(super::repo::get_status(cwd), get_remote_url_for_polling(cwd), read_last_commit(cwd))?;
     let mut answer = RepoUpdateStatus {
         last_commit,
         branch: status.branch,
@@ -743,7 +693,7 @@ pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppRe
         local_default_ahead: 0,
         ahead: status.ahead,
         behind: status.behind,
-        local_changes: status.changes,
+        local_changes: status.entries.len(),
         can_fast_forward: false,
         state: "noRemote",
         message: json!(msg!("git.noRemote")),
@@ -757,7 +707,7 @@ pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppRe
             answer.state = "failed";
             answer.message = match err {
                 AppError::Raw(text) => first_error_line(&text, msg!("git.fetchFailed")),
-                other => error_value(other),
+                other => other.to_value(),
             };
             return Ok(answer);
         }
@@ -1258,7 +1208,7 @@ pub async fn delete_integrated_branches(ctx: &Ctx, cwd: &Path, names: &[String],
         let result = match delete_branch_at_tip(cwd, name, &info.tip).await {
             Ok(result) => result,
             Err(err) => {
-                results.push(BranchDeletionResult { name: name.to_string(), deleted: false, tip: None, reason: Some(error_value(err)) });
+                results.push(BranchDeletionResult { name: name.to_string(), deleted: false, tip: None, reason: Some(err.to_value()) });
                 continue;
             }
         };
@@ -1310,12 +1260,12 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
         return Ok(update_result("skippedDiverged", json!(msg!("git.localDefaultDiverged", default_branch, counts.ahead)), 0));
     }
 
-    let status = status_summary(cwd).await?;
+    let status = super::repo::get_status(cwd).await?;
     let env = origin_auth_env(ctx, cwd).await?;
 
     if status.branch.as_deref() == Some(default_branch.as_str()) {
-        if status.changes > 0 {
-            return Ok(update_result("skippedDirty", json!(msg!("git.uncommittedChanges", status.changes)), 0));
+        if !status.entries.is_empty() {
+            return Ok(update_result("skippedDirty", json!(msg!("git.uncommittedChanges", status.entries.len())), 0));
         }
         let result = run(&["pull", "--ff-only"], cwd, GitOptions::env(env)).await?;
         if !result.ok() {
@@ -1918,82 +1868,15 @@ async fn plan_repo(ctx: &Ctx, path: &str) -> Plan {
     planned.unwrap_or(Plan::Fetch)
 }
 
-// GitHub resolves the repositories of one query one after another: 30 in a
-// single query took ~1.3 s, three queries of 10 sent together ~0.65 s. At
-// most five in flight, to stay clear of the limit on concurrent requests.
-const TIPS_PER_QUERY: usize = 10;
-const TIPS_QUERIES_IN_FLIGHT: usize = 5;
-
-/// Where the listed branches point on the server, for many repositories at
-/// once. A repository the token cannot see comes back None; None overall when
-/// there is no working sign-in for the host or a request failed. The GitHub
-/// API client proper lives in crate::github; this is the one query the fetch
-/// planning needs.
+/// Where the listed branches point on the server (crate::github); None when
+/// there is no working sign-in for the host or the request failed.
 async fn remote_branch_tips(ctx: &Ctx, host: &str, repos: &[&ComparePlan]) -> Option<Vec<Option<BranchTips>>> {
-    let token = crate::credentials::secret(ctx, &crate::remote::credential_key(host).ok()?).await.ok()??;
-    let url = crate::remote::graphql_url_for_host(host).ok()?;
-    let chunks: Vec<&[&ComparePlan]> = repos.chunks(TIPS_PER_QUERY).collect();
-    let mut answers = Vec::new();
-    for wave in chunks.chunks(TIPS_QUERIES_IN_FLIGHT) {
-        for answer in join_all(wave.iter().map(|chunk| query_branch_tips(&url, &token, chunk))).await {
-            answers.extend(answer?);
-        }
-    }
-    Some(answers)
-}
-
-async fn query_branch_tips(url: &str, token: &str, chunk: &[&ComparePlan]) -> Option<Vec<Option<BranchTips>>> {
-    let (mut params, mut fields, mut variables) = (Vec::new(), Vec::new(), Map::new());
-    for (i, plan) in chunk.iter().enumerate() {
-        params.push(format!("$o{i}: String!"));
-        params.push(format!("$n{i}: String!"));
-        variables.insert(format!("o{i}"), json!(plan.owner));
-        variables.insert(format!("n{i}"), json!(plan.repo));
-        let refs: Vec<String> = plan
-            .branches
-            .iter()
-            .enumerate()
-            .map(|(j, branch)| {
-                params.push(format!("$b{i}_{j}: String!"));
-                variables.insert(format!("b{i}_{j}"), json!(format!("refs/heads/{branch}")));
-                format!("b{j}: ref(qualifiedName: $b{i}_{j}) {{ target {{ oid }} }}")
-            })
-            .collect();
-        fields.push(format!("r{i}: repository(owner: $o{i}, name: $n{i}) {{ {} }}", refs.join(" ")));
-    }
-    let query = format!("query({}) {{ {} }}", params.join(", "), fields.join(" "));
-    let request = crate::http::Request::new(reqwest::Method::POST, url)
-        .header("Authorization", format!("Bearer {token}"))
-        .header("Accept", "application/vnd.github+json")
-        .header("Cache-Control", "no-cache")
-        .json_body(&json!({ "query": query, "variables": variables }));
-    let response = crate::http::fetch(request, crate::http::Options::default()).await.ok()?;
-    if !response.ok() {
-        return None;
-    }
-    // Partial answers are fine: one repository the token cannot see must not
-    // hide the others.
-    let body = response.json().ok()?;
-    let data = body.get("data").filter(|data| data.is_object())?;
-    Some(
-        chunk
-            .iter()
-            .enumerate()
-            .map(|(i, plan)| {
-                let node = data.get(format!("r{i}")).filter(|node| node.is_object())?;
-                Some(
-                    plan.branches
-                        .iter()
-                        .enumerate()
-                        .map(|(j, branch)| {
-                            let oid = node.get(format!("b{j}")).and_then(|b| b.get("target")).and_then(|t| t.get("oid")).and_then(Value::as_str);
-                            (branch.clone(), oid.map(str::to_string))
-                        })
-                        .collect(),
-                )
-            })
-            .collect(),
-    )
+    use crate::github::{client::GitHub, inbox};
+    let queries: Vec<inbox::TipsQuery> =
+        repos.iter().map(|plan| inbox::TipsQuery { owner: plan.owner.clone(), repo: plan.repo.clone(), branches: plan.branches.clone() }).collect();
+    let answers = inbox::get_remote_branch_tips(&GitHub::new(ctx, host), &queries).await.ok()??;
+    let tips = |answer: inbox::RemoteBranchTips| answer.into_iter().map(|(branch, oid)| (branch, oid.as_str().map(str::to_string))).collect();
+    Some(answers.into_iter().map(|answer| answer.map(tips)).collect())
 }
 
 /// The repositories, of those given, that a `git fetch` could still change.

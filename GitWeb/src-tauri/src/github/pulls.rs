@@ -10,9 +10,9 @@ use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::client::{is_truthy, join_messages, message_value, parse, repository_path, GitHub};
+use super::client::{join_messages, parse, repository_path, GitHub};
 use super::issues::{any_of_terms, is_github_login, read_issue_comments, ApiIssueAuthor, PullRequestComment};
-use super::js;
+use crate::js;
 use super::repos::ApiLogin;
 use crate::error::AppResult;
 use crate::msg;
@@ -493,7 +493,7 @@ pub async fn get_pull_request_status(gh: &GitHub, owner: &str, repo: &str, numbe
                 check_errors.push(serde_json::to_value(msg!("github.checkRunsTruncated", runs.check_runs.len(), runs.total_count))?);
             }
         }
-        Err(err) => check_errors.push(message_value(&err.error)),
+        Err(err) => check_errors.push(err.error.to_value()),
     }
     // The combined status already holds only the latest state per context.
     match statuses {
@@ -508,7 +508,7 @@ pub async fn get_pull_request_status(gh: &GitHub, owner: &str, repo: &str, numbe
                 });
             }
         }
-        Err(err) => check_errors.push(message_value(&err.error)),
+        Err(err) => check_errors.push(err.error.to_value()),
     }
 
     // Reviews come oldest first. A plain comment does not withdraw an earlier
@@ -526,11 +526,11 @@ pub async fn get_pull_request_status(gh: &GitHub, owner: &str, repo: &str, numbe
             }
             None
         }
-        Err(err) => Some(message_value(&err.error)),
+        Err(err) => Some(err.error.to_value()),
     };
 
     let review_decision = decision.ok().and_then(|data| {
-        let pull_request = data.get("repository").filter(|r| !r.is_null())?.get("pullRequest").filter(|p| is_truthy(p))?;
+        let pull_request = data.get("repository").filter(|r| !r.is_null())?.get("pullRequest").filter(|p| js::truthy(Some(p)))?;
         Some(pull_request.get("reviewDecision").and_then(Value::as_str).unwrap_or("NOT_REQUIRED").to_string())
     });
 

@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::js;
+use crate::js;
 
 /// Whether a log line or annotation only says that a step exited with an error code.
 pub fn is_exit_code_notice(text: &str) -> bool {

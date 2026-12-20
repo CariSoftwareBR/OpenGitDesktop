@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::client::{parse, repository_path, ApiResult, GitHub};
-use super::js;
+use crate::js;
 use crate::error::AppResult;
 use crate::msg;
 use crate::remote::is_valid_github_host;

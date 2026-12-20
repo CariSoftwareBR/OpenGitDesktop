@@ -12,6 +12,7 @@ use crate::app_data::{read_json, update_json};
 use crate::ctx::Ctx;
 use crate::error::AppResult;
 use crate::ipc::{blocking, json, Args};
+use crate::paths;
 
 const FILE_NAME: &str = "recent-repos.json";
 
@@ -69,21 +70,9 @@ pub struct RepoMove {
     pub to: String,
 }
 
-/// Lexical, like Node's path.resolve: absolute, `.` and `..` folded, no
-/// trailing separator, native separators. Links are not followed.
-fn canonical_path(path: &str) -> String {
-    let absolute = std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
-    let mut out = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out.to_string_lossy().into_owned()
+/// The form every stored path takes.
+fn canonical(path: &str) -> String {
+    paths::resolve("", path)
 }
 
 fn same_component(a: &Component, b: &Component) -> bool {
@@ -92,19 +81,6 @@ fn same_component(a: &Component, b: &Component) -> bool {
     } else {
         a == b
     }
-}
-
-/// One spelling per folder: on Windows, letter case does not make another repository.
-fn same_path(a: &str, b: &str) -> bool {
-    if cfg!(windows) {
-        a.to_lowercase() == b.to_lowercase()
-    } else {
-        a == b
-    }
-}
-
-fn basename(path: &str) -> String {
-    Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// What follows `base` in `path`, when `path` is `base` itself or inside it.
@@ -121,7 +97,7 @@ fn suffix_under(base: &str, path: &str) -> Option<PathBuf> {
 fn dedupe(repos: Vec<StoredRepo>) -> Vec<StoredRepo> {
     let mut kept: Vec<StoredRepo> = Vec::new();
     for repo in repos {
-        if !kept.iter().any(|k| same_path(&k.path, &repo.path)) {
+        if !kept.iter().any(|k| paths::same_path(&k.path, &repo.path)) {
             kept.push(repo);
         }
     }
@@ -138,8 +114,8 @@ fn normalize(raw: Option<Value>) -> StoredFile {
     let stored = |entry: &Value, group_id: Option<String>| {
         let path = text(entry, "path")?;
         Some(StoredRepo {
-            name: text(entry, "name").unwrap_or_else(|| basename(&path)),
-            path: canonical_path(&path),
+            name: text(entry, "name").unwrap_or_else(|| paths::basename(&path)),
+            path: canonical(&path),
             group_id,
         })
     };
@@ -226,17 +202,17 @@ pub fn list(dir: &Path) -> RecentReposData {
 
 pub fn add(dir: &Path, paths: &[String]) -> io::Result<RecentReposData> {
     mutate(dir, |mut file| {
-        let incoming: Vec<String> = paths.iter().map(|path| canonical_path(path)).collect();
+        let incoming: Vec<String> = paths.iter().map(|path| canonical(path)).collect();
         // Re-adding a repository must not tear it out of its folder.
         let added: Vec<StoredRepo> = incoming
             .iter()
             .map(|path| StoredRepo {
-                name: basename(path),
+                name: paths::basename(path),
                 path: path.clone(),
-                group_id: file.repos.iter().find(|r| same_path(&r.path, path)).and_then(|r| r.group_id.clone()),
+                group_id: file.repos.iter().find(|r| paths::same_path(&r.path, path)).and_then(|r| r.group_id.clone()),
             })
             .collect();
-        file.repos.retain(|r| !incoming.iter().any(|path| same_path(path, &r.path)));
+        file.repos.retain(|r| !incoming.iter().any(|path| paths::same_path(path, &r.path)));
         file.repos.splice(0..0, added);
         file
     })
@@ -247,11 +223,11 @@ pub fn move_repos(dir: &Path, moves: &[RepoMove]) -> io::Result<RecentReposData>
     mutate(dir, |mut file| {
         for repo in &mut file.repos {
             let moved = moves.iter().find_map(|m| {
-                let suffix = suffix_under(&canonical_path(&m.from), &repo.path)?;
-                Some(canonical_path(&Path::new(&m.to).join(suffix).to_string_lossy()))
+                let suffix = suffix_under(&canonical(&m.from), &repo.path)?;
+                Some(canonical(&Path::new(&m.to).join(suffix).to_string_lossy()))
             });
             if let Some(path) = moved {
-                repo.name = basename(&path);
+                repo.name = paths::basename(&path);
                 repo.path = path;
             }
         }
@@ -260,9 +236,9 @@ pub fn move_repos(dir: &Path, moves: &[RepoMove]) -> io::Result<RecentReposData>
 }
 
 pub fn remove(dir: &Path, path: &str) -> io::Result<RecentReposData> {
-    let path = canonical_path(path);
+    let path = canonical(path);
     mutate(dir, |mut file| {
-        file.repos.retain(|r| !same_path(&r.path, &path));
+        file.repos.retain(|r| !paths::same_path(&r.path, &path));
         file
     })
 }
@@ -312,10 +288,10 @@ pub fn delete_group(dir: &Path, id: &str) -> io::Result<RecentReposData> {
 }
 
 pub fn set_repo_group(dir: &Path, path: &str, group_id: Option<String>) -> io::Result<RecentReposData> {
-    let path = canonical_path(path);
+    let path = canonical(path);
     mutate(dir, |mut file| {
         for repo in &mut file.repos {
-            if same_path(&repo.path, &path) {
+            if paths::same_path(&repo.path, &path) {
                 repo.group_id = group_id.clone();
             }
         }

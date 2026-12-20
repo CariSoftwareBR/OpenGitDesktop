@@ -3,9 +3,9 @@
 //! commits. The parsing of git's output and the matching of the history search
 //! live here too: same arguments, same parsing, same answers as before.
 
-use std::cmp::{Ordering, Reverse};
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
-use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -14,10 +14,14 @@ use serde_json::Value;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-use super::{assert_not_option, check, cwd_arg, GitOptions, GitResult, FS, RS};
+use super::{literal_path, ref_exists, assert_not_option, check, cwd_arg, GitOptions, GitResult, FS, RS};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
 use crate::ipc::{blocking, json, Args};
+use super::ops::normalize_git_ignore_pattern;
+use super::repo::parse_numstat_z;
+use crate::js;
+use crate::paths;
 use crate::{bail, msg};
 
 /// Group separator: ends the formatted part of a log record.
@@ -309,14 +313,6 @@ pub struct BranchOverview {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct FileLineStat {
-    pub path: String,
-    pub additions: u64,
-    pub deletions: u64,
-    pub binary: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ChurnPoint {
     pub date: String,
     pub additions: u64,
@@ -510,29 +506,6 @@ pub fn validate_rebase_plan(steps: &[RebaseStep], local_hashes: &[String]) -> Re
     }
 }
 
-/// `git diff --numstat -z`: "adds\tdels\tpath\0", or for a rename
-/// "adds\tdels\t\0old\0new\0": the new path is the one status reports.
-pub fn parse_numstat_z(out: &str) -> Vec<FileLineStat> {
-    static ROW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([0-9]+|-)\t([0-9]+|-)\t(?s:(.*))$").unwrap());
-    let parts: Vec<&str> = out.split('\0').collect();
-    let mut rows = Vec::new();
-    let mut i = 0;
-    while i < parts.len() {
-        if let Some(row) = ROW.captures(parts[i]) {
-            let mut path = row[3].to_string();
-            if path.is_empty() {
-                path = parts.get(i + 2).copied().unwrap_or("").into();
-                i += 2;
-            }
-            let binary = &row[1] == "-";
-            let count = |text: &str| if binary { 0 } else { text.parse().unwrap_or(0) };
-            rows.push(FileLineStat { path, additions: count(&row[1]), deletions: count(&row[2]), binary });
-        }
-        i += 1;
-    }
-    rows
-}
-
 /// `for-each-ref` rows of: name, HEAD marker, ISO date, upstream, track, subject, split by \x1f.
 pub fn parse_branch_overview(out: &str) -> Vec<BranchOverview> {
     static AHEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"ahead ([0-9]+)").unwrap());
@@ -675,34 +648,17 @@ const MAX_TERMS: usize = 10;
 const PREFIX_FROM: usize = 4;
 pub const MAX_SEARCH_PATHS: usize = 80;
 
-/// Length as JavaScript counts it (UTF-16 units), which the limits were set in.
-fn js_len(text: &str) -> usize {
-    text.encode_utf16().count()
-}
-
-/// JavaScript's `\s`.
-fn is_js_space(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
-
 /// "ai, assistant\ngitin" → ["ai", "assistant", "gitin"]: lower case, no repeats, at least 2 characters.
 pub fn search_terms(text: &str) -> Vec<String> {
     static SEPARATORS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[,;\n]+").unwrap());
     let mut terms: Vec<String> = Vec::new();
-    for term in SEPARATORS.split(text).map(|term| term.trim().to_lowercase()).filter(|term| js_len(term) >= 2) {
+    for term in SEPARATORS.split(text).map(|term| term.trim().to_lowercase()).filter(|term| js::len(term) >= 2) {
         if !terms.contains(&term) {
             terms.push(term);
         }
     }
     terms.truncate(MAX_TERMS);
     terms
-}
-
-/// The text without accents, case kept: "Histórico" → "Historico". A term typed either way finds the other.
-pub fn fold_accents(text: &str) -> String {
-    static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{M}+").unwrap());
-    let decomposed = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd().normalize(text);
-    MARKS.replace_all(&decomposed, "").into_owned()
 }
 
 const ACCENTED: [(char, &str); 7] =
@@ -712,7 +668,7 @@ const ACCENTED: [(char, &str); 7] =
 /// without accents: "histórico" → "hist(o|ó|ò|…)rico". Alternation, not a
 /// bracket: git's regex reads bytes, and an accented letter is two.
 pub fn accent_insensitive_pattern(term: &str) -> String {
-    fold_accents(term)
+    js::fold_accents(term)
         .chars()
         .map(|c| {
             let lower: String = c.to_lowercase().collect();
@@ -736,7 +692,7 @@ pub fn text_words(text: &str) -> Vec<String> {
     static LOWER_UPPER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\p{Ll}|\p{N})(\p{Lu})").unwrap());
     static ACRONYM_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\p{Lu}+)(\p{Lu}\p{Ll})").unwrap());
     static NON_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}]+").unwrap());
-    let folded = fold_accents(text);
+    let folded = js::fold_accents(text);
     let split = LOWER_UPPER.replace_all(&folded, "${1} ${2}");
     let split = ACRONYM_WORD.replace_all(&split, "${1} ${2}");
     NON_WORD.split(&split).map(str::to_lowercase).filter(|word| !word.is_empty()).collect()
@@ -763,7 +719,7 @@ fn words_mention(words: &[String], term: &str) -> bool {
         return false;
     }
     let fits = |word: Option<&String>, part: &str| {
-        word.is_some_and(|word| word == part || (js_len(part) >= PREFIX_FROM && word.starts_with(part)))
+        word.is_some_and(|word| word == part || (js::len(part) >= PREFIX_FROM && word.starts_with(part)))
     };
     (0..words.len()).any(|start| wanted.iter().enumerate().all(|(i, part)| fits(words.get(start + i), part)))
 }
@@ -775,30 +731,12 @@ pub fn message_mentions(message: &str, terms: &[String]) -> bool {
 }
 
 fn compact(text: &str) -> String {
-    fold_accents(text).to_lowercase().chars().filter(|&c| !is_js_space(c) && !matches!(c, '.' | '_' | '-')).collect()
+    js::fold_accents(text).to_lowercase().chars().filter(|&c| !js::is_space(c) && !matches!(c, '.' | '_' | '-')).collect()
 }
 
 /// A term names a segment when its words are there in a row ("model picker" in ModelPicker), or it is the whole name.
 pub fn term_matches_segment(term: &str, segment: &str) -> bool {
     compact(term) == compact(strip_extension(segment)) || words_mention(&segment_words(segment), term)
-}
-
-/// `localeCompare` near enough for file names: base letters first (no case,
-/// no accents; punctuation before digits before letters), then accents, then
-/// lower case before upper.
-fn locale_compare(a: &str, b: &str) -> Ordering {
-    let primary = |text: &str| -> Vec<(u8, char)> {
-        fold_accents(text)
-            .to_lowercase()
-            .chars()
-            .map(|c| (if c.is_alphabetic() { 2 } else if c.is_numeric() { 1 } else { 0 }, c))
-            .collect()
-    };
-    let tertiary = |text: &str| -> Vec<(bool, char)> { text.chars().map(|c| (c.is_uppercase(), c)).collect() };
-    primary(a)
-        .cmp(&primary(b))
-        .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
-        .then_with(|| tertiary(a).cmp(&tertiary(b)))
 }
 
 /// The paths to search for a set of terms: a matching folder stands for
@@ -827,7 +765,7 @@ pub fn matching_paths(files: &[String], terms: &[String], max: usize) -> (Vec<St
         }
     }
     let depth = |path: &str| path.strip_suffix('/').unwrap_or(path).split('/').count();
-    found.sort_by(|a, b| depth(a).cmp(&depth(b)).then_with(|| locale_compare(a, b)));
+    found.sort_by(|a, b| depth(a).cmp(&depth(b)).then_with(|| js::locale_compare_variant(a, b)));
     let mut kept: Vec<String> = Vec::new();
     for path in found {
         if !kept.iter().any(|folder| folder.ends_with('/') && path.starts_with(folder.as_str())) {
@@ -845,11 +783,6 @@ pub fn matching_paths(files: &[String], terms: &[String], max: usize) -> (Vec<St
 
 // --- Helpers -----------------------------------------------------------------
 
-/// A pathspec that matches this one path: `[ab].txt` or `*.png` are file names here, not globs.
-fn literal_path(relative: &str) -> String {
-    format!(":(literal){relative}")
-}
-
 fn log_format(extra: &[&str]) -> String {
     LOG_FORMAT_FIELDS.iter().chain(extra).copied().collect::<Vec<_>>().join(&FS.to_string())
 }
@@ -859,43 +792,10 @@ fn c_locale() -> HashMap<String, String> {
     HashMap::from([("LC_ALL".into(), "C".into()), ("LANGUAGE".into(), "C".into())])
 }
 
-/// `.` and `..` folded away lexically; links are not followed.
-fn fold_dots(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir if out.file_name().is_some() => {
-                out.pop();
-            }
-            Component::ParentDir if out.has_root() => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
-/// Node's path.normalize, for the folders git prints: native separators, `.`
-/// and `..` folded, a trailing separator kept.
-fn normalize_path(path: &str) -> String {
-    let native = if cfg!(windows) { path.replace('/', "\\") } else { path.to_string() };
-    if native.is_empty() {
-        return ".".into();
-    }
-    let mut normalized = fold_dots(Path::new(&native)).to_string_lossy().into_owned();
-    if normalized.is_empty() {
-        normalized.push('.');
-    }
-    if native.ends_with(MAIN_SEPARATOR) && !normalized.ends_with(MAIN_SEPARATOR) {
-        normalized.push(MAIN_SEPARATOR);
-    }
-    normalized
-}
-
 /// Same folder, whatever the slashes, trailing separator or (on Windows/macOS) case.
 fn same_folder(a: &str, b: &str) -> bool {
     let norm = |path: &str| {
-        let normalized = normalize_path(path);
+        let normalized = paths::normalize(path);
         let trimmed = normalized.trim_end_matches(['/', '\\']);
         if cfg!(target_os = "linux") {
             trimmed.to_string()
@@ -904,91 +804,6 @@ fn same_folder(a: &str, b: &str) -> bool {
         }
     };
     norm(a) == norm(b)
-}
-
-/// Guards a repo-relative path against escaping the repository root.
-fn resolve_within_repo(cwd: &Path, relative: &str) -> AppResult<()> {
-    let resolve = |path: &Path| {
-        let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        let text = fold_dots(&absolute).to_string_lossy().into_owned();
-        if cfg!(windows) {
-            text.to_lowercase()
-        } else {
-            text
-        }
-    };
-    let root = resolve(cwd);
-    let target = resolve(&cwd.join(relative));
-    if target != root && !target.starts_with(&format!("{root}{MAIN_SEPARATOR}")) {
-        bail!(msg!("paths.outsideRepo", relative));
-    }
-    Ok(())
-}
-
-// Windows separators become /, but a backslash that escapes a glob character,
-// #, !, a space or itself stays: it is how a literal name is written
-// ("file\[1\].txt"). An escaped trailing space is kept.
-fn normalize_git_ignore_pattern(pattern: &str) -> String {
-    let chars: Vec<char> = pattern.chars().collect();
-    let slashed: String = chars
-        .iter()
-        .enumerate()
-        .map(|(i, &c)| {
-            let escapes = chars.get(i + 1).is_some_and(|next| "[]*?#! \\".contains(*next));
-            if c == '\\' && !escapes {
-                '/'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let text = slashed.trim_start_matches(is_js_space);
-    let bare = text.trim_end_matches(is_js_space);
-    let end = match text[bare.len()..].chars().next() {
-        Some(space) if bare.ends_with('\\') => bare.len() + space.len_utf8(),
-        _ => bare.len(),
-    };
-    let mut normalized = &text[..end];
-    while let Some(rest) = normalized.strip_prefix("./") {
-        normalized = rest;
-    }
-    normalized.to_string()
-}
-
-async fn ref_exists(cwd: &Path, reference: &str) -> AppResult<bool> {
-    Ok(super::read(&["rev-parse", "--verify", "--quiet", reference], cwd).await?.ok())
-}
-
-/// origin's URL, or None.
-async fn origin_url(cwd: &Path) -> AppResult<Option<String>> {
-    let result = super::read(&["remote", "get-url", "origin"], cwd).await?;
-    Ok(if result.ok() { Some(result.stdout.trim().to_string()).filter(|url| !url.is_empty()) } else { None })
-}
-
-/// The tracked files plus the new ones .gitignore does not cover.
-async fn list_repo_files(cwd: &Path) -> AppResult<Vec<String>> {
-    // -z: names come raw, not quoted ("caf\303\251.txt") and not trimmed.
-    let args = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
-    let result = check(super::read(&args, cwd).await?, &args)?;
-    Ok(result.stdout.split('\0').filter(|name| !name.is_empty()).map(String::from).collect())
-}
-
-/// A merge, rebase, cherry-pick or revert stopped midway. A rebase is told by
-/// its folder only: git leaves REBASE_HEAD behind after the rebase is over.
-async fn operation_in_progress(cwd: &Path) -> AppResult<bool> {
-    let result = super::read(&["rev-parse", "--absolute-git-dir"], cwd).await?;
-    if !result.ok() {
-        return Ok(false);
-    }
-    let git_dir = PathBuf::from(result.stdout.trim());
-    Ok(blocking(move || {
-        let exists = |parts: &[&str]| parts.iter().fold(git_dir.clone(), |dir, part| dir.join(part)).exists();
-        // rebase-apply is also `git am`'s folder; this app neither starts nor continues one.
-        exists(&["rebase-merge"])
-            || (exists(&["rebase-apply"]) && !exists(&["rebase-apply", "applying"]))
-            || ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"].iter().any(|file| exists(&[file]))
-    })
-    .await)
 }
 
 /// The fields of one log record, as a commit plus every field for the caller's extras.
@@ -1067,7 +882,7 @@ pub async fn get_branches(cwd: &Path) -> AppResult<Vec<BranchInfo>> {
                 if is_current || worktree.is_empty() {
                     return BranchInfo { name, is_current, worktree_path: None, worktree_missing: None };
                 }
-                let path = normalize_path(&worktree);
+                let path = paths::normalize(&worktree);
                 let missing = !Path::new(&path).exists();
                 BranchInfo { name, is_current, worktree_path: Some(path), worktree_missing: Some(missing) }
             })
@@ -1090,7 +905,7 @@ pub async fn list_worktrees(cwd: &Path) -> AppResult<Vec<WorktreeInfo>> {
         worktrees
             .into_iter()
             .map(|mut worktree| {
-                worktree.path = normalize_path(&worktree.path);
+                worktree.path = paths::normalize(&worktree.path);
                 worktree.is_current = same_folder(&worktree.path, &current);
                 // git flags a worktree prunable once its folder is gone; check the disk too.
                 worktree.missing = worktree.missing || !Path::new(&worktree.path).exists();
@@ -1174,7 +989,7 @@ async fn run_checkout(args: &[&str], cwd: &Path) -> AppResult<SwitchBranchResult
         return Ok(SwitchBranchResult { switched: false, blocking_files: Some(files), worktree_path: None });
     }
     if let Some(conflict) = parse_worktree_conflict(&result.stderr) {
-        return Ok(SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(normalize_path(&conflict.path)) });
+        return Ok(SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(paths::normalize(&conflict.path)) });
     }
     check(result, args)?;
     Ok(SwitchBranchResult::switched())
@@ -1204,7 +1019,7 @@ pub async fn rename_branch(old_name: &str, new_name: &str, cwd: &Path) -> AppRes
 pub async fn delete_remote_branch(ctx: &Ctx, name: &str, cwd: &Path, expected_tip: Option<&str>) -> AppResult<()> {
     static GONE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)remote ref does not exist").unwrap());
     assert_not_option(name, msg!("git.optionLabel.branchName"))?;
-    let env = super::auth_env(ctx, origin_url(cwd).await?.as_deref()).await?;
+    let env = super::sync::origin_auth_env(ctx, cwd).await?;
     let lease = expected_tip.filter(|tip| !tip.is_empty()).map(|tip| format!("--force-with-lease=refs/heads/{name}:{tip}"));
     let mut args = vec!["push"];
     args.extend(lease.as_deref());
@@ -1273,7 +1088,7 @@ pub async fn search_history(cwd: &Path, query: &str, limit: i64) -> AppResult<Hi
     if terms.is_empty() {
         return Ok(HistorySearchResult { terms, paths: Vec::new(), paths_cut: false, hits: Vec::new() });
     }
-    let (paths, cut) = matching_paths(&list_repo_files(cwd).await?, &terms, MAX_SEARCH_PATHS);
+    let (paths, cut) = matching_paths(&super::ops::list_repo_files(cwd, None).await?, &terms, MAX_SEARCH_PATHS);
     // Twice the limit from each side: merged and cut to the newest, neither crowds out the other.
     let path_args: Option<Vec<String>> = (!paths.is_empty()).then(|| {
         let pretty = format!("--pretty=format:{RS}{}{GS}", log_format(&[]));
@@ -1551,7 +1366,7 @@ pub async fn get_refs_containing(cwd: &Path, reference: &str) -> AppResult<Vec<C
 /// Line-by-line authorship of a file: the working tree version, or `rev`'s.
 pub async fn get_file_blame(cwd: &Path, relative_path: &str, rev: Option<&str>) -> AppResult<FileBlame> {
     let path = normalize_git_ignore_pattern(relative_path);
-    resolve_within_repo(cwd, &path)?;
+    paths::resolve_within_repo(&paths::text(cwd), &path)?;
     let blamed = rev.filter(|rev| !rev.is_empty());
     if let Some(rev) = blamed {
         assert_not_option(rev, msg!("git.labels.commitRef"))?;
@@ -1572,7 +1387,7 @@ pub async fn get_file_blame(cwd: &Path, relative_path: &str, rev: Option<&str>) 
 /// Commits that touched a file, following renames, with that file's +/−.
 pub async fn get_file_timeline(cwd: &Path, relative_path: &str, limit: i64) -> AppResult<Vec<FileTimelineEntry>> {
     let path = normalize_git_ignore_pattern(relative_path);
-    resolve_within_repo(cwd, &path)?;
+    paths::resolve_within_repo(&paths::text(cwd), &path)?;
     let pretty = format!("--pretty=format:{RS}{}{GS}", log_format(&[]));
     let pathspec = literal_path(&path);
     let args = ["log", "--follow", "-n", &limit.to_string(), &pretty, "--numstat", "--", &pathspec];
@@ -1660,7 +1475,7 @@ pub async fn push_tag(ctx: &Ctx, cwd: &Path, name: &str) -> AppResult<()> {
     if !tag_exists(cwd, name).await? {
         bail!(msg!("git.tagMissing", name));
     }
-    let env = super::auth_env(ctx, origin_url(cwd).await?.as_deref()).await?;
+    let env = super::sync::origin_auth_env(ctx, cwd).await?;
     let tag = format!("refs/tags/{name}");
     let args = ["push", "origin", &tag];
     check(super::run(&args, cwd, GitOptions::env(env)).await?, &args)?;
@@ -1676,7 +1491,7 @@ pub async fn get_latest_tag(cwd: &Path, reference: &str, strict: bool) -> AppRes
 }
 
 /// Checked-out branch (None when detached) and HEAD hash (None before the first commit), read from git itself.
-async fn read_branch_and_head(cwd: &Path) -> AppResult<(Option<String>, Option<String>)> {
+pub async fn read_branch_and_head(cwd: &Path) -> AppResult<(Option<String>, Option<String>)> {
     let branch = super::read(&["symbolic-ref", "--short", "-q", "HEAD"], cwd).await?;
     let branch = if branch.ok() { Some(branch.stdout.trim().to_string()).filter(|name| !name.is_empty()) } else { None };
     let head = super::read(&["rev-parse", "--verify", "-q", "HEAD"], cwd).await?;
@@ -1719,7 +1534,7 @@ pub async fn get_local_rebase_info(cwd: &Path) -> AppResult<LocalRebaseInfo> {
     }
     info.base = Some(parent.stdout.trim().to_string());
 
-    if operation_in_progress(cwd).await? {
+    if super::ops::get_operation_in_progress(cwd).await?.is_some() {
         info.blocked = Some(LocalRebaseBlock::OperationInProgress);
         return Ok(info);
     }
@@ -1944,6 +1759,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::repo::FileLineStat;
+    use std::path::PathBuf;
     use crate::testing::{commit_file, git, init_repo, repo, TempDir};
     use std::fs;
 
@@ -2479,7 +2296,7 @@ mod tests {
     }
 
     fn normalized(path: &Path) -> String {
-        normalize_path(&path.to_string_lossy())
+        paths::normalize(&path.to_string_lossy())
     }
 
     fn in_worktree(path: &Path) -> SwitchBranchResult {
@@ -2789,13 +2606,6 @@ mod tests {
         assert_eq!(normalize_git_ignore_pattern("./src\\a.ts "), "src/a.ts");
         assert_eq!(normalize_git_ignore_pattern("file\\[1\\].txt"), "file\\[1\\].txt");
         assert_eq!(normalize_git_ignore_pattern("name\\  "), "name\\ ");
-    }
-
-    #[test]
-    fn refuses_a_path_out_of_the_repository() {
-        let dir = TempDir::new("outside");
-        assert!(resolve_within_repo(&dir.0, "a/b.txt").is_ok());
-        assert_eq!(resolve_within_repo(&dir.0, "../x.txt").unwrap_err(), msg!("paths.outsideRepo", "../x.txt").into());
     }
 
     #[test]

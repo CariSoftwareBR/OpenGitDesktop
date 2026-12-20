@@ -189,6 +189,16 @@ pub async fn auth_env(ctx: &Ctx, remote_url: Option<&str>) -> AppResult<HashMap<
     ]))
 }
 
+/// A pathspec that matches this one path: `[ab].txt` or `*.png` are file
+/// names here, not globs.
+pub fn literal_path(relative_path: &str) -> String {
+    format!(":(literal){relative_path}")
+}
+
+pub async fn ref_exists(cwd: &Path, reference: &str) -> AppResult<bool> {
+    Ok(read(&["rev-parse", "--verify", "--quiet", reference], cwd).await?.ok())
+}
+
 /// The repository folder the UI names, as a path.
 pub fn cwd_arg(args: &Args<'_>, index: usize) -> AppResult<PathBuf> {
     Ok(PathBuf::from(args.get::<String>(index)?))

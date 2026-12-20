@@ -16,12 +16,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::{
-    js_string, js_trim, js_truthy, present, utf16_tail, AiError, ChatMessage, ResolvedAiConfig,
-};
+use super::{present, AiError, ChatMessage, ResolvedAiConfig};
 use crate::error::{AppError, AppResult};
 use crate::ipc::blocking;
+use crate::js;
 use crate::msg;
+use crate::paths;
 use crate::proc::{self, RunError, RunOptions};
 use crate::settings::{normalize_reasoning_effort, HARNESS_IDS};
 
@@ -120,77 +120,10 @@ const OPENCODE_AGENT: &str = "opengitdesktop";
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 const MODELS_TIMEOUT: Duration = Duration::from_secs(30);
 
-// ---------------------------------------------------------------------------
-// Paths, as Node's path module builds them (the settings show them).
-// ---------------------------------------------------------------------------
-
-/// path.join with win32 or posix rules: the parts joined, then normalized.
-fn join_with(windows: bool, parts: &[&str]) -> String {
-    let sep = if windows { "\\" } else { "/" };
-    let joined = parts
-        .iter()
-        .filter(|p| !p.is_empty())
-        .copied()
-        .collect::<Vec<_>>()
-        .join(sep);
-    if joined.is_empty() {
-        return ".".into();
-    }
-    let is_sep = |c: char| c == '/' || (windows && c == '\\');
-    let (mut device, mut rest) = (String::new(), joined.as_str());
-    let mut absolute = false;
-    if windows {
-        let unc: Vec<&str> = joined.splitn(5, is_sep).collect();
-        let bytes = joined.as_bytes();
-        if unc.len() >= 4
-            && unc[0].is_empty()
-            && unc[1].is_empty()
-            && !unc[2].is_empty()
-            && !unc[3].is_empty()
-        {
-            device = format!("\\\\{}\\{}", unc[2], unc[3]);
-            rest = unc.get(4).copied().unwrap_or("");
-            absolute = true;
-        } else if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-            device = joined[..2].to_string();
-            rest = &joined[2..];
-        }
-    }
-    absolute |= rest.starts_with(is_sep);
-    let mut segments: Vec<&str> = Vec::new();
-    for segment in rest.split(is_sep) {
-        match segment {
-            "" | "." => {}
-            ".." if segments.last().is_some_and(|last| *last != "..") => {
-                segments.pop();
-            }
-            ".." if absolute => {}
-            other => segments.push(other),
-        }
-    }
-    let mut tail = segments.join(sep);
-    if tail.is_empty() && !absolute {
-        tail = ".".into();
-    } else if !tail.is_empty() && rest.ends_with(is_sep) {
-        tail.push_str(sep);
-    }
-    format!("{device}{}{tail}", if absolute { sep } else { "" })
-}
-
-fn join(parts: &[&str]) -> String {
-    join_with(cfg!(windows), parts)
-}
-
 fn env_var(name: &str) -> Option<String> {
     std::env::var_os(name)
         .map(|v| v.to_string_lossy().into_owned())
         .filter(|v| !v.is_empty())
-}
-
-fn home_dir() -> String {
-    std::env::home_dir()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// Lines split on `\r?\n`.
@@ -206,20 +139,20 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
 // An app opened from the Dock or the Start menu may not get the PATH a
 // terminal sets up, so the usual install folders are searched too.
 fn search_dirs() -> Vec<String> {
-    let home = home_dir();
+    let home = paths::home_dir();
     let mut extra = vec![
-        join(&[&home, ".local", "bin"]),
-        join(&[&home, ".opencode", "bin"]),
+        paths::join(&[&home, ".local", "bin"]),
+        paths::join(&[&home, ".opencode", "bin"]),
         "/opt/homebrew/bin".into(),
         "/usr/local/bin".into(),
     ];
     if cfg!(windows) {
         if let Some(app_data) = env_var("APPDATA") {
-            extra.push(join(&[&app_data, "npm"]));
+            extra.push(paths::join(&[&app_data, "npm"]));
         }
         if let Some(local) = env_var("LOCALAPPDATA") {
-            extra.push(join(&[&local, "cursor-agent"]));
-            extra.push(join(&[&local, "agy", "bin"]));
+            extra.push(paths::join(&[&local, "cursor-agent"]));
+            extra.push(paths::join(&[&local, "agy", "bin"]));
         }
     }
     let path = env_var("PATH").unwrap_or_default();
@@ -264,7 +197,7 @@ pub fn npm_shim_target(shim_path: &str, shim_content: &str) -> Option<String> {
     let dir = shim_path
         .rfind(['/', '\\'])
         .map_or(".", |at| &shim_path[..at]);
-    Some(join_with(true, &[dir, &target]))
+    Some(paths::join_with(true, &[dir, &target]))
 }
 
 /// The newest of the version folders the Cursor CLI installs beside its `.cmd`
@@ -306,7 +239,7 @@ struct Launch {
 }
 
 fn cursor_launch(dir: &str) -> Option<Launch> {
-    let versions = join(&[dir, "versions"]);
+    let versions = paths::join(&[dir, "versions"]);
     let names: Vec<String> = std::fs::read_dir(&versions)
         .map(|entries| {
             entries
@@ -317,8 +250,8 @@ fn cursor_launch(dir: &str) -> Option<Launch> {
         })
         .unwrap_or_default();
     let latest = latest_cursor_version(&names)?;
-    let node = join(&[&versions, &latest, "node.exe"]);
-    let script = join(&[&versions, &latest, "index.js"]);
+    let node = paths::join(&[&versions, &latest, "node.exe"]);
+    let script = paths::join(&[&versions, &latest, "index.js"]);
     if !is_executable_file(&node) || !is_executable_file(&script) {
         return None;
     }
@@ -337,7 +270,7 @@ fn find_in(command: &str, dirs: &[String]) -> Option<Launch> {
     };
     for dir in dirs {
         for name in &names {
-            let candidate = join(&[dir, name]);
+            let candidate = paths::join(&[dir, name]);
             if !is_executable_file(&candidate) {
                 continue;
             }
@@ -372,7 +305,7 @@ fn find_in(command: &str, dirs: &[String]) -> Option<Launch> {
                 });
             }
             // The node.exe npm may ship beside the shim, as the shim itself prefers it.
-            let bundled_node = join(&[dir, "node.exe"]);
+            let bundled_node = paths::join(&[dir, "node.exe"]);
             let node = if is_executable_file(&bundled_node) {
                 Some(bundled_node)
             } else {
@@ -479,7 +412,7 @@ pub async fn detect_harnesses() -> Vec<DetectedHarness> {
         if output.exit_code != Some(0) {
             return None;
         }
-        let version = lines(js_trim(&output.stdout))
+        let version = lines(js::trim(&output.stdout))
             .next()
             .unwrap_or_default()
             .to_string();
@@ -531,7 +464,7 @@ fn js_to_number(value: Option<&Value>) -> f64 {
         Some(Value::Null) => 0.0,
         Some(Value::Bool(b)) => f64::from(u8::from(*b)),
         Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Value::String(s)) => match js_trim(s) {
+        Some(Value::String(s)) => match js::trim(s) {
             "" => 0.0,
             text => text.parse().unwrap_or(f64::NAN),
         },
@@ -550,15 +483,15 @@ fn number_value(n: f64) -> Value {
 /// `value ?? 'error'`, as the text an Error would carry.
 fn message_or_error(value: Option<&Value>) -> String {
     present(value)
-        .map(js_string)
+        .map(js::string)
         .unwrap_or_else(|| "error".into())
 }
 
 /// `claude -p --output-format json` prints one result object.
 pub fn parse_claude_code_output(stdout: &str) -> Option<HarnessOutcome> {
-    let line = lines(js_trim(stdout))
+    let line = lines(js::trim(stdout))
         .rev()
-        .find(|l| js_trim(l).starts_with('{'))?;
+        .find(|l| js::trim(l).starts_with('{'))?;
     let json: Value = serde_json::from_str(line).ok()?;
     if json.get("type").and_then(Value::as_str) != Some("result") {
         return None;
@@ -567,12 +500,12 @@ pub fn parse_claude_code_output(stdout: &str) -> Option<HarnessOutcome> {
         .get("result")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if js_truthy(json.get("is_error")) {
+    if js::truthy(json.get("is_error")) {
         let status = js_to_number(json.get("api_error_status"));
         let message = if !result.is_empty() {
             result.to_string()
-        } else if js_truthy(json.get("subtype")) {
-            js_string(&json["subtype"])
+        } else if js::truthy(json.get("subtype")) {
+            js::string(&json["subtype"])
         } else {
             "error".into()
         };
@@ -588,7 +521,7 @@ pub fn parse_claude_code_output(stdout: &str) -> Option<HarnessOutcome> {
 /// Each line of a CLI's event stream that is a JSON object.
 fn events(stdout: &str) -> impl Iterator<Item = Value> + '_ {
     lines(stdout)
-        .filter(|l| js_trim(l).starts_with('{'))
+        .filter(|l| js::trim(l).starts_with('{'))
         .filter_map(|l| serde_json::from_str(l).ok())
 }
 
@@ -614,20 +547,20 @@ pub fn parse_opencode_output(stdout: &str) -> Option<HarnessOutcome> {
             });
         }
         let text = event.get("part").and_then(|p| p.get("text"));
-        if event_type(&event) == Some("text") && js_truthy(text) {
+        if event_type(&event) == Some("text") && js::truthy(text) {
             let id = present(event["part"].get("messageID"))
-                .map(js_string)
+                .map(js::string)
                 .unwrap_or_default();
             texts
                 .entry(id.clone())
                 .or_default()
-                .push_str(&js_string(text.unwrap_or_default()));
+                .push_str(&js::string(text.unwrap_or_default()));
             last_with_text = id;
         }
     }
     seen_event.then(|| {
         HarnessOutcome::Ok(
-            js_trim(texts.get(&last_with_text).map_or("", String::as_str)).to_string(),
+            js::trim(texts.get(&last_with_text).map_or("", String::as_str)).to_string(),
         )
     })
 }
@@ -636,7 +569,7 @@ pub fn parse_opencode_output(stdout: &str) -> Option<HarnessOutcome> {
 fn trimmed_text(value: Option<&Value>) -> Option<&str> {
     value
         .and_then(Value::as_str)
-        .map(js_trim)
+        .map(js::trim)
         .filter(|text| !text.is_empty())
 }
 
@@ -828,7 +761,7 @@ fn cursor_permissions() -> String {
 
 /// For CLIs with no system prompt option (Cursor, Copilot, Antigravity): the instructions lead the prompt.
 pub fn inline_system_prompt(system: &str, prompt: &str) -> String {
-    if js_trim(system).is_empty() {
+    if js::trim(system).is_empty() {
         prompt.to_string()
     } else {
         format!("<system_instructions>\n{system}\n</system_instructions>\n\n{prompt}")
@@ -839,7 +772,7 @@ pub fn inline_system_prompt(system: &str, prompt: &str) -> String {
 pub fn parse_model_table(stdout: &str) -> Vec<String> {
     static ROW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\S+)(?: - |\t)").unwrap());
     lines(stdout)
-        .filter_map(|l| ROW.captures(js_trim(l)).map(|c| c[1].to_string()))
+        .filter_map(|l| ROW.captures(js::trim(l)).map(|c| c[1].to_string()))
         .collect()
 }
 
@@ -932,14 +865,14 @@ pub fn antigravity_input(system: &str, prompt: &str) -> String {
 /// by a denied tool still reports SUCCESS, with no answer and the denials listed.
 pub fn parse_antigravity_output(stdout: &str) -> Option<HarnessOutcome> {
     for line in lines(stdout).rev() {
-        if !js_trim(line).starts_with('{') {
+        if !js::trim(line).starts_with('{') {
             continue;
         }
         let Ok(event) = serde_json::from_str::<Value>(line) else {
             continue;
         };
         let result = event.get("result");
-        if event.get("event").and_then(Value::as_str) != Some("result") || !js_truthy(result) {
+        if event.get("event").and_then(Value::as_str) != Some("result") || !js::truthy(result) {
             continue;
         }
         let result = result.unwrap_or_default();
@@ -947,9 +880,9 @@ pub fn parse_antigravity_output(stdout: &str) -> Option<HarnessOutcome> {
         if status.and_then(Value::as_str) != Some("SUCCESS") {
             let message = [result.get("error"), status]
                 .into_iter()
-                .find(|v| js_truthy(*v))
+                .find(|v| js::truthy(*v))
                 .flatten()
-                .map_or_else(|| "error".into(), js_string);
+                .map_or_else(|| "error".into(), js::string);
             return Some(failed(message));
         }
         let response = result
@@ -960,10 +893,10 @@ pub fn parse_antigravity_output(stdout: &str) -> Option<HarnessOutcome> {
             .get("denied_actions")
             .and_then(Value::as_array)
             .map_or(&[][..], Vec::as_slice);
-        if js_trim(response).is_empty() && !denied.is_empty() {
+        if js::trim(response).is_empty() && !denied.is_empty() {
             let mut actions: Vec<String> = Vec::new();
             for d in denied {
-                let action = present(d.get("action")).map_or_else(|| "?".into(), js_string);
+                let action = present(d.get("action")).map_or_else(|| "?".into(), js::string);
                 if !actions.contains(&action) {
                     actions.push(action);
                 }
@@ -978,7 +911,7 @@ pub fn parse_antigravity_output(stdout: &str) -> Option<HarnessOutcome> {
                 message: message.into(),
             });
         }
-        return Some(HarnessOutcome::Ok(js_trim(response).to_string()));
+        return Some(HarnessOutcome::Ok(js::trim(response).to_string()));
     }
     None
 }
@@ -998,7 +931,7 @@ fn run_spec(
     system: &str,
     prompt: &str,
 ) -> Spec {
-    let model = js_trim(&config.model);
+    let model = js::trim(&config.model);
     // The effort lands in argv and inside a TOML `-c` string: only a known level goes.
     let effort = normalize_reasoning_effort(Some(&config.reasoning_effort));
     let spec = |args, input, parse| Spec {
@@ -1014,7 +947,7 @@ fn run_spec(
             parse_claude_code_output,
         ),
         Harness::Codex => {
-            let system_file = (!js_trim(system).is_empty()).then_some(system_file);
+            let system_file = (!js::trim(system).is_empty()).then_some(system_file);
             spec(
                 codex_args(model, effort, system_file),
                 prompt.to_string(),
@@ -1054,7 +987,7 @@ fn run_spec(
 // empty but for Cursor's permission file and the system prompt files, which
 // are removed after each run.
 fn work_dir() -> AppResult<String> {
-    let dir = join(&[
+    let dir = paths::join(&[
         &std::env::temp_dir().to_string_lossy(),
         "opengitdesktop-harness",
     ]);
@@ -1107,7 +1040,7 @@ pub async fn run_harness_chat(
 ) -> Result<HarnessOutcome, AiError> {
     let name = id.name();
     // Passed as an argument (no shell), but a value starting with "-" would still read as a flag.
-    if js_trim(&config.model).starts_with('-') {
+    if js::trim(&config.model).starts_with('-') {
         return Ok(HarnessOutcome::Failed {
             status_code: Some(json!(400)),
             message: msg!("ai.harnessInvalidModel").into(),
@@ -1127,14 +1060,17 @@ pub async fn run_harness_chat(
         let millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        let system_file = RemoveOnDrop(join(&[
+        let system_file = RemoveOnDrop(paths::join(&[
             &cwd,
             &format!("system-{millis}-{}.txt", random_suffix()),
         ]));
         std::fs::write(&system_file.0, written)?;
         if id == Harness::Cursor {
-            std::fs::create_dir_all(join(&[&cwd, ".cursor"]))?;
-            std::fs::write(join(&[&cwd, ".cursor", "cli.json"]), cursor_permissions())?;
+            std::fs::create_dir_all(paths::join(&[&cwd, ".cursor"]))?;
+            std::fs::write(
+                paths::join(&[&cwd, ".cursor", "cli.json"]),
+                cursor_permissions(),
+            )?;
         }
         Ok((cwd, system_file))
     })
@@ -1156,10 +1092,10 @@ pub async fn run_harness_chat(
     {
         return Ok(parsed);
     }
-    let stderr = js_trim(&output.stderr);
-    let detail = utf16_tail(
+    let stderr = js::trim(&output.stderr);
+    let detail = js::tail(
         if stderr.is_empty() {
-            js_trim(&output.stdout)
+            js::trim(&output.stdout)
         } else {
             stderr
         },
@@ -1183,9 +1119,9 @@ pub async fn list_harness_models(id: Harness) -> AppResult<Vec<String>> {
         // No command lists them: `copilot models` would run "models" as a prompt. Empty = its own default.
         Harness::Copilot => return Ok(Vec::new()),
         Harness::Codex => {
-            let codex_home =
-                env_var("CODEX_HOME").unwrap_or_else(|| join(&[&home_dir(), ".codex"]));
-            let cache = join(&[&codex_home, "models_cache.json"]);
+            let codex_home = env_var("CODEX_HOME")
+                .unwrap_or_else(|| paths::join(&[&paths::home_dir(), ".codex"]));
+            let cache = paths::join(&[&codex_home, "models_cache.json"]);
             let content = blocking(move || {
                 std::fs::read(cache)
                     .map(|b| String::from_utf8_lossy(&b).into_owned())
@@ -1213,7 +1149,7 @@ pub async fn list_harness_models(id: Harness) -> AppResult<Vec<String>> {
             "ai.harnessFailed",
             name,
             output.exit_code,
-            utf16_tail(js_trim(&output.stderr), 300)
+            js::tail(js::trim(&output.stderr), 300)
         )
         .into());
     }
@@ -1222,7 +1158,7 @@ pub async fn list_harness_models(id: Harness) -> AppResult<Vec<String>> {
     }
     static MODEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^\s/]+/\S+$").unwrap());
     Ok(lines(&output.stdout)
-        .map(js_trim)
+        .map(js::trim)
         .filter(|l| MODEL.is_match(l))
         .map(str::to_string)
         .collect())
@@ -1363,23 +1299,6 @@ mod tests {
             npm_shim_target(r"C:\npm\x.cmd", "@echo off\r\ncall other %*"),
             None
         );
-    }
-
-    #[test]
-    fn joins_paths_as_node_does() {
-        assert_eq!(
-            join_with(true, &["C:/tools/", "bin\\..\\x.exe"]),
-            r"C:\tools\x.exe"
-        );
-        assert_eq!(
-            join_with(true, &[r"\\server\share", "a"]),
-            r"\\server\share\a"
-        );
-        assert_eq!(
-            join_with(false, &["/usr//local/", "bin", "codex"]),
-            "/usr/local/bin/codex"
-        );
-        assert_eq!(join_with(false, &["rel", "../../x"]), "../x");
     }
 
     #[test]

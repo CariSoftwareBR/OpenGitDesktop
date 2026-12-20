@@ -10,20 +10,21 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf, MAIN_SEPARATOR};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::time::Duration;
 
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
-use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
 
-use super::{assert_not_option, check, read, run, GitOptions, GitResult, FS, RS};
+use super::{literal_path, assert_not_option, check, read, run, GitOptions, GitResult, FS};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
 use crate::fsops::{self, NodeError};
 use crate::ipc::{blocking, json, Args};
+use crate::js;
+use crate::paths::{self, dirname, is_same_or_inside, resolve, resolve_within_repo, text};
 use crate::{bail, msg};
 
 // --- Node's paths and fs errors -------------------------------------------
@@ -31,61 +32,6 @@ use crate::{bail, msg};
 // The TS backend ran over Node's `path` and the fsops commands; the strings it
 // returned (resolveRepoPath, scan results) and the errors it branched on are
 // kept as they were.
-
-/// JS's `\s`: Rust's whitespace without U+0085, plus the BOM.
-fn is_js_space(c: char) -> bool {
-    c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-}
-
-/// `String.prototype.trim`.
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_space)
-}
-
-/// Node's path.normalize: `.` and `..` folded, native separators, no trailing separator.
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => match out.components().next_back() {
-                Some(Component::Normal(_)) => {
-                    out.pop();
-                }
-                // `..` at the root stays at the root.
-                Some(Component::RootDir | Component::Prefix(_)) => {}
-                _ => out.push(".."),
-            },
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
-fn text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
-}
-
-/// Node's path.resolve(base, path).
-fn resolve(base: &str, path: &str) -> String {
-    let joined = Path::new(base).join(path);
-    let absolute = if joined.is_absolute() {
-        joined
-    } else {
-        std::env::current_dir().unwrap_or_default().join(joined)
-    };
-    text(&normalize(&absolute))
-}
-
-/// Node's path.join.
-fn join(base: &str, name: &str) -> String {
-    text(&normalize(&Path::new(base).join(name)))
-}
-
-/// Node's path.dirname of a resolved path: a root is its own parent.
-fn dirname(path: &str) -> String {
-    Path::new(path).parent().map(text).unwrap_or_else(|| path.to_string())
-}
 
 /// An fsops error's Node code (what the TS branched on) and its message.
 fn node_parts(err: &NodeError) -> (String, String) {
@@ -120,32 +66,11 @@ pub fn path_exists(path: &str) -> bool {
 
 // --- Merge, revert, operations in progress ----------------------------------
 
-/// The commit's parents, as getCommitDetails read them (history.rs owns the
-/// full details): None when the ref names no commit.
-async fn commit_parents(cwd: &Path, reference: &str) -> AppResult<Option<Vec<String>>> {
-    assert_not_option(reference, msg!("git.labels.commitRef"))?;
-    let format = ["%H", "%h", "%an", "%ae", "%aI", "%s", "%b", "%P"].join(&FS.to_string());
-    let result = read(&["show".to_string(), "-s".into(), format!("--pretty=format:{format}{RS}"), reference.into()], cwd).await?;
-    if !result.ok() {
-        if Regex::new(r"(?i)unknown revision|bad revision|ambiguous argument").unwrap().is_match(&result.stderr) {
-            return Ok(None);
-        }
-        check(result.clone(), &["show"])?;
-    }
-    let first = result.stdout.split(RS).next().unwrap_or_default();
-    let record = first.strip_prefix('\n').unwrap_or(first);
-    if js_trim(record).is_empty() {
-        return Ok(None);
-    }
-    let parents = record.split(FS).nth(7).unwrap_or_default();
-    Ok(Some(parents.split_whitespace().map(str::to_string).collect()))
-}
-
 /// Like merge/pull, a conflict is a normal outcome: the result is returned,
 /// not thrown, and the UI reads the conflicted files from status.
 pub async fn revert_commit(hash: &str, cwd: &Path) -> AppResult<GitResult> {
     assert_not_option(hash, msg!("git.labels.commitRef"))?;
-    let parents = commit_parents(cwd, hash).await?;
+    let parents = super::history::get_commit_details(cwd, hash).await?.map(|details| details.parents);
     let mut args = vec!["revert", "--no-edit"];
     if parents.is_some_and(|parents| parents.len() > 1) {
         args.extend(["-m", "1"]);
@@ -169,7 +94,7 @@ pub async fn get_operation_in_progress(cwd: &Path) -> AppResult<Option<&'static 
     if !git_dir.ok() {
         return Ok(None);
     }
-    let git_dir = PathBuf::from(js_trim(&git_dir.stdout));
+    let git_dir = PathBuf::from(js::trim(&git_dir.stdout));
     Ok(blocking(move || {
         let exists = |parts: &[&str]| path_exists(&text(&parts.iter().fold(git_dir.clone(), |path, part| path.join(part))));
         if exists(&["rebase-merge"]) {
@@ -222,11 +147,6 @@ pub async fn continue_operation(cwd: &Path, skip: bool) -> AppResult<GitResult> 
 
 // --- Conflicts --------------------------------------------------------------
 
-/// A pathspec that matches this one path: `[ab].txt` or `*.png` are file names here, not globs.
-fn literal_path(relative_path: &str) -> String {
-    format!(":(literal){relative_path}")
-}
-
 /// Whether each side of a conflict still has the file; false means that side deleted it.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct ConflictSides {
@@ -252,14 +172,6 @@ pub async fn get_conflict_sides(cwd: &Path, relative_path: &str) -> AppResult<Co
     Ok(ConflictSides { ours: stages.contains(&Some("2")), theirs: stages.contains(&Some("3")) })
 }
 
-/// JS's String(value), for the value echoed back in a refusal.
-fn js_string(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    }
-}
-
 /// Ends a conflict by keeping one side's whole file: for what has no text
 /// blocks to pick from (binary files, one side deleted the file). When that
 /// side deleted it, keeping it means accepting the deletion.
@@ -267,7 +179,7 @@ pub async fn resolve_conflict_with_side(cwd: &Path, relative_path: &str, side: &
     // Anything else would land in the `git rm` branch below.
     let side = match side.as_str() {
         Some(side @ ("ours" | "theirs")) => side,
-        _ => bail!(msg!("git.invalidValue", js_string(side))),
+        _ => bail!(msg!("git.invalidValue", js::string(side))),
     };
     let sides = get_conflict_sides(cwd, relative_path).await?;
     let literal = literal_path(relative_path);
@@ -303,7 +215,7 @@ pub async fn get_conflict_diff3(cwd: &Path, relative_path: &str) -> AppResult<Op
 }
 
 async fn merge_stages(cwd: &Path, dir: &str, stages: [GitResult; 3]) -> AppResult<Option<String>> {
-    let [base, ours, theirs] = ["base", "ours", "theirs"].map(|name| join(dir, name));
+    let [base, ours, theirs] = ["base", "ours", "theirs"].map(|name| paths::join(&[dir, name]));
     let files = [(base.clone(), stages[0].stdout.clone()), (ours.clone(), stages[1].stdout.clone()), (theirs.clone(), stages[2].stdout.clone())];
     blocking(move || {
         files.iter().try_for_each(|(path, content)| fs::write(path, content).map_err(|err| io_error(&err, "open", path)))
@@ -356,7 +268,7 @@ pub async fn list_stashes(cwd: &Path) -> AppResult<Vec<StashEntry>> {
 }
 
 pub async fn push_stash(cwd: &Path, message: &str) -> AppResult<()> {
-    let message = js_trim(message);
+    let message = js::trim(message);
     let args = if message.is_empty() { vec!["stash", "push", "-u"] } else { vec!["stash", "push", "-u", "-m", message] };
     check(run(&args, cwd, GitOptions::default()).await?, &args)?;
     Ok(())
@@ -388,7 +300,7 @@ async fn assert_stash_at(cwd: &Path, reference: &str, expected_hash: Option<&str
         return Ok(());
     };
     let current = read(&["rev-parse", "--verify", "--quiet", reference], cwd).await?;
-    if !current.ok() || js_trim(&current.stdout) != expected {
+    if !current.ok() || js::trim(&current.stdout) != expected {
         bail!(msg!("git.stashMoved", reference));
     }
     Ok(())
@@ -403,23 +315,6 @@ pub async fn stash_action(cwd: &Path, action: &str, reference: &str, expected_ha
 
 
 // --- Paths inside the repository -----------------------------------------------
-
-/// Resolves a repo-relative path and guards against escaping the repo root,
-/// since these are used to read/write arbitrary tracked files by path.
-fn resolve_within_repo(cwd: &str, relative_path: &str) -> AppResult<String> {
-    let root = resolve(cwd, "");
-    let target = resolve(cwd, relative_path);
-    let (root_cmp, target_cmp) = if cfg!(windows) { (root.to_lowercase(), target.to_lowercase()) } else { (root, target.clone()) };
-    if target_cmp != root_cmp && !target_cmp.starts_with(&format!("{root_cmp}{MAIN_SEPARATOR}")) {
-        bail!(msg!("paths.outsideRepo", relative_path));
-    }
-    Ok(target)
-}
-
-fn is_same_or_inside(root: &str, target: &str) -> bool {
-    let (a, b) = if cfg!(windows) { (root.to_lowercase(), target.to_lowercase()) } else { (root.to_string(), target.to_string()) };
-    b == a || b.starts_with(&if a.ends_with(MAIN_SEPARATOR) { a.clone() } else { format!("{a}{MAIN_SEPARATOR}") })
-}
 
 /// What follows `root` in `target`, a path inside it (`target.slice(root.length)`).
 fn inside_part<'a>(root: &str, target: &'a str) -> &'a str {
@@ -559,7 +454,7 @@ pub async fn list_repo_files(cwd: &Path, pattern: Option<&str>) -> AppResult<Vec
     // -z: names come raw, not quoted ("caf\303\251.txt") and not trimmed.
     let mut args = vec!["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
     // After `--` so a pattern starting with "-" cannot be read as an option.
-    if let Some(pattern) = pattern.map(js_trim).filter(|pattern| !pattern.is_empty()) {
+    if let Some(pattern) = pattern.map(js::trim).filter(|pattern| !pattern.is_empty()) {
         args.extend(["--", pattern]);
     }
     let result = check(read(&args, cwd).await?, &args)?;
@@ -655,7 +550,7 @@ pub async fn locate_file_in_history(cwd: &str, relative_path: &str) -> AppResult
     let literal = literal_path(&path);
 
     let upstream_result = read(&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], repo).await?;
-    let upstream = Some(js_trim(&upstream_result.stdout)).filter(|name| upstream_result.ok() && !name.is_empty()).map(str::to_string);
+    let upstream = Some(js::trim(&upstream_result.stdout)).filter(|name| upstream_result.ok() && !name.is_empty()).map(str::to_string);
 
     // --full-history without --first-parent: push sends every unpublished
     // commit, including a merged branch's commit that added the file and a
@@ -694,7 +589,7 @@ pub async fn locate_file_in_history(cwd: &str, relative_path: &str) -> AppResult
         fp_args.extend(UNPUBLISHED_RANGE);
         let fp_result = read(&fp_args, repo).await?;
         let first_parents: Vec<&str> =
-            if fp_result.ok() { fp_result.stdout.split('\n').map(js_trim).filter(|line| !line.is_empty()).collect() } else { Vec::new() };
+            if fp_result.ok() { fp_result.stdout.split('\n').map(js::trim).filter(|line| !line.is_empty()).collect() } else { Vec::new() };
         for commit in &local_commits {
             let mut index = first_parents.iter().position(|hash| *hash == commit.hash);
             if index.is_none() {
@@ -710,7 +605,7 @@ pub async fn locate_file_in_history(cwd: &str, relative_path: &str) -> AppResult
     }
 
     let remote_result = read(&["log", "-1", "--format=%h", "--remotes", "--", &literal], repo).await?;
-    let on_remote = remote_result.ok() && !js_trim(&remote_result.stdout).is_empty();
+    let on_remote = remote_result.ok() && !js::trim(&remote_result.stdout).is_empty();
     let exists_on_disk = path_exists(&absolute);
     let in_index = read(&["ls-files", "--error-unmatch", "--", &literal], repo).await?.ok();
 
@@ -722,7 +617,7 @@ pub async fn locate_file_in_history(cwd: &str, relative_path: &str) -> AppResult
 /// Windows separators become /, but a backslash that escapes a glob character,
 /// #, !, a space or itself stays: it is how a literal name is written
 /// (toIgnorePattern writes "file\[1\].txt"). An escaped trailing space is kept.
-fn normalize_git_ignore_pattern(pattern: &str) -> String {
+pub fn normalize_git_ignore_pattern(pattern: &str) -> String {
     const ESCAPABLE: [char; 8] = ['[', ']', '*', '?', '#', '!', ' ', '\\'];
     let chars: Vec<char> = pattern.chars().collect();
     let slashed: String = chars
@@ -730,10 +625,10 @@ fn normalize_git_ignore_pattern(pattern: &str) -> String {
         .enumerate()
         .map(|(i, &c)| if c == '\\' && !chars.get(i + 1).is_some_and(|next| ESCAPABLE.contains(next)) { '/' } else { c })
         .collect();
-    let mut kept: Vec<char> = slashed.trim_start_matches(is_js_space).chars().collect();
+    let mut kept: Vec<char> = slashed.trim_start_matches(js::is_space).chars().collect();
     // The trailing run of spaces goes, but not one a backslash escapes.
     let mut start = kept.len();
-    while start > 0 && is_js_space(kept[start - 1]) {
+    while start > 0 && js::is_space(kept[start - 1]) {
         start -= 1;
     }
     if start > 0 && kept[start - 1] == '\\' {
@@ -793,7 +688,7 @@ fn append_to_git_ignore(cwd: &str, normalized: Vec<String>) -> AppResult<Outcome
         Err(err) if is_enoent(&err) => String::new(),
         Err(err) => return Err(err),
     };
-    let existing: HashSet<&str> = existing_text.split('\n').map(js_trim).collect();
+    let existing: HashSet<&str> = existing_text.split('\n').map(js::trim).collect();
 
     let to_add: Vec<String> = normalized.into_iter().filter(|pattern| !existing.contains(pattern.as_str())).collect();
     if to_add.is_empty() {
@@ -829,7 +724,7 @@ pub async fn stop_tracking(cwd: &Path, paths: &[String]) -> AppResult<Outcome> {
     if result.ok() {
         return Ok(Outcome::new(true, ""));
     }
-    let message = js_trim(if result.stderr.is_empty() { &result.stdout } else { &result.stderr });
+    let message = js::trim(if result.stderr.is_empty() { &result.stdout } else { &result.stderr });
     Ok(if message.is_empty() { Outcome::new(false, msg!("git.stopTrackingFailed")) } else { Outcome::new(false, message) })
 }
 
@@ -875,7 +770,7 @@ fn scan_level(dir: &str, depth: usize, max_depth: usize, max: usize, results: &m
         if results.len() >= max {
             return;
         }
-        scan_level(&join(dir, &name), depth + 1, max_depth, max, results);
+        scan_level(&paths::join(&[dir, &name]), depth + 1, max_depth, max, results);
     }
 }
 
@@ -893,7 +788,7 @@ pub fn scan_for_repositories(root_path: &str, max_depth: usize, max: usize) -> V
         if results.len() >= max {
             break;
         }
-        scan_level(&join(root_path, name), 1, max_depth, max, &mut results);
+        scan_level(&paths::join(&[root_path, name]), 1, max_depth, max, &mut results);
     }
     results
 }
@@ -910,8 +805,8 @@ fn kind(path: &str) -> Option<Kind> {
 
 /// Where people usually keep repositories (GitHub Desktop's default first), else ~/GitHub.
 pub fn suggest_base_folder(home: &str) -> String {
-    let candidates = [join(&join(home, "Documents"), "GitHub"), join(home, "GitHub"), join(&join(home, "source"), "repos")];
-    candidates.into_iter().find(|path| kind(path) == Some(Kind::Folder)).unwrap_or_else(|| join(home, "GitHub"))
+    let candidates = [paths::join(&[home, "Documents", "GitHub"]), paths::join(&[home, "GitHub"]), paths::join(&[home, "source", "repos"])];
+    candidates.into_iter().find(|path| kind(path) == Some(Kind::Folder)).unwrap_or_else(|| paths::join(&[home, "GitHub"]))
 }
 
 // Writing a file is the only test that holds on Windows, where access(W_OK)
@@ -920,7 +815,7 @@ fn can_write(folder: &str) -> bool {
     let mut random = [0u8; 4];
     let _ = getrandom::getrandom(&mut random);
     let hex: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    let probe = join(folder, &format!(".ogd-write-{hex}"));
+    let probe = paths::join(&[folder, &format!(".ogd-write-{hex}")]);
     if fs::write(&probe, "").is_err() {
         return false;
     }
@@ -975,7 +870,7 @@ pub fn inspect_base_folder(raw_path: &str) -> BaseFolderCheck {
             BaseFolderCheck { writable: kind(&parent) == Some(Kind::Folder) && can_write(&parent), ..empty }
         }
         Some(Kind::Folder) => {
-            let is_repository = kind(&join(&path, ".git")).is_some();
+            let is_repository = kind(&paths::join(&[&path, ".git"])).is_some();
             BaseFolderCheck {
                 writable: can_write(&path),
                 is_repository,
@@ -1032,12 +927,6 @@ pub async fn open_path(ctx: &Ctx, cwd: &str, relative_path: &str) -> AppResult<S
         }
     }
     Ok(String::new())
-}
-
-/// The user's home folder, as `os.homedir()` gave it.
-fn home_dir(ctx: &Ctx) -> String {
-    let home = ctx.app().and_then(|app| app.path().home_dir().ok()).or_else(std::env::home_dir).unwrap_or_default();
-    text(&home)
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Option<Value>> {
@@ -1111,7 +1000,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
             json(blocking(move || scan_for_repositories(&root, MAX_SCAN_DEPTH, MAX_RESULTS)).await)?
         }
         "baseFolder:suggest" => {
-            let home = home_dir(ctx);
+            let home = paths::home_dir();
             json(blocking(move || suggest_base_folder(&home)).await)?
         }
         "baseFolder:inspect" => {

@@ -7,6 +7,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_yaml_ng::{Mapping, Value};
 
+use crate::js;
 use crate::error::Msg;
 use crate::msg;
 
@@ -47,7 +48,7 @@ fn load(text: &str) -> Result<Value, serde_yaml_ng::Error> {
 
 /// `String(value)` for what js-yaml would have loaded.
 fn js_string(value: &Value) -> String {
-    serde_json::to_value(value).map(|value| super::client::js_string(&value)).unwrap_or_else(|_| "[object Object]".into())
+    serde_json::to_value(value).map(|value| js::string(&value)).unwrap_or_else(|_| "[object Object]".into())
 }
 
 /// The `on:` triggers by name: `on: push`, `on: [push, workflow_dispatch]`

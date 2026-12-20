@@ -12,6 +12,8 @@ mod github;
 mod http;
 mod identity;
 mod ipc;
+mod js;
+mod paths;
 mod proc;
 mod process;
 mod recent_repos;

@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
@@ -12,11 +12,12 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{assert_not_option, check, cwd_arg, exec, lock, queue_key, read, read_with, run, GitOptions, GitResult};
+use super::{literal_path, assert_not_option, check, cwd_arg, exec, lock, queue_key, read, read_with, run, GitOptions, GitResult};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult};
 use crate::ipc::{blocking, json, Args};
 use crate::msg;
+use crate::paths;
 use crate::sensitive::{finding_paths, scan_for_sensitive, ExtraFile, SensitiveFinding};
 
 /// The project's co-author identity: the GitHub no-reply address of
@@ -147,12 +148,6 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("valid pattern")
 }
 
-/// A pathspec that matches this one path: `[ab].txt` or `*.png` are file
-/// names here, not globs.
-pub fn literal_path(relative_path: &str) -> String {
-    format!(":(literal){relative_path}")
-}
-
 fn literal_paths(paths: &[String]) -> Vec<String> {
     paths.iter().map(|path| literal_path(path)).collect()
 }
@@ -238,7 +233,7 @@ pub async fn get_status(cwd: &Path) -> AppResult<RepoStatus> {
     let (header, rest) = raw.split_once('\0').unwrap_or((raw, ""));
     let BranchHeader { branch, upstream, ahead, behind } = parse_status_branch_header(header);
 
-    let operation = operation_in_progress(cwd).await?;
+    let operation = super::ops::get_operation_in_progress(cwd).await?;
     let entries = parse_status_entries(rest);
     // Best effort: a failed lookup must never cost the user the status itself.
     let case_collisions = find_case_collisions(cwd, &entries).await.unwrap_or_default();
@@ -252,64 +247,6 @@ pub async fn get_status(cwd: &Path) -> AppResult<RepoStatus> {
         operation,
         case_collisions: (!case_collisions.is_empty()).then_some(case_collisions),
     })
-}
-
-// Minimal stand-in for ops.rs's getOperationInProgress: one git call, then
-// plain file checks in the per-worktree git dir.
-async fn operation_in_progress(cwd: &Path) -> AppResult<Option<&'static str>> {
-    let git_dir = read(&["rev-parse", "--absolute-git-dir"], cwd).await?;
-    if !git_dir.ok() {
-        return Ok(None);
-    }
-    let git_dir = PathBuf::from(git_dir.stdout.trim());
-    let exists = |parts: &[&str]| {
-        let path = parts.iter().fold(git_dir.clone(), |path, part| path.join(part));
-        async move { tokio::fs::metadata(path).await.is_ok() }
-    };
-    if exists(&["rebase-merge"]).await {
-        return Ok(Some("rebase"));
-    }
-    // rebase-apply is also `git am`'s folder; this app neither starts nor continues one.
-    if exists(&["rebase-apply"]).await && !exists(&["rebase-apply", "applying"]).await {
-        return Ok(Some("rebase"));
-    }
-    for (file, operation) in [("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert")] {
-        if exists(&[file]).await {
-            return Ok(Some(operation));
-        }
-    }
-    Ok(None)
-}
-
-// Minimal stand-in for ops.rs's resolveWithinRepo: a repo-relative path,
-// resolved lexically (like Node's path.resolve) and refused when it leaves the
-// repository root.
-fn resolve_within_repo(cwd: &Path, relative_path: &str) -> AppResult<PathBuf> {
-    let root = resolve_lexically(cwd, "");
-    let target = resolve_lexically(cwd, relative_path);
-    let (root_text, target_text) = (root.to_string_lossy(), target.to_string_lossy());
-    let (root_text, target_text) =
-        if cfg!(windows) { (root_text.to_lowercase(), target_text.to_lowercase()) } else { (root_text.into_owned(), target_text.into_owned()) };
-    if target_text != root_text && !target_text.starts_with(&format!("{root_text}{}", std::path::MAIN_SEPARATOR)) {
-        return Err(msg!("paths.outsideRepo", relative_path).into());
-    }
-    Ok(target)
-}
-
-fn resolve_lexically(base: &Path, relative: &str) -> PathBuf {
-    let joined = base.join(relative);
-    let absolute = std::path::absolute(&joined).unwrap_or(joined);
-    let mut out = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 // --- Paths that differ only in letter case ----------------------------------
@@ -422,7 +359,7 @@ async fn find_disk_name(cwd: &Path, relative_path: &str) -> AppResult<Option<Str
     let (folder, name) = posix_split(relative_path);
     let wanted = name.to_lowercase();
     let mut names = Vec::new();
-    if let Ok(mut listing) = tokio::fs::read_dir(resolve_within_repo(cwd, &folder)?).await {
+    if let Ok(mut listing) = tokio::fs::read_dir(PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), &folder)?)).await {
         while let Ok(Some(entry)) = listing.next_entry().await {
             names.push(entry.file_name().to_string_lossy().into_owned());
         }
@@ -461,7 +398,7 @@ async fn describe_case_collision(cwd: &Path, group: &[IndexEntry]) -> AppResult<
     let disk_edited = disk_path.is_some() && !versions.iter().any(|v| v.on_disk);
     let disk_lines = match (&disk_path, disk_edited) {
         (Some(path), true) => {
-            let file = resolve_within_repo(cwd, path)?;
+            let file = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), path)?);
             let text = tokio::fs::read(file).await.map_or_else(|_| "\0".to_string(), |bytes| String::from_utf8_lossy(&bytes).into_owned());
             count_lines(&text)
         }
@@ -473,8 +410,8 @@ async fn describe_case_collision(cwd: &Path, group: &[IndexEntry]) -> AppResult<
 /// A rename that only changes case needs a stop in between on a
 /// case-insensitive disk.
 async fn rename_case_only(cwd: &Path, from: &str, to: &str) -> AppResult<()> {
-    let source = resolve_within_repo(cwd, from)?;
-    let target = resolve_within_repo(cwd, to)?;
+    let source = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), from)?);
+    let target = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), to)?);
     let temp = PathBuf::from(format!("{}.{}.case-rename", target.to_string_lossy(), std::process::id()));
     tokio::fs::rename(&source, &temp).await?;
     tokio::fs::rename(&temp, &target).await?;
@@ -532,7 +469,7 @@ pub async fn resolve_case_collision(cwd: &Path, keep_path: &str, source: &str) -
     let cacheinfo = format!("{},{},{keep_path}", chosen.mode, chosen.blob);
     check(run(&["update-index", "--cacheinfo", &cacheinfo], cwd, GitOptions::default()).await?, &["update-index"])?;
     if let Some(disk_path) = disk_path {
-        let target = resolve_within_repo(cwd, &disk_path)?;
+        let target = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), &disk_path)?);
         let disk_blob = disk_blob_of(cwd, &disk_path).await?;
         if group.iter().any(|e| Some(&e.blob) == disk_blob.as_ref()) {
             match tokio::fs::remove_file(&target).await {
@@ -596,7 +533,7 @@ pub async fn discard_files(paths: &[String], cwd: &Path, status_by_path: &HashMa
         check(run(&argv(&["restore", "--worktree", "--"], &literal_paths(&tracked)), cwd, GitOptions::default()).await?, &["restore"])?;
     }
     for relative_path in untracked {
-        let target = resolve_within_repo(cwd, &relative_path)?;
+        let target = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), &relative_path)?);
         let Ok(stats) = tokio::fs::symlink_metadata(&target).await else { continue };
         // A never-committed file has no copy anywhere in git, so a mistaken
         // discard would be unrecoverable: it goes to the OS trash instead.
@@ -637,15 +574,6 @@ pub async fn get_branch_diff(cwd: &Path, base: &str, head: &str) -> AppResult<St
     read_checked(&["diff", &range, "-U3"], cwd, &["diff", &range]).await
 }
 
-// Minimal stand-in for history.rs's readBranchAndHead: the checked-out branch
-// (None when detached) and HEAD (None before the first commit).
-async fn read_branch_and_head(cwd: &Path) -> AppResult<(Option<String>, Option<String>)> {
-    let branch = read(&["symbolic-ref", "--short", "-q", "HEAD"], cwd).await?;
-    let branch = branch.ok().then(|| branch.stdout.trim().to_string()).filter(|name| !name.is_empty());
-    let head = read(&["rev-parse", "--verify", "-q", "HEAD"], cwd).await?;
-    Ok((branch, head.ok().then(|| head.stdout.trim().to_string())))
-}
-
 /// The commit `paths` would make, built in a private copy of the index: the
 /// real one is only read. `env` points git at the copy until `dispose`.
 struct CommitIndex {
@@ -673,7 +601,7 @@ impl CommitIndex {
                 check(exec(&argv(&["add", "--"], &literal_paths(paths)), cwd, GitOptions::env(env.clone())).await?, &["add"])?;
             }
             let tree = check(exec(&["write-tree"], cwd, GitOptions::env(env.clone())).await?, &["write-tree"])?;
-            let (branch, head) = read_branch_and_head(cwd).await?;
+            let (branch, head) = super::history::read_branch_and_head(cwd).await?;
             AppResult::Ok(CommitTarget {
                 branch: branch.unwrap_or_default(),
                 head: head.unwrap_or_default(),
@@ -1816,14 +1744,6 @@ mod tests {
         resolve_case_collision(&dir.0, "front/AGENTS.md", "front/agents.md").await.unwrap();
         let err = resolve_case_collision(&dir.0, "front/AGENTS.md", "front/agents.md").await.unwrap_err();
         assert_eq!(err, msg!("git.caseCollisionGone", "front/AGENTS.md").into());
-    }
-
-    #[test]
-    fn resolves_paths_inside_the_repository_only() {
-        let dir = TempDir::new("repo-within");
-        assert_eq!(resolve_within_repo(&dir.0, "a/../b.txt").unwrap(), dir.0.join("b.txt"));
-        assert_eq!(resolve_within_repo(&dir.0, ".").unwrap(), dir.0);
-        assert_eq!(resolve_within_repo(&dir.0, "../x").unwrap_err(), msg!("paths.outsideRepo", "../x").into());
     }
 
     #[test]

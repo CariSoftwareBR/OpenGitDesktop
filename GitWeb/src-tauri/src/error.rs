@@ -56,6 +56,14 @@ impl AppError {
     pub fn raw(text: impl Into<String>) -> Self {
         AppError::Raw(text.into())
     }
+
+    /// The error as a reply field carries it: the text, or the message for the UI to render.
+    pub fn to_value(&self) -> Value {
+        match self {
+            AppError::Msg(msg) => serde_json::to_value(msg).unwrap_or(Value::Null),
+            AppError::Raw(text) => Value::String(text.clone()),
+        }
+    }
 }
 
 impl From<Msg> for AppError {

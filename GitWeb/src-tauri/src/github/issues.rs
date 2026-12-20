@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::client::{parse, repository_path, ApiResult, GitHub};
-use super::js;
+use crate::js;
 use crate::error::AppResult;
 use crate::msg;
 
@@ -205,7 +205,7 @@ pub async fn list_issues(gh: &GitHub, owner: &str, repo: &str, filters: &IssueFi
         let list: Vec<ApiIssue> = gh.get(format!("{}/issues?{query}", repository_path(owner, repo)), &token).await?;
         // A full page, even one thinned by the pull requests taken out, may have a next one.
         more = list.len() == ISSUE_PAGE;
-        issues.extend(list.into_iter().filter(|issue| !issue.pull_request.as_ref().is_some_and(super::client::is_truthy)));
+        issues.extend(list.into_iter().filter(|issue| !issue.pull_request.as_ref().is_some_and(|v| js::truthy(Some(v)))));
         if !more {
             break;
         }
@@ -227,7 +227,7 @@ pub async fn get_issue(gh: &GitHub, owner: &str, repo: &str, number: u64, last_c
     let token = gh.require_token().await?;
     let base = repository_path(owner, repo);
     let issue: ApiIssue = gh.get(format!("{base}/issues/{number}"), &token).await?;
-    if issue.pull_request.as_ref().is_some_and(super::client::is_truthy) {
+    if issue.pull_request.as_ref().is_some_and(|v| js::truthy(Some(v))) {
         return Err(msg!("github.issueIsPullRequest", number).into());
     }
     let last = last_comments.unwrap_or(0.0);

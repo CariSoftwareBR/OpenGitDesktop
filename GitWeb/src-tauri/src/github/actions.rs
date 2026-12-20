@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::ci_log::{ci_log_excerpt, ci_log_text, is_exit_code_notice, DEFAULT_MAX_CHARS, MAX_LOG_CHARS};
-use super::client::{message_value, repository_path, ApiError, ApiResult, GitHub};
-use super::js;
+use super::client::{repository_path, ApiError, ApiResult, GitHub};
+use crate::js;
 use super::pulls::{latest_check_runs, ApiCheckRun, ApiCommitStatus};
 use super::repos::ApiLogin;
 use super::workflow_file::{parse_workflow_dispatch, WorkflowDispatchForm};
@@ -161,7 +161,7 @@ async fn describe_failed_run(gh: &GitHub, owner: &str, repo: &str, run: &ApiChec
     }
     match log {
         Ok(log) => failure.log_excerpt = log.filter(|l| !l.is_empty()).map(|l| ci_log_excerpt(&l, DEFAULT_MAX_CHARS)),
-        Err(err) => failure.log_error = Some(message_value(&err.error)),
+        Err(err) => failure.log_error = Some(err.error.to_value()),
     }
     failure
 }
@@ -206,11 +206,11 @@ pub async fn get_ci_failures(gh: &GitHub, owner: &str, repo: &str, reference: &s
     let (checks, checks_error) = match checks_read {
         Ok(checks) => (checks, None),
         Err(err) if statuses_read.is_err() => return Err(err.into()),
-        Err(err) => ((Vec::new(), 0), Some(message_value(&err.error))),
+        Err(err) => ((Vec::new(), 0), Some(err.error.to_value())),
     };
     let (statuses, statuses_error) = match statuses_read {
         Ok(statuses) => (statuses, None),
-        Err(err) => (ApiStatuses::default(), Some(message_value(&err.error))),
+        Err(err) => (ApiStatuses::default(), Some(err.error.to_value())),
     };
     let (items, total) = checks;
     let latest = latest_check_runs(&items);

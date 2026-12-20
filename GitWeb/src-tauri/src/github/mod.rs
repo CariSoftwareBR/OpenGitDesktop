@@ -10,7 +10,6 @@ pub mod client;
 mod device_flow;
 pub mod inbox;
 mod issues;
-mod js;
 mod people;
 mod pulls;
 pub mod repos;

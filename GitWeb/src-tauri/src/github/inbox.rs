@@ -12,8 +12,8 @@ use serde_json::{json, Map, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-use super::client::{is_truthy, js_string, ApiError, ApiResult, GitHub};
-use super::js;
+use super::client::{ApiError, ApiResult, GitHub};
+use crate::js;
 use crate::error::AppResult;
 use crate::msg;
 
@@ -92,7 +92,7 @@ async fn query_branch_tips(gh: &GitHub, token: &str, chunk: &[TipsQuery]) -> Api
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            let node = data.get(format!("r{i}")).filter(|node| is_truthy(node))?;
+            let node = data.get(format!("r{i}")).filter(|node| js::truthy(Some(node)))?;
             Some(
                 r.branches
                     .iter()
@@ -254,7 +254,7 @@ pub async fn get_recent_stars(gh: &GitHub) -> AppResult<Option<Vec<RepositorySta
                 if login == viewer_login {
                     continue;
                 }
-                let field = |key: &str| node.and_then(|n| n.get(key)).filter(|v| !v.is_null()).map(js_string).unwrap_or_default();
+                let field = |key: &str| node.and_then(|n| n.get(key)).filter(|v| !v.is_null()).map(js::string).unwrap_or_default();
                 stars.push((at, RepositoryStar { repo_full_name: repo_full_name.clone(), avatar_url: field("avatarUrl"), profile_url: field("url"), login, starred_at }));
             }
         }

@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult};
 use crate::ipc::{blocking, json, Args};
+use crate::js;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,14 +124,6 @@ impl AiError {
     }
 }
 
-/// An error as the UI shows it in a reply field: the text, or the message to render.
-pub fn error_value(err: AppError) -> Value {
-    match err {
-        AppError::Msg(msg) => serde_json::to_value(msg).unwrap_or(Value::Null),
-        AppError::Raw(text) => Value::String(text),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // From src/shared/aiChat.ts (the UI uses these too).
 // ---------------------------------------------------------------------------
@@ -150,18 +143,18 @@ pub fn to_tool_arguments(raw: Option<&Value>) -> Value {
                 .iter()
                 .map(|v| {
                     if v.is_object() || v.is_array() {
-                        js_stringify(v)
+                        js::stringify(v)
                     } else {
-                        js_string(v)
+                        js::string(v)
                     }
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Value::Object(_) => js_stringify(value),
-            other => js_string(other),
+            Value::Object(_) => js::stringify(value),
+            other => js::string(other),
         };
         // A line break a model put inside the key (see sanitize_tool_json).
-        args.insert(js_trim(raw_key).to_string(), Value::String(text));
+        args.insert(js::trim(raw_key).to_string(), Value::String(text));
     }
     Value::Object(args)
 }
@@ -198,117 +191,23 @@ pub fn sanitize_tool_json(raw: &str) -> String {
             continue;
         }
         if !in_string && (c == '}' || c == ']') {
-            let kept = result.trim_end_matches(is_js_whitespace).len();
+            let kept = result.trim_end_matches(js::is_space).len();
             if result[..kept].ends_with(',') {
                 result.truncate(kept - 1);
             }
         }
         result.push(c);
     }
-    js_trim(&result).to_string()
+    js::trim(&result).to_string()
 }
 
 // ---------------------------------------------------------------------------
 // JavaScript semantics the TypeScript backend relied on.
 // ---------------------------------------------------------------------------
 
-/// JavaScript's whitespace (trim, \s): Unicode spaces and the BOM, not U+0085.
-fn is_js_whitespace(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
-}
-
-/// String.prototype.trim.
-pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_whitespace)
-}
-
-/// A number as JavaScript prints it (5.0 is "5").
-fn js_number(n: &serde_json::Number) -> String {
-    match n.as_f64() {
-        Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() < 1e21 => format!("{f:.0}"),
-        _ => n.to_string(),
-    }
-}
-
-/// String(value).
-pub fn js_string(value: &Value) -> String {
-    match value {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => js_number(n),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => items
-            .iter()
-            .map(|v| {
-                if v.is_null() {
-                    String::new()
-                } else {
-                    js_string(v)
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(","),
-        Value::Object(_) => "[object Object]".into(),
-    }
-}
-
-/// JSON.stringify(value), numbers printed as JavaScript does.
-pub fn js_stringify(value: &Value) -> String {
-    match value {
-        Value::Number(n) => js_number(n),
-        Value::Array(items) => format!(
-            "[{}]",
-            items.iter().map(js_stringify).collect::<Vec<_>>().join(",")
-        ),
-        Value::Object(map) => {
-            let fields: Vec<String> = map
-                .iter()
-                .map(|(k, v)| format!("{}:{}", Value::String(k.clone()), js_stringify(v)))
-                .collect();
-            format!("{{{}}}", fields.join(","))
-        }
-        other => other.to_string(),
-    }
-}
-
-/// `if (value)`.
-pub fn js_truthy(value: Option<&Value>) -> bool {
-    match value {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
-
 /// `value ?? fallback` for a field read off parsed JSON.
 fn present(value: Option<&Value>) -> Option<&Value> {
     value.filter(|v| !v.is_null())
-}
-
-/// `text.slice(0, max)`, counted in UTF-16 units as JavaScript does.
-pub fn utf16_head(text: &str, max: usize) -> &str {
-    let mut units = 0;
-    for (at, c) in text.char_indices() {
-        units += c.len_utf16();
-        if units > max {
-            return &text[..at];
-        }
-    }
-    text
-}
-
-/// `text.slice(-max)`, counted in UTF-16 units.
-pub fn utf16_tail(text: &str, max: usize) -> &str {
-    let mut units = 0;
-    for (at, c) in text.char_indices().rev() {
-        units += c.len_utf16();
-        if units > max {
-            return &text[at + c.len_utf8()..];
-        }
-    }
-    text
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Option<Value>> {
@@ -317,8 +216,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
             let options: Option<Value> = args.get(5)?;
             // keepContent: flows whose answer is written back into the file
             // (conflict resolution, proposed fix): a masked line would end up in it.
-            let keep_content = js_truthy(options.as_ref().and_then(|o| o.get("keepContent")));
-            let messages = prepared_messages(ctx, args.get(2)?, keep_content, placeholder(args, 6)?);
+            let keep_content = js::truthy(options.as_ref().and_then(|o| o.get("keepContent")));
+            let messages =
+                prepared_messages(ctx, args.get(2)?, keep_content, placeholder(args, 6)?);
             let request_id: Option<String> = args.get(4)?;
             let tools: Option<Vec<Value>> = args.get(3)?;
             let sent = proxy::send_chat_request(
@@ -363,7 +263,9 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
 /// goes to the provider, not to the UI, so the TypeScript side renders it
 /// (ai.sensitiveOmitted) and passes it as the call's last argument.
 fn placeholder(args: &Args<'_>, index: usize) -> AppResult<String> {
-    args.get::<Option<String>>(index)?.ok_or_else(|| AppError::raw("the AI request needs the redaction placeholder as its last argument"))
+    args.get::<Option<String>>(index)?.ok_or_else(|| {
+        AppError::raw("the AI request needs the redaction placeholder as its last argument")
+    })
 }
 
 fn api_key(args: &Args<'_>) -> AppResult<String> {
@@ -452,15 +354,15 @@ mod tests {
 
     #[test]
     fn javascript_conversions() {
-        assert_eq!(js_string(&json!(5.0)), "5");
-        assert_eq!(js_string(&json!(1.5)), "1.5");
+        assert_eq!(js::string(&json!(5.0)), "5");
+        assert_eq!(js::string(&json!(1.5)), "1.5");
         assert_eq!(
-            js_stringify(&json!({ "a": [1.0, "x", null, true] })),
+            js::stringify(&json!({ "a": [1.0, "x", null, true] })),
             r#"{"a":[1,"x",null,true]}"#
         );
-        assert_eq!(js_trim("\u{feff} x \n"), "x");
-        assert_eq!(utf16_head("ab😀c", 3), "ab");
-        assert_eq!(utf16_tail("ab😀c", 3), "😀c");
-        assert_eq!(utf16_tail("abc", 300), "abc");
+        assert_eq!(js::trim("\u{feff} x \n"), "x");
+        assert_eq!(js::head("ab😀c", 3), "ab");
+        assert_eq!(js::tail("ab😀c", 3), "😀c");
+        assert_eq!(js::tail("abc", 300), "abc");
     }
 }
