@@ -261,6 +261,14 @@ export function proposeFixNoContentError(language: AiLanguage): string {
   })
 }
 
+export function proposeFixMaskedContentError(language: AiLanguage): string {
+  return pick(language, {
+    'pt-BR': 'A correção da IA mantém conteúdo sensível que foi omitido do envio: aplicada, ela trocaria o valor real pelo aviso de omissão. Corrija este arquivo manualmente.',
+    en: 'The AI fix keeps sensitive content that was left out of the request: applied, it would replace the real value with the omission notice. Fix this file by hand.',
+    es: 'La corrección de la IA mantiene contenido sensible que se omitió del envío: aplicada, cambiaría el valor real por el aviso de omisión. Corrige este archivo a mano.'
+  })
+}
+
 export function proposeFixMissingFileError(language: AiLanguage, path: string): string {
   return pick(language, {
     'pt-BR': `O arquivo '${path}' não existe na árvore de trabalho. Se o commit explorado foi desfeito, a correção não tem o que editar.`,

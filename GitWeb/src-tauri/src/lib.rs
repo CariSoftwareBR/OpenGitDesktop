@@ -1,10 +1,33 @@
+mod ai;
+mod ai_action_log;
+mod app;
+mod app_data;
+mod credentials;
+mod ctx;
+mod diagnostics;
+mod error;
 mod fsops;
-mod process;
+mod git;
+mod github;
+mod http;
+mod identity;
+mod ipc;
+mod js;
+mod paths;
+mod proc;
+mod recent_repos;
+mod remote;
+mod repo_organize;
 mod secrets;
+mod sensitive;
+mod settings;
+#[cfg(test)]
+mod generated;
+#[cfg(test)]
+mod shared_rules;
+#[cfg(test)]
+mod testing;
 
-use std::collections::HashMap;
-
-use serde::Serialize;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -13,91 +36,16 @@ use tauri_plugin_opener::OpenerExt;
 /// and saved logins carry over. Electron named it after the old product name.
 const USER_DATA_DIR: &str = "GitWeb";
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Runtime {
-    platform: &'static str,
-    arch: &'static str,
-    pid: u32,
-    uid: Option<u32>,
-    cwd: String,
-    env: HashMap<String, String>,
-    home_dir: String,
-    temp_dir: String,
-    app_data_dir: String,
-    user_data_dir: String,
-    version: String,
-    is_packaged: bool,
-}
-
-fn platform() -> &'static str {
-    if cfg!(windows) {
-        "win32"
-    } else if cfg!(target_os = "macos") {
-        "darwin"
-    } else {
-        "linux"
-    }
-}
-
-fn arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "x86_64" => "x64",
-        "aarch64" => "arm64",
-        "x86" => "ia32",
-        other => other,
-    }
-}
-
-fn path_text(path: std::path::PathBuf) -> String {
-    let text = path.to_string_lossy().into_owned();
-    // os.tmpdir() has no trailing separator.
-    match text.trim_end_matches(['/', '\\']) {
-        "" => text,
-        trimmed => trimmed.to_string(),
-    }
-}
-
-#[cfg(unix)]
-fn uid() -> Option<u32> {
-    Some(unsafe { libc::getuid() })
-}
-
-#[cfg(not(unix))]
-fn uid() -> Option<u32> {
-    None
-}
-
-/// Everything the Node-shaped backend reads once at startup: `process`, `os`
-/// and Electron's `app.getPath`.
-#[tauri::command]
-fn runtime_info(app: AppHandle) -> Result<Runtime, String> {
-    let paths = app.path();
-    let app_data = paths.config_dir().map_err(|err| err.to_string())?;
+/// Where settings, recents and saved logins live.
+pub(crate) fn user_data_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let app_data = app.path().config_dir().map_err(|err| err.to_string())?;
     // Unpackaged only, as in the Electron build: another profile, say an empty
     // one to go through the welcome screen without touching your own.
-    let user_data = std::env::var("OGD_USER_DATA_DIR")
+    Ok(std::env::var("OGD_USER_DATA_DIR")
         .ok()
         .filter(|dir| tauri::is_dev() && !dir.is_empty())
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| app_data.join(USER_DATA_DIR));
-    Ok(Runtime {
-        platform: platform(),
-        arch: arch(),
-        pid: std::process::id(),
-        uid: uid(),
-        cwd: std::env::current_dir().map(path_text).unwrap_or_default(),
-        // vars_os: vars() panics on a variable that isn't valid Unicode.
-        env: std::env::vars_os()
-            .map(|(key, value)| (key.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
-            .collect(),
-        home_dir: paths.home_dir().map(path_text).map_err(|err| err.to_string())?,
-        temp_dir: path_text(std::env::temp_dir()),
-        app_data_dir: path_text(app_data),
-        user_data_dir: path_text(user_data),
-        version: app.package_info().version.to_string(),
-        is_packaged: !tauri::is_dev(),
-    })
+        .unwrap_or_else(|| app_data.join(USER_DATA_DIR)))
 }
 
 /// Our own UI: the bundled assets, or the Vite dev server under `tauri dev`.
@@ -125,31 +73,21 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![
-            runtime_info,
-            process::process_spawn,
-            process::process_kill,
-            fsops::fs_read_file,
-            fsops::fs_write_file,
-            fsops::fs_mkdir,
-            fsops::fs_rename,
-            fsops::fs_copy_file,
-            fsops::fs_rm,
-            fsops::fs_rmdir,
-            fsops::fs_readdir,
-            fsops::fs_stat,
-            fsops::fs_access,
-            fsops::fs_realpath,
-            fsops::fs_mkdtemp,
-            fsops::fs_trash,
-            secrets::secrets_available,
-            secrets::secrets_encrypt,
-            secrets::secrets_decrypt,
-        ])
+        // The window reaches the backend through this one command, routed by
+        // channel (ipc.rs): no generic file, process or HTTP access.
+        .invoke_handler(tauri::generate_handler![ipc::ipc])
         .setup(|app| {
+            // Before the window opens: whether this is a first launch, and the
+            // language an older version kept only in the AI settings.
+            if let Ok(dir) = user_data_dir(app.handle()) {
+                for check in [settings::mark_fresh_install, settings::migrate_legacy_ai_language] {
+                    if let Err(err) = check(&dir) {
+                        eprintln!("settings check at startup failed: {err}");
+                    }
+                }
+                crate::app::start_auto_updater(ctx::Ctx::new(app.handle().clone(), dir));
+            }
             let nav_handle = app.handle().clone();
             let popup_handle = app.handle().clone();
             // The window gets the whole git and credential surface, so it must
@@ -177,7 +115,7 @@ pub fn run() {
         .expect("error while building OpenGitDesktop")
         .run(|_, event| {
             if let tauri::RunEvent::Exit = event {
-                process::end_all();
+                proc::end_all();
             }
         });
 }

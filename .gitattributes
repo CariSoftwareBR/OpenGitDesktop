@@ -7,3 +7,7 @@
 
 # Shell scripts must keep LF, even in a Windows checkout.
 *.sh text eol=lf
+
+# Written by `cargo test` (ts-rs) with LF, and CI checks that they match what
+# was committed: a CRLF checkout on Windows would read as changed.
+GitWeb/src/shared/generated/** text eol=lf

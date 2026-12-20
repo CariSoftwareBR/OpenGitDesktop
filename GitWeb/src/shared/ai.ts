@@ -1,8 +1,26 @@
+import {
+  DEFAULT_INVESTIGATION_CONCURRENCY,
+  DEFAULT_INVESTIGATION_CONTEXT_TOKENS,
+  DEFAULT_MAX_DIFF_CHARS,
+  HARNESS_IDS,
+  MIN_MAX_DIFF_CHARS,
+  SYSTEM_SAMPLING
+} from './generated/constants'
+
+// Defined by the Rust backend (src-tauri/src/settings.rs), which applies them too.
+export {
+  DEFAULT_INVESTIGATION_CONCURRENCY,
+  DEFAULT_INVESTIGATION_CONTEXT_TOKENS,
+  DEFAULT_MAX_DIFF_CHARS,
+  HARNESS_IDS,
+  MIN_MAX_DIFF_CHARS,
+  SYSTEM_SAMPLING
+}
+
 export type AiProvider = 'openai' | 'claude' | 'openrouter' | 'ollama' | 'lmstudio' | 'local' | HarnessId
 
 /** Agent CLIs installed on the machine, used through their own login instead of an API key (see main/harness.ts). */
 export type HarnessId = 'claude-code' | 'codex' | 'opencode' | 'cursor' | 'copilot' | 'antigravity'
-export const HARNESS_IDS: readonly HarnessId[] = ['claude-code', 'codex', 'opencode', 'cursor', 'copilot', 'antigravity']
 export const HARNESS_NAMES: Record<HarnessId, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
@@ -29,12 +47,6 @@ export type ReasoningEffort = (typeof REASONING_EFFORT_LEVELS)[number]
 /** Level every new chat starts at; independent of the saved `reasoningEffort` setting. */
 export const DEFAULT_CHAT_REASONING_EFFORT: ReasoningEffort = 'low'
 
-export function normalizeReasoningEffort(value: unknown): ReasoningEffort {
-  // 'max' was the old top level; OpenAI calls it 'xhigh'.
-  if (value === 'max') return 'xhigh'
-  return REASONING_EFFORT_LEVELS.includes(value as ReasoningEffort) ? (value as ReasoningEffort) : 'off'
-}
-
 /** Sampling fields sent with every AI request (see main/aiProxy.ts applySampling). */
 export interface SamplingParams {
   temperature: number
@@ -54,11 +66,6 @@ export interface SamplingProfile {
 /** 'system' = SYSTEM_SAMPLING, 'user' = the user's own profile, 'none' = send no sampling fields. */
 export type SamplingMode = 'system' | 'user' | 'none'
 const SAMPLING_MODES: SamplingMode[] = ['system', 'user', 'none']
-
-export const SYSTEM_SAMPLING: SamplingProfile = {
-  thinking: { temperature: 0.6, topP: 0.95, topK: 20, minP: 0, presencePenalty: 0, repetitionPenalty: 1 },
-  nonThinking: { temperature: 1, topP: 0.95, topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1 }
-}
 
 // Settings saved before sampling profiles existed (or edited by hand) fall back
 // to the system profile, so existing installs keep working without any action.
@@ -98,17 +105,13 @@ export interface AiProviderConfig {
 // Sane defaults for this project specifically (small-ish diffs, quick
 // commit-message/tool-call turnaround) — editable, with a "restore default"
 // affordance in the settings panel.
-export const DEFAULT_MAX_DIFF_CHARS = 6000
 /** Below this a diff is cut to nothing useful (an empty field once saved 0, sending empty diffs). */
-export const MIN_MAX_DIFF_CHARS = 1000
 
 export function normalizeMaxDiffChars(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MAX_DIFF_CHARS
   return Math.max(MIN_MAX_DIFF_CHARS, Math.round(value))
 }
 /** Default worker budget for the commit bug investigation. */
-export const DEFAULT_INVESTIGATION_CONCURRENCY = 1
-export const DEFAULT_INVESTIGATION_CONTEXT_TOKENS = 32_768
 
 // Persisted to <userData>/ai-settings.json (never committed to the repo,
 // survives app updates). One AiProviderConfig per provider so switching

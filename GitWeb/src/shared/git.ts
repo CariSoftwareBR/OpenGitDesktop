@@ -434,26 +434,11 @@ export interface LocalRebaseResult {
   commitCount: number
 }
 
-/** A user-created folder on the initial screen. Purely an organisation device. */
-export interface RepoGroup {
-  id: string
-  name: string
-  collapsed: boolean
-}
-
-export interface RecentRepository {
-  name: string
-  path: string
-  /** null = loose, in the "Sem pasta" section. */
-  groupId: string | null
-  /** Recomputed on every list(); never persisted. */
-  missing: boolean
-}
-
-export interface RecentReposData {
-  groups: RepoGroup[]
-  repos: RecentRepository[]
-}
+// The recents and their folders are defined in src-tauri/src/recent_repos.rs;
+// `cargo test` writes these from there.
+export type { RepoGroup } from './generated/RepoGroup'
+export type { RecentRepository } from './generated/RecentRepository'
+export type { RecentReposData } from './generated/RecentReposData'
 
 /**
  * A checkout git refused: because it would overwrite local changes
@@ -477,28 +462,6 @@ export function parseWorktreeConflict(message: string): { branch: string; path: 
   // phrase (branch names have no spaces), the folder to the quote ending the line.
   const match = /'(\S+)'\s+(?:is already\s+)?(?:used by worktree|checked out) at '(.+)'\s*$/im.exec(message)
   return match ? { branch: match[1], path: match[2] } : null
-}
-
-/**
- * Files listed under git's "would be overwritten by checkout:" headers (tracked
- * changes and untracked files alike), or null when the failure is something
- * else. Expects git's untranslated output — the caller runs it with LC_ALL=C.
- */
-export function parseCheckoutBlockers(stderr: string): string[] | null {
-  const files: string[] = []
-  let inList = false
-  let matched = false
-  for (const line of stderr.split(/\r?\n/)) {
-    if (/would be overwritten by checkout:\s*$/.test(line)) {
-      inList = true
-      matched = true
-    } else if (inList && line.startsWith('\t')) {
-      files.push(line.trim())
-    } else {
-      inList = false
-    }
-  }
-  return matched ? files : null
 }
 
 /**

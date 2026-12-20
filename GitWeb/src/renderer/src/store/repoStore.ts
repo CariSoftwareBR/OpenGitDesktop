@@ -238,6 +238,8 @@ interface RepoState {
 }
 
 const GRAPH_LOG_LIMIT = 400
+/** How much of a new, untracked file the diff pane shows. */
+const NEW_FILE_PREVIEW_CHARS = 200_000
 const GRAPH_LOG_DEEP_LIMIT = 3000
 let historyFocusNonce = 0
 
@@ -806,9 +808,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       const isNewUntracked = !staged && entry?.index === '?' && entry?.worktree === '?'
       if (isNewUntracked) {
         // `git diff` shows nothing for untracked files; read the raw content instead.
-        const content = await window.api.fs.readRepoFile(repoPath, path)
+        // Only its head: a character takes at most 4 bytes, so this many bytes
+        // still tell whether there is more than the preview shows.
+        const content = await window.api.fs.readRepoFile(repoPath, path, NEW_FILE_PREVIEW_CHARS * 4 + 4)
         if (!stillCurrent()) return
-        const preview = content.length > 200_000 ? `${content.slice(0, 200_000)}\n${getT().stores.fileTruncated}` : content
+        const preview =
+          content.length > NEW_FILE_PREVIEW_CHARS ? `${content.slice(0, NEW_FILE_PREVIEW_CHARS)}\n${getT().stores.fileTruncated}` : content
         set({ diffText: preview || getT().stores.emptyNewFile })
       } else {
         const diffText = await window.api.git.diff(path, repoPath, staged)

@@ -1,6 +1,6 @@
 import type { ResolvedAiConfig } from '../../../../shared/ai'
 import { conflictSummaryLanguageInstruction } from '../../../../shared/aiPrompts'
-import { sendChatRequest, type ChatMessage } from './providers'
+import { hasMaskedContent, sendChatRequest, type ChatMessage } from './providers'
 import {
   findDuplicateKeys,
   findLostChanges,
@@ -263,6 +263,11 @@ function readAnswer(content: string, conflictBlocks: ConflictBlock[]): ParsedAns
     if (decision.text.some((line) => MARKER_LINE.test(line))) {
       throw new Error(getT().stores.aiStillHasMarkers(decision.id))
     }
+    // Sensitive lines go to the AI masked: written back, the placeholder
+    // would replace the real value.
+    if (decision.text.some(hasMaskedContent)) {
+      throw new Error(getT().stores.aiMaskedContent(decision.id))
+    }
   }
   return result
 }
@@ -289,10 +294,7 @@ export async function generateConflictResolution(
     { role: 'user', content: buildPrompt(path, blocks, getLocale(), instructions) }
   ]
 
-  // keepContent: the answer's lines are written into the file, so a masked
-  // secret would replace the real one in the code.
-  const ask = (): Promise<string> =>
-    sendChatRequest(config, apiKey, messages, [], undefined, { keepContent: true }).then((r) => r.content)
+  const ask = (): Promise<string> => sendChatRequest(config, apiKey, messages).then((r) => r.content)
 
   const firstContent = await ask()
   const first = readAnswer(firstContent, conflictBlocks)

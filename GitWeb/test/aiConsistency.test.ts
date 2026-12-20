@@ -1,18 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
-
-// getAiSettings reads the saved file through appDataStore; hand it whatever
-// each test stores.
-let stored: unknown = {}
-vi.mock('../src/main/desktop', () => ({ app: { getPath: () => '' } }))
-vi.mock('../src/main/appDataStore', () => ({
-  readJson: vi.fn(async (_name: string, fallback: unknown) => stored ?? fallback),
-  updateJson: vi.fn(),
-  writeJson: vi.fn()
-}))
+import { describe, expect, it } from 'vitest'
 
 const { toToolArguments, parseTextualToolCall } = await import('../src/shared/aiChat')
 const { DEFAULT_MAX_DIFF_CHARS, MIN_MAX_DIFF_CHARS, normalizeMaxDiffChars } = await import('../src/shared/ai')
-const { getAiSettings } = await import('../src/main/settings')
 
 describe('toToolArguments', () => {
   it('turns JSON booleans and numbers into the strings tools compare against', () => {
@@ -50,36 +39,6 @@ describe('normalizeMaxDiffChars', () => {
     expect(normalizeMaxDiffChars(8000.4)).toBe(8000)
     expect(normalizeMaxDiffChars(undefined)).toBe(DEFAULT_MAX_DIFF_CHARS)
     expect(normalizeMaxDiffChars(Number.NaN)).toBe(DEFAULT_MAX_DIFF_CHARS)
-  })
-})
-
-describe('getAiSettings', () => {
-  it('falls back to the default provider for an unknown name', async () => {
-    stored = { activeProvider: 'gemini' }
-    expect((await getAiSettings()).activeProvider).toBe('openai')
-    stored = { activeProvider: 'toString' }
-    expect((await getAiSettings()).activeProvider).toBe('openai')
-  })
-
-  it('keeps a known provider', async () => {
-    stored = { activeProvider: 'local' }
-    expect((await getAiSettings()).activeProvider).toBe('local')
-  })
-
-  it('remembers the API-key provider, never a harness', async () => {
-    stored = { activeProvider: 'opencode', keyProvider: 'claude' }
-    expect((await getAiSettings()).keyProvider).toBe('claude')
-    stored = { activeProvider: 'claude' }
-    expect((await getAiSettings()).keyProvider).toBe('claude')
-    stored = { activeProvider: 'codex' }
-    expect((await getAiSettings()).keyProvider).toBe('openai')
-    stored = { activeProvider: 'codex', keyProvider: 'opencode' }
-    expect((await getAiSettings()).keyProvider).toBe('openai')
-  })
-
-  it('applies the diff floor to a saved 0', async () => {
-    stored = { maxDiffChars: 0 }
-    expect((await getAiSettings()).maxDiffChars).toBe(MIN_MAX_DIFF_CHARS)
   })
 })
 
