@@ -43,11 +43,11 @@ fn rename_with_retry(temp: &Path, target: &Path) -> io::Result<()> {
 /// Read, change and write the file under its lock, so two updates can never
 /// both start from the same stale copy.
 pub fn update_json<T: Serialize>(path: &Path, updater: impl FnOnce(Option<Value>) -> T) -> io::Result<T> {
-    let lock = lock_for(path);
-    let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let next = updater(read_json(path));
-    write_json(path, &next)?;
-    Ok(next)
+    with_lock(path, || {
+        let next = updater(read_json(path));
+        write_json(path, &next)?;
+        Ok(next)
+    })
 }
 
 /// Writes `value` as indented JSON through a temp file and a rename: a crash
@@ -64,9 +64,45 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     rename_with_retry(&temp, path)
 }
 
-/// Runs `work` holding `path`'s lock, the one update_json takes.
+/// Runs `work` holding `path`'s lock, the one update_json takes: a mutex in
+/// this process, and an OS lock on `<file>.lock` for another copy of the app
+/// running at the same time.
 pub fn with_lock<T>(path: &Path, work: impl FnOnce() -> T) -> T {
     let lock = lock_for(path);
     let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _os_lock = os_lock(path);
     work()
+}
+
+/// Waits for and holds the OS lock until the returned file is dropped. None
+/// when the lock file can't be opened (a read-only folder): the write that
+/// follows fails on its own then.
+fn os_lock(path: &Path) -> Option<fs::File> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".lock");
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).ok()?;
+    }
+    let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(PathBuf::from(name)).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::TempDir;
+
+    #[test]
+    fn another_process_waits_for_the_lock_of_a_file_being_updated() {
+        let dir = TempDir::new("app-data-lock");
+        let path = PathBuf::from(dir.path("secrets.json"));
+        with_lock(&path, || {
+            // What another process does: open the lock file and try to take it.
+            let other = fs::OpenOptions::new().write(true).open(dir.path("secrets.json.lock")).unwrap();
+            assert!(matches!(other.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        });
+        let other = fs::OpenOptions::new().write(true).open(dir.path("secrets.json.lock")).unwrap();
+        assert!(other.try_lock().is_ok());
+    }
 }

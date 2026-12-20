@@ -17,6 +17,7 @@ use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult};
 use crate::ipc::{blocking, json, Args};
 use crate::msg;
+use super::ops::assert_worktree_paths_within_repo;
 use crate::paths;
 use crate::sensitive::{finding_paths, scan_for_sensitive, ExtraFile, SensitiveFinding};
 
@@ -431,6 +432,7 @@ pub async fn resolve_case_collision(cwd: &Path, keep_path: &str, source: &str) -
     // Re-read from the index: the screen or the approval card may be stale.
     let pathspec = format!(":(icase,literal){keep_path}");
     let listed = check(read(&["ls-files", "-s", "-z", "--", &pathspec], cwd).await?, &["ls-files"])?;
+    assert_worktree_paths_within_repo(&paths::text(cwd), &[keep_path.to_string()])?;
     let folded = keep_path.to_lowercase();
     let group: Vec<IndexEntry> = parse_ls_files_stage(&listed.stdout).into_iter().filter(|e| e.path.to_lowercase() == folded).collect();
     if group.iter().any(|e| e.stage != 0) {
@@ -492,6 +494,8 @@ pub async fn stage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
     if paths.is_empty() {
         return Ok(());
     }
+    let (owned_cwd, owned_paths) = (paths::text(cwd), paths.to_vec());
+    blocking(move || assert_worktree_paths_within_repo(&owned_cwd, &owned_paths)).await?;
     check(run(&argv(&["add", "--"], &literal_paths(paths)), cwd, GitOptions::default()).await?, &["add"])?;
     Ok(())
 }
@@ -520,6 +524,8 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
 }
 
 pub async fn discard_files(paths: &[String], cwd: &Path, status_by_path: &HashMap<String, StatusEntry>) -> AppResult<()> {
+    let (owned_cwd, owned_paths) = (paths::text(cwd), paths.to_vec());
+    blocking(move || assert_worktree_paths_within_repo(&owned_cwd, &owned_paths)).await?;
     let (untracked, tracked): (Vec<String>, Vec<String>) = paths.iter().cloned().partition(|path| {
         status_by_path.get(path).is_some_and(|entry| entry.worktree == "?" && entry.index == "?")
     });
@@ -849,6 +855,14 @@ async fn co_author_project(ctx: &Ctx) -> bool {
 /// GitHub's "Add a README" does). Skipped when HEAD already exists. Goes
 /// through the same sensitive-file guard as every other commit. `message` is
 /// the catalog's publish.initialCommitMessage in the user's language.
+/// Before git takes every change at once (`add -A`, `stash -u`): none of the
+/// changed paths may lead outside the repository (see assert_worktree_paths_within_repo).
+pub async fn assert_changes_within_repo(cwd: &Path) -> AppResult<()> {
+    let changed: Vec<String> = get_status(cwd).await?.entries.into_iter().map(|entry| entry.path).collect();
+    let owned_cwd = paths::text(cwd);
+    blocking(move || assert_worktree_paths_within_repo(&owned_cwd, &changed)).await
+}
+
 pub async fn create_initial_commit(ctx: &Ctx, cwd: &Path, message: &str) -> AppResult<()> {
     if read(&["rev-parse", "-q", "--verify", "HEAD"], cwd).await?.ok() {
         return Ok(());
@@ -865,6 +879,7 @@ pub async fn create_initial_commit(ctx: &Ctx, cwd: &Path, message: &str) -> AppR
         let name = cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         tokio::fs::write(cwd.join("README.md"), format!("# {name}\n")).await?;
     }
+    assert_changes_within_repo(cwd).await?;
     check(run(&["add", "-A"], cwd, GitOptions::default()).await?, &["add", "-A"])?;
     assert_no_blocked_sensitive(ctx, cwd, None).await?;
     // Same project credit as every other commit path (see git:commit).
@@ -937,7 +952,12 @@ pub async fn scan_sensitive(cwd: &Path, scope: SensitiveScanScope, index_env: Op
     let untracked_paths = split_z(&untracked.stdout);
     let mut extra_files = Vec::new();
     let mut truncated = untracked_paths.len() > MAX_UNTRACKED_READS;
+    let cwd_text = paths::text(cwd);
     for path in untracked_paths.iter().take(MAX_UNTRACKED_READS) {
+        // Its name still counts; what lies outside the repository is not read.
+        if assert_worktree_paths_within_repo(&cwd_text, std::slice::from_ref(path)).is_err() {
+            continue;
+        }
         match read_text_file(&cwd.join(path)).await? {
             TextFile::TooBig => truncated = true,
             TextFile::Text(content) => extra_files.push(ExtraFile { path: path.clone(), content }),

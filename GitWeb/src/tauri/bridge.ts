@@ -62,7 +62,7 @@ export function renderMessages<T>(value: T): T {
  */
 const LOCALIZED_ARGS: Record<string, [number, (t: Messages['main']) => string]> = {
   'git:initialCommit': [1, (t) => t.publish.initialCommitMessage],
-  'ai:sendChatRequest': [6, (t) => t.ai.sensitiveOmitted],
+  'ai:sendChatRequest': [5, (t) => t.ai.sensitiveOmitted],
   'ai:sendToolAwareChatRequest': [5, (t) => t.ai.sensitiveOmitted]
 }
 
@@ -92,6 +92,9 @@ export async function invokeRust<T>(channel: string, ...args: unknown[]): Promis
 
 /** The channels about the language, which this layer owns; everything else is Rust's. */
 async function invokeChannel(channel: string, args: unknown[]): Promise<unknown> {
+  // listen() is asynchronous: a listener added just before this call (the
+  // progress of the work it starts) is in place before the backend emits.
+  await Promise.allSettled(subscriptions.values())
   switch (channel) {
     case 'settings:getSystemLocale':
       return systemLocale()

@@ -36,6 +36,12 @@ fn clean_text(value: Option<&Value>, max: usize) -> String {
     value.and_then(Value::as_str).map(|text| text.trim().chars().take(max).collect()).unwrap_or_default()
 }
 
+/// The id names the profile's file (`git-identities/<id>.gitconfig`), so it
+/// may only hold what the UI's UUIDs do: letters, digits, `-` and `_`.
+fn is_valid_profile_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
 /// Drops malformed entries (hand-edited settings, an older shape) instead of
 /// breaking the tab.
 pub fn sanitize_profiles(value: &Value) -> Vec<IdentityProfile> {
@@ -44,7 +50,7 @@ pub fn sanitize_profiles(value: &Value) -> Vec<IdentityProfile> {
         let id = clean_text(item.get("id"), 64);
         let name = clean_text(item.get("name"), 200);
         let email = clean_text(item.get("email"), 320);
-        if id.is_empty() || result.iter().any(|p| p.id == id) || !is_valid_name(&name) || !is_valid_email(&email) {
+        if !is_valid_profile_id(&id) || result.iter().any(|p| p.id == id) || !is_valid_name(&name) || !is_valid_email(&email) {
             continue;
         }
         let optional = |key: &str, max| Some(clean_text(item.get(key), max)).filter(|t| !t.is_empty());
@@ -52,4 +58,24 @@ pub fn sanitize_profiles(value: &Value) -> Vec<IdentityProfile> {
     }
     result.truncate(MAX_IDENTITY_PROFILES);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn drops_a_profile_whose_id_is_not_a_plain_name() {
+        let profile = |id: &str| json!({ "id": id, "name": "Ana", "email": "ana@x.com" });
+        let input = json!([
+            profile("3f2b9c1e-8d4a-4b6f-9e2d-1a2b3c4d5e6f"),
+            profile("..\\..\\escaped-profile"),
+            profile("../escaped"),
+            profile("C:\\Users\\x\\"),
+            profile("a.b")
+        ]);
+        let ids: Vec<String> = sanitize_profiles(&input).into_iter().map(|p| p.id).collect();
+        assert_eq!(ids, ["3f2b9c1e-8d4a-4b6f-9e2d-1a2b3c4d5e6f"]);
+    }
 }

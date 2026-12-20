@@ -1088,7 +1088,7 @@ pub async fn search_history(cwd: &Path, query: &str, limit: i64) -> AppResult<Hi
     if terms.is_empty() {
         return Ok(HistorySearchResult { terms, paths: Vec::new(), paths_cut: false, hits: Vec::new() });
     }
-    let (paths, cut) = matching_paths(&super::ops::list_repo_files(cwd, None).await?, &terms, MAX_SEARCH_PATHS);
+    let (paths, cut) = matching_paths(&super::ops::list_repo_files(cwd, None, false).await?, &terms, MAX_SEARCH_PATHS);
     // Twice the limit from each side: merged and cut to the newest, neither crowds out the other.
     let path_args: Option<Vec<String>> = (!paths.is_empty()).then(|| {
         let pretty = format!("--pretty=format:{RS}{}{GS}", log_format(&[]));
@@ -1368,6 +1368,10 @@ pub async fn get_file_blame(cwd: &Path, relative_path: &str, rev: Option<&str>) 
     let path = normalize_git_ignore_pattern(relative_path);
     paths::resolve_within_repo(&paths::text(cwd), &path)?;
     let blamed = rev.filter(|rev| !rev.is_empty());
+    // Without a revision git reads the file on disk.
+    if blamed.is_none() {
+        super::ops::assert_worktree_paths_within_repo(&paths::text(cwd), std::slice::from_ref(&path))?;
+    }
     if let Some(rev) = blamed {
         assert_not_option(rev, msg!("git.labels.commitRef"))?;
     }

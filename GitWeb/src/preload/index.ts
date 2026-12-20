@@ -40,7 +40,7 @@ import type {
   WorktreeInfo
 } from '../shared/git'
 import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
-import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
+import type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
 import type { BaseFolderCheck } from '../shared/baseFolder'
 import type { HistorySearchResult } from '../shared/historySearch'
@@ -230,8 +230,9 @@ const api = {
     setIdentity: (cwd: string, scope: 'local' | 'global', values: { name?: string; email?: string }): Promise<void> =>
       invoke('git:setIdentity', cwd, scope, values),
 
-    listFiles: (cwd: string, pattern?: string): Promise<string[]> =>
-      invoke('git:listFiles', cwd, pattern),
+    /** `literal`: `pattern` is a path, not a glob (file[1].txt does not match file1.txt). */
+    listFiles: (cwd: string, pattern?: string, literal?: boolean): Promise<string[]> =>
+      invoke('git:listFiles', cwd, pattern, literal),
     readFileForAgent: (cwd: string, path: string): Promise<string> =>
       invoke('git:readFileForAgent', cwd, path),
 
@@ -298,8 +299,9 @@ const api = {
       invoke('git:undoUnpublishedCommit', cwd, expectedHash)
   },
   fs: {
-    readRepoFile: (cwd: string, path: string): Promise<string> =>
-      invoke('fs:readRepoFile', cwd, path),
+    /** `maxBytes`: only the head of the file, for a preview. */
+    readRepoFile: (cwd: string, path: string, maxBytes?: number): Promise<string> =>
+      invoke('fs:readRepoFile', cwd, path, maxBytes),
     writeRepoFile: (cwd: string, path: string, content: string): Promise<void> =>
       invoke('fs:writeRepoFile', cwd, path, content),
     resolveRepoPath: (cwd: string, path: string): Promise<string> =>
@@ -542,9 +544,8 @@ const api = {
       apiKey: string,
       messages: ChatMessage[],
       tools?: ToolDefinition[],
-      requestId?: string,
-      options?: AiRequestOptions
-    ): Promise<ChatResponse> => invoke('ai:sendChatRequest', config, apiKey, messages, tools, requestId, options),
+      requestId?: string
+    ): Promise<ChatResponse> => invoke('ai:sendChatRequest', config, apiKey, messages, tools, requestId),
     listModels: (config: ResolvedAiConfig, apiKey: string): Promise<string[]> =>
       invoke('ai:listModels', config, apiKey),
     abortChatRequest: (requestId: string): Promise<void> => invoke('ai:abortChatRequest', requestId),

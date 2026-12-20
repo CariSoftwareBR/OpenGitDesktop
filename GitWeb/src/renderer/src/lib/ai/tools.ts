@@ -1097,10 +1097,11 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const untracked = new Set(status.entries.filter((e) => e.index === '?').map((e) => e.path))
 
       // ls-files expands folders to their files, which is what `git rm --cached`
-      // needs (it refuses a directory without -r).
+      // needs (it refuses a directory without -r). Literal: these are paths, and
+      // as a glob "file[1].txt" would also untrack file1.txt.
       const toUntrack: string[] = []
       for (const path of requested) {
-        const matches = await window.api.git.listFiles(repoPath, path)
+        const matches = await window.api.git.listFiles(repoPath, path, true)
         // No match and not ignored = the file is gone (deleted, or its commit was
         // just undone): the .gitignore entry alone still keeps it from coming back.
         if (matches.length === 0 && (await window.api.git.isPathIgnored(repoPath, path))) {

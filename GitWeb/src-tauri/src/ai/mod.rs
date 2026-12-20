@@ -213,12 +213,10 @@ fn present(value: Option<&Value>) -> Option<&Value> {
 pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Option<Value>> {
     let reply = match channel {
         "ai:sendChatRequest" => {
-            let options: Option<Value> = args.get(5)?;
-            // keepContent: flows whose answer is written back into the file
-            // (conflict resolution, proposed fix): a masked line would end up in it.
-            let keep_content = js::truthy(options.as_ref().and_then(|o| o.get("keepContent")));
-            let messages =
-                prepared_messages(ctx, args.get(2)?, keep_content, placeholder(args, 6)?);
+            // Masked even where the answer is written back into the file
+            // (conflict resolution, proposed fix): those flows refuse an answer
+            // that carries the placeholder instead of writing it.
+            let messages = prepared_messages(ctx, args.get(2)?, placeholder(args, 5)?);
             let request_id: Option<String> = args.get(4)?;
             let tools: Option<Vec<Value>> = args.get(3)?;
             let sent = proxy::send_chat_request(
@@ -240,7 +238,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
         }
         "ai:detectHarnesses" => json(harness::detect_harnesses().await),
         "ai:sendToolAwareChatRequest" => {
-            let messages = prepared_messages(ctx, args.get(2)?, false, placeholder(args, 5)?);
+            let messages = prepared_messages(ctx, args.get(2)?, placeholder(args, 5)?);
             let request_id: Option<String> = args.get(4)?;
             let tools: Option<Vec<Value>> = args.get(3)?;
             json(
@@ -277,12 +275,8 @@ fn api_key(args: &Args<'_>) -> AppResult<String> {
 async fn prepared_messages(
     ctx: &Ctx,
     messages: Vec<ChatMessage>,
-    keep_content: bool,
     placeholder: String,
 ) -> Vec<ChatMessage> {
-    if keep_content {
-        return messages;
-    }
     let dir = ctx.user_data.clone();
     blocking(move || redaction::redact_for_ai(&dir, messages, &placeholder)).await
 }

@@ -1,5 +1,6 @@
 import type { ResolvedAiConfig } from '../../../../shared/ai'
-import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../../../../shared/aiChat'
+import type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../../../../shared/aiChat'
+import { allTranslations } from '../../../../shared/i18n'
 
 export type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolCallRequest, ToolDefinition } from '../../../../shared/aiChat'
 
@@ -21,14 +22,21 @@ export async function sendChatRequest(
   apiKey: string,
   messages: ChatMessage[],
   tools: ToolDefinition[] = [],
-  requestId?: string,
-  options?: AiRequestOptions
+  requestId?: string
 ): Promise<ChatResponse> {
   try {
-    return await window.api.ai.sendChatRequest(config, apiKey, messages, tools, requestId, options)
+    return await window.api.ai.sendChatRequest(config, apiKey, messages, tools, requestId)
   } catch (err) {
     throw unwrapIpcError(err)
   }
+}
+
+/**
+ * Whether an answer carries the placeholder the backend put where it masked
+ * sensitive content: written into a file, it would replace the real value.
+ */
+export function hasMaskedContent(text: string): boolean {
+  return allTranslations((messages) => messages.main.ai.sensitiveOmitted).some((placeholder) => text.includes(placeholder))
 }
 
 export async function listModels(config: ResolvedAiConfig, apiKey: string): Promise<string[]> {

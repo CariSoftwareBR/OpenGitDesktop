@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri_plugin_opener::OpenerExt;
 
-use super::{literal_path, assert_not_option, check, read, run, GitOptions, GitResult, FS};
+use super::{literal_path, assert_not_option, check, exec, lock, read, run, GitOptions, GitResult, FS};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
 use crate::fsops::{self, NodeError};
@@ -53,8 +53,14 @@ fn is_enoent(err: &AppError) -> bool {
 }
 
 /// readFile(path, 'utf-8'): a leading BOM is kept, bad bytes become U+FFFD.
-fn read_text(path: &str) -> AppResult<String> {
-    fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).map_err(|err| io_error(&err, "open", path))
+/// The file as UTF-8 text; with `max_bytes`, only its first bytes (a
+/// character cut at the end comes out as U+FFFD).
+fn read_text(path: &str, max_bytes: Option<u64>) -> AppResult<String> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(|err| io_error(&err, "open", path))?;
+    let mut bytes = Vec::new();
+    file.take(max_bytes.unwrap_or(u64::MAX)).read_to_end(&mut bytes).map_err(|err| io_error(&err, "read", path))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Whether anything is at `path`, following links, as existsSync did.
@@ -179,6 +185,7 @@ pub async fn resolve_conflict_with_side(cwd: &Path, relative_path: &str, side: &
         Some(side @ ("ours" | "theirs")) => side,
         _ => bail!(msg!("git.invalidValue", js::string(side))),
     };
+    assert_worktree_paths_within_repo(&text(cwd), &[relative_path.to_string()])?;
     let sides = get_conflict_sides(cwd, relative_path).await?;
     let literal = literal_path(relative_path);
     if if side == "ours" { sides.ours } else { sides.theirs } {
@@ -266,6 +273,8 @@ pub async fn list_stashes(cwd: &Path) -> AppResult<Vec<StashEntry>> {
 }
 
 pub async fn push_stash(cwd: &Path, message: &str) -> AppResult<()> {
+    // -u takes the untracked files too, deleting them from where git found them.
+    super::repo::assert_changes_within_repo(cwd).await?;
     let message = js::trim(message);
     let args = if message.is_empty() { vec!["stash", "push", "-u"] } else { vec!["stash", "push", "-u", "-m", message] };
     check(run(&args, cwd, GitOptions::default()).await?, &args)?;
@@ -304,10 +313,13 @@ async fn assert_stash_at(cwd: &Path, reference: &str, expected_hash: Option<&str
     Ok(())
 }
 
-/// `git stash apply|pop|drop <ref>`, once the ref still names the stash picked.
+/// `git stash apply|pop|drop <ref>`, once the ref still names the stash
+/// picked. The check and the action hold the repository's queue together, so
+/// no stash push in between can move the ref to another stash.
 pub async fn stash_action(cwd: &Path, action: &str, reference: &str, expected_hash: Option<&str>) -> AppResult<()> {
+    let _turn = lock(cwd).await;
     assert_stash_at(cwd, reference, expected_hash).await?;
-    check(run(&["stash", action, reference], cwd, GitOptions::default()).await?, &["stash", action])?;
+    check(exec(&["stash", action, reference], cwd, GitOptions::default()).await?, &["stash", action])?;
     Ok(())
 }
 
@@ -383,6 +395,27 @@ pub fn resolve_real_within_repo(cwd: &str, relative_path: &str) -> AppResult<Str
     Ok(resolve_real(cwd, relative_path)?.0)
 }
 
+/// Paths git is about to read or write in the working tree (stage, restore,
+/// blame, delete). Git walks a junction or a linked folder like any other
+/// folder, so one in the repository would let it reach files outside: each
+/// path's folder must really be inside the repository, and a link at the end
+/// must point inside too. Folders are resolved once each.
+pub fn assert_worktree_paths_within_repo(cwd: &str, relative_paths: &[String]) -> AppResult<()> {
+    let mut inside: HashSet<&str> = HashSet::new();
+    for relative_path in relative_paths {
+        let trimmed = relative_path.trim_end_matches(['/', '\\']);
+        let folder = trimmed.rsplit_once(['/', '\\']).map_or("", |(folder, _)| folder);
+        if inside.insert(folder) {
+            resolve_real(cwd, folder)?;
+        }
+        let lexical = resolve_within_repo(cwd, trimmed)?;
+        if fs::symlink_metadata(&lexical).is_ok_and(|meta| meta.file_type().is_symlink()) {
+            resolve_real(cwd, trimmed)?;
+        }
+    }
+    Ok(())
+}
+
 /// The repo-relative name of the file `relative_path` really reads (links and Windows short names resolved).
 pub fn real_repo_relative_path(cwd: &str, relative_path: &str) -> AppResult<String> {
     let (target, real_root) = resolve_real(cwd, relative_path)?;
@@ -418,12 +451,13 @@ fn inside_git_dir_refusal(path: &str) -> Msg {
     msg!("paths.insideGitDir", path)
 }
 
-pub fn read_repo_file(cwd: &str, relative_path: &str) -> AppResult<String> {
+/// `max_bytes`: for a preview, the head of the file instead of all of it.
+pub fn read_repo_file(cwd: &str, relative_path: &str, max_bytes: Option<u64>) -> AppResult<String> {
     // Same real-path check as write_repo_file. A lexical join follows a symlink
     // (`notes.txt` → `~/.ssh/id_rsa`) out of the repo, and this reader feeds
     // the diff, conflict resolution and the fix proposal that goes to the model.
     let (target, _) = resolve_real_outside_git_dir(cwd, relative_path, inside_git_dir_refusal)?;
-    read_text(&target)
+    read_text(&target, max_bytes)
 }
 
 pub fn write_repo_file(cwd: &str, relative_path: &str, content: &str) -> AppResult<()> {
@@ -448,13 +482,16 @@ pub fn resolve_repo_path(cwd: &str, relative_path: &str) -> AppResult<String> {
 /// `--cached` are the tracked files; `--others --exclude-standard` adds new
 /// ones that .gitignore does not cover. Together they *are* the policy, so the
 /// listing can never show a file that read_file_for_agent would refuse.
-pub async fn list_repo_files(cwd: &Path, pattern: Option<&str>) -> AppResult<Vec<String>> {
+/// `literal`: the pattern is a path, not a glob ("file[1].txt" is that file
+/// alone, not file1.txt too): for a list that gets acted on, like untracking.
+pub async fn list_repo_files(cwd: &Path, pattern: Option<&str>, literal: bool) -> AppResult<Vec<String>> {
     // -z: names come raw, not quoted ("caf\303\251.txt") and not trimmed.
-    let mut args = vec!["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+    let mut args = vec!["ls-files".to_string(), "-z".into(), "--cached".into(), "--others".into(), "--exclude-standard".into()];
     // After `--` so a pattern starting with "-" cannot be read as an option.
     if let Some(pattern) = pattern.map(js::trim).filter(|pattern| !pattern.is_empty()) {
-        args.extend(["--", pattern]);
+        args.extend(["--".to_string(), if literal { literal_path(pattern) } else { pattern.to_string() }]);
     }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = check(read(&args, cwd).await?, &args)?;
     Ok(result.stdout.split('\0').filter(|name| !name.is_empty()).map(str::to_string).collect())
 }
@@ -493,7 +530,7 @@ pub async fn read_file_for_agent(cwd: &str, relative_path: &str) -> AppResult<St
         if size > AGENT_READ_MAX_MB * 1024 * 1024 {
             bail!(msg!("git.agentReadTooLarge", relative_path, AGENT_READ_MAX_MB));
         }
-        let content = read_text(&target)?;
+        let content = read_text(&target, None)?;
         if looks_binary(&content) {
             bail!(msg!("git.agentReadBinary", relative_path));
         }
@@ -681,7 +718,7 @@ pub fn add_to_git_ignore(cwd: &str, patterns: &[String]) -> Outcome {
 fn append_to_git_ignore(cwd: &str, normalized: Vec<String>) -> AppResult<Outcome> {
     // Through read_repo_file/write_repo_file: a .gitignore committed as a link
     // to a file outside the repo (~/.gitconfig) is refused, not appended to.
-    let existing_text = match read_repo_file(cwd, ".gitignore") {
+    let existing_text = match read_repo_file(cwd, ".gitignore", None) {
         Ok(text) => text,
         Err(err) if is_enoent(&err) => String::new(),
         Err(err) => return Err(err),
@@ -956,7 +993,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
 
         "fs:readRepoFile" => {
             let (cwd, path) = (string(0)?, string(1)?);
-            json(blocking(move || read_repo_file(&cwd, &path)).await?)?
+            let max_bytes: Option<u64> = args.get(2)?;
+            json(blocking(move || read_repo_file(&cwd, &path, max_bytes)).await?)?
         }
         "fs:writeRepoFile" => {
             let (cwd, path, content) = (string(0)?, string(1)?, string(2)?);
@@ -970,7 +1008,8 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
 
         "git:listFiles" => {
             let pattern: Option<String> = args.get(1)?;
-            json(list_repo_files(Path::new(&string(0)?), pattern.as_deref()).await?)?
+            let literal: Option<bool> = args.get(2)?;
+            json(list_repo_files(Path::new(&string(0)?), pattern.as_deref(), literal.unwrap_or(false)).await?)?
         }
         "git:readFileForAgent" => {
             let (cwd, path) = (string(0)?, string(1)?);
@@ -1288,6 +1327,24 @@ mod tests {
     // --- stashes ---
 
     #[tokio::test]
+    async fn checks_and_acts_on_a_stash_in_one_turn_of_the_repository_queue() {
+        let dir = plain_repo("stash-queue");
+        commit_file(&dir.0, "a.txt", "base\n", "base");
+        write_file(&dir, "a.txt", "one\n");
+        git(&dir.0, &["stash", "push", "-q", "-m", "one"]);
+        let one = list_stashes(&dir.0).await.unwrap().remove(0);
+        // Another write holds the queue: the check must wait too, not run ahead of it.
+        let turn = lock(&dir.0).await;
+        let cwd = dir.0.clone();
+        let action = tokio::spawn(async move { stash_action(&cwd, "drop", &one.reference, one.hash.as_deref()).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!action.is_finished());
+        drop(turn);
+        action.await.unwrap().unwrap();
+        assert!(list_stashes(&dir.0).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn refuses_when_the_stash_ref_names_another_stash_by_now_and_runs_when_it_does_not() {
         let dir = plain_repo("stash-moved");
         let cwd = &dir.0;
@@ -1435,16 +1492,27 @@ mod tests {
         git(&dir.0, &["add", "-A"]);
         git(&dir.0, &["commit", "-q", "-m", "initial"]);
         write_file(&dir, "nova ação.txt", "y\n");
-        let mut files = list_repo_files(&dir.0, None).await.unwrap();
+        let mut files = list_repo_files(&dir.0, None, false).await.unwrap();
         files.sort();
         assert_eq!(files, [" lead.txt", "café.txt", "nova ação.txt"]);
+    }
+
+    #[tokio::test]
+    async fn lists_a_literal_name_alone_and_a_glob_as_a_glob() {
+        let dir = plain_repo("list-literal");
+        write_file(&dir, "file1.txt", "x\n");
+        write_file(&dir, "file[1].txt", "x\n");
+        assert_eq!(list_repo_files(&dir.0, Some("file[1].txt"), true).await.unwrap(), ["file[1].txt"]);
+        let mut globbed = list_repo_files(&dir.0, Some("file[1].txt"), false).await.unwrap();
+        globbed.sort();
+        assert_eq!(globbed, ["file1.txt", "file[1].txt"]);
     }
 
     #[test]
     fn read_and_write_refuse_the_git_internals() {
         let dir = plain_repo("git-internals");
         let cwd = text(&dir.0);
-        assert_eq!(key(read_repo_file(&cwd, ".git/config").unwrap_err()), "paths.insideGitDir");
+        assert_eq!(key(read_repo_file(&cwd, ".git/config", None).unwrap_err()), "paths.insideGitDir");
         assert_eq!(key(write_repo_file(&cwd, "src/../.git/hooks/pre-commit", "x").unwrap_err()), "paths.insideGitDir");
         assert!(!Path::new(&dir.path(".git/hooks/pre-commit")).exists());
     }
@@ -1464,11 +1532,46 @@ mod tests {
         let dir = repo("read-link");
         commit_file(&dir.0, "a.txt", "a\n", "initial");
         let cwd = text(&dir.0);
-        assert_eq!(read_repo_file(&cwd, "a.txt").unwrap(), "a\n");
+        assert_eq!(read_repo_file(&cwd, "a.txt", None).unwrap(), "a\n");
+        assert_eq!(read_repo_file(&cwd, "a.txt", Some(1)).unwrap(), "a");
         let outside = TempDir::new("outside");
         fs::write(outside.path("secret.txt"), "secret").unwrap();
         link_dir(&text(&outside.0), &dir.path("leak"));
-        assert_eq!(key(read_repo_file(&cwd, "leak/secret.txt").unwrap_err()), "paths.outsideRepo");
+        assert_eq!(key(read_repo_file(&cwd, "leak/secret.txt", None).unwrap_err()), "paths.outsideRepo");
+    }
+
+    #[tokio::test]
+    async fn git_does_not_stage_restore_blame_stash_or_commit_through_a_link_out_of_the_repo() {
+        use crate::git::history::get_file_blame;
+        use crate::git::repo::{create_initial_commit, discard_files, scan_sensitive, stage_files, SensitiveScanScope};
+        use std::collections::HashMap;
+        let dir = plain_repo("git-link");
+        commit_file(&dir.0, "leak/secret.txt", "committed\n", "initial");
+        // The committed folder becomes a link to a folder outside, with the same file in it.
+        fs::remove_dir_all(dir.path("leak")).unwrap();
+        let outside = TempDir::new("outside");
+        fs::write(outside.path("secret.txt"), "outside\n").unwrap();
+        link_dir(&text(&outside.0), &dir.path("leak"));
+        let paths = vec!["leak/secret.txt".to_string()];
+        assert_eq!(key(stage_files(&paths, &dir.0).await.unwrap_err()), "paths.outsideRepo");
+        assert_eq!(key(stage_files(&["leak".to_string()], &dir.0).await.unwrap_err()), "paths.outsideRepo");
+        assert_eq!(key(discard_files(&paths, &dir.0, &HashMap::new()).await.unwrap_err()), "paths.outsideRepo");
+        assert_eq!(key(get_file_blame(&dir.0, "leak/secret.txt", None).await.unwrap_err()), "paths.outsideRepo");
+        assert_eq!(key(push_stash(&dir.0, "").await.unwrap_err()), "paths.outsideRepo");
+        assert_eq!(fs::read_to_string(outside.path("secret.txt")).unwrap(), "outside\n");
+        // The file outside is neither read by the scan nor kept from it by name.
+        let token = format!("gh{}_{}", "p", "A1b2C3d4E5".repeat(4));
+        fs::write(outside.path("notes.txt"), format!("token = {token}\n")).unwrap();
+        let scan = scan_sensitive(&dir.0, SensitiveScanScope::All, None).await.unwrap();
+        assert!(scan.findings.iter().all(|finding| finding.kind != "githubToken"), "{:?}", scan.findings);
+        // A plain change next to it still goes through.
+        fs::write(dir.path("plain.txt"), "x").unwrap();
+        stage_files(&["plain.txt".to_string()], &dir.0).await.unwrap();
+
+        let fresh = plain_repo("git-link-initial");
+        let (ctx, _) = Ctx::for_test(fresh.0.clone());
+        link_dir(&text(&outside.0), &fresh.path("leak"));
+        assert_eq!(key(create_initial_commit(&ctx, &fresh.0, "first").await.unwrap_err()), "paths.outsideRepo");
     }
 
     #[tokio::test]

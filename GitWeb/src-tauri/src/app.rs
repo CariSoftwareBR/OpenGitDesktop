@@ -85,12 +85,25 @@ pub fn start_auto_updater(ctx: Ctx) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK_DELAY).await;
         loop {
-            if !matches!(updater().status, UpdateStatus::Downloaded { .. }) {
-                check_for_updates(&ctx).await;
-            }
+            // Skips itself while an update waits to be installed (begin_check).
+            check_for_updates(&ctx).await;
             tokio::time::sleep(CHECK_INTERVAL).await;
         }
     });
+}
+
+/// Moves to Checking, unless a check or download is running (its status, not
+/// a second racing one) or an update waits to be installed (a new check would
+/// replace it, and Install would do nothing): then that status, untouched.
+/// One lock for the look and the claim, so the timer and the About button
+/// cannot both start.
+fn begin_check() -> Option<UpdateStatus> {
+    let mut state = updater();
+    if state.status.in_progress() || matches!(state.status, UpdateStatus::Downloaded { .. }) {
+        return Some(state.status.clone());
+    }
+    state.status = UpdateStatus::Checking;
+    None
 }
 
 /// Checks and, when there is a release, downloads it in the background
@@ -99,13 +112,10 @@ pub async fn check_for_updates(ctx: &Ctx) -> UpdateStatus {
     if !is_packaged() {
         return broadcast(ctx, UpdateStatus::Disabled { reason: msg!("updater.onlyInstalled") });
     }
-    // A check or download is already running: its status, not a second,
-    // racing one.
-    let current = updater().status.clone();
-    if current.in_progress() {
+    let Some(app) = ctx.app().cloned() else { return updater().status.clone() };
+    if let Some(current) = begin_check() {
         return current;
     }
-    let Some(app) = ctx.app().cloned() else { return current };
     broadcast(ctx, UpdateStatus::Checking);
     let found = match app.updater() {
         Ok(updater) => updater.check().await,
@@ -230,6 +240,20 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_check_starts_once_and_never_over_a_downloaded_update() {
+        let set = |status: UpdateStatus| updater().status = status;
+        set(UpdateStatus::Idle);
+        assert!(begin_check().is_none());
+        assert!(matches!(begin_check(), Some(UpdateStatus::Checking)));
+        set(UpdateStatus::Downloaded { version: "9.9.9".into(), release_notes: None });
+        assert!(matches!(begin_check(), Some(UpdateStatus::Downloaded { .. })));
+        assert!(matches!(updater().status, UpdateStatus::Downloaded { .. }));
+        set(UpdateStatus::Error { message: Value::Null });
+        assert!(begin_check().is_none());
+        set(UpdateStatus::Idle);
+    }
 
     #[test]
     fn statuses_serialize_as_the_ui_reads_them() {
