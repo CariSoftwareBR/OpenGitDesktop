@@ -13,7 +13,7 @@ Cross-platform Git client (Windows, macOS, Linux), inspired by GitDesktop — th
 | Icons | lucide-react |
 | Build/dev | Vite + Tauri CLI |
 | Packaging | Tauri bundler (NSIS, dmg, AppImage, deb) |
-| Git | Git CLI, run by the Rust side (`src-tauri/src/process.rs`) |
+| Git | Git CLI, run by the Rust side (`src-tauri/src/proc.rs`) |
 | GitHub | REST API (through the Rust HTTP client) + OAuth Device Flow or PAT, both also used to authenticate the `git` CLI |
 | AI | OpenAI, Claude, OpenRouter, Ollama, LM Studio or a local OpenAI-compatible endpoint; with no API key, Claude Code, Codex, opencode, Cursor, GitHub Copilot or Antigravity installed on the machine |
 | Credentials | AES-256-GCM with the key held in the OS vault (Credential Manager on Windows, Keychain on macOS, Secret Service on Linux), encrypted into `secrets.json` in the app-data folder (`src-tauri/src/secrets.rs`) |
@@ -60,18 +60,18 @@ The script (`scripts/tag-release.mjs`) works out the next version from the lates
 ## Structure
 
 ```text
+src-tauri/src/    # Rust backend — git, GitHub API, AI calls, credentials, dialogs, settings
 src/
-├─ main/          # backend — git, GitHub API, AI calls, credentials, dialogs, IPC, settings; runs in the window itself
 ├─ preload/       # window.api — typed API exposed to the renderer
-├─ tauri/         # wires the backend to Tauri: `process`/`Buffer` and the Node modules (fs, path, child_process…) over Rust
-├─ shared/        # types shared by main/preload/renderer
+├─ tauri/         # bridge to the backend: a single `ipc` command, and messages in the user's language
+├─ shared/        # types and rules shared by the UI and the backend
 │  └─ i18n/       # locales and translation dictionaries (pt-BR, en, es)
 └─ renderer/
    └─ src/
       ├─ views/       # Initial, Changes, History, Stashes, PullRequests, Collaborators, Dashboard, Messages, Settings, About, AiChat, Welcome
       ├─ components/  # TopBar, DiffViewer, ConflictResolver, …
       ├─ store/       # global state (zustand): repo, pull requests, collaborators, GitHub sign-in, messages, settings, AI
-      └─ lib/         # github.ts (types and remote parsing; the API runs in main/githubApi.ts), ai/ (providers, tools, commit message, skills/)
+      └─ lib/         # github.ts (types and remote parsing; the API runs in src-tauri/src/github/), ai/ (providers, tools, commit message, skills/)
 ```
 
 ## Features
@@ -95,10 +95,10 @@ src/
 
 OpenGitDesktop offers two ways to sign in to GitHub, side by side — neither replaces the other:
 
-- **OAuth Device Flow** (default, `github.com` only): click "Continue with GitHub", confirm a one-time code at `github.com/login/device` and the app receives the token. It needs a registered OAuth App with Device Flow enabled, whose `client_id` lives in `GitWeb/src/main/githubDeviceFlow.ts` (or in the `GITWEB_GITHUB_OAUTH_CLIENT_ID` environment variable, for anyone building from source who wants their own OAuth App).
+- **OAuth Device Flow** (default, `github.com` only): click "Continue with GitHub", confirm a one-time code at `github.com/login/device` and the app receives the token. It needs a registered OAuth App with Device Flow enabled, whose `client_id` lives in `GitWeb/src-tauri/src/github/device_flow.rs` (or in the `GITWEB_GITHUB_OAUTH_CLIENT_ID` environment variable, for anyone building from source who wants their own OAuth App).
 - **Personal Access Token**: required for GitHub Enterprise Server (Device Flow would need a separate OAuth App per instance), also available on `github.com`.
 
-The resulting token — from either method — is stored encrypted with the OS vault's key (`GitWeb/src/main/credentials.ts`) and used both for REST API calls and to authenticate `git` CLI operations (clone/fetch/pull/push) over HTTPS, through an `http.extraHeader` applied per invocation only (never written to `.git/config`). That removes the need to set up Git Credential Manager separately for GitHub repositories. SSH remotes keep using the system SSH configuration, unchanged.
+The resulting token — from either method — is stored encrypted with the OS vault's key (`GitWeb/src-tauri/src/credentials.rs`) and used both for REST API calls and to authenticate `git` CLI operations (clone/fetch/pull/push) over HTTPS, through an `http.extraHeader` applied per invocation only (never written to `.git/config`). That removes the need to set up Git Credential Manager separately for GitHub repositories. SSH remotes keep using the system SSH configuration, unchanged.
 
 ### Requested scopes
 
@@ -106,7 +106,7 @@ Device Flow requests `repo` and `workflow`. `repo` grants read and write access 
 
 ### How the token is isolated
 
-With Tauri there is a single JavaScript process: the backend (`GitWeb/src/main/`) runs in the same page as the UI, so the token passes through that page's memory. What protects it is what that page can reach. The `Content-Security-Policy` only lets the page talk to itself and to Tauri (`connect-src 'self' ipc:`), so there's nowhere to leak it to. The window never shows a page the app didn't ship: the Rust side sends any other address to the browser (`src-tauri/src/lib.rs`), and Tauri's permissions apply to the app's window only. Markdown from issues, PRs and the AI goes through `rehype-sanitize`. Every GitHub API call still lives in `GitWeb/src/main/githubApi.ts`, which reads the token from the vault on each call, and the vault exposed to the UI (`window.api.secrets`) only accepts keys prefixed with `GitWeb/AI/` — the AI provider keys.
+The backend runs in Rust (`GitWeb/src-tauri/src/`), outside the UI's page: the token never enters JavaScript. The page reaches the backend only through the `ipc` command, which serves high-level channels (commit, push, list PRs…), with no generic access to files, processes or the network (`src-tauri/capabilities/default.json`). The `Content-Security-Policy` only lets the page talk to itself and to Tauri (`connect-src 'self' ipc:`). The window never shows a page the app didn't ship: the Rust side sends any other address to the browser (`src-tauri/src/lib.rs`), and Tauri's permissions apply to the app's window only. Markdown from issues, PRs and the AI goes through `rehype-sanitize`. GitHub API calls live in `GitWeb/src-tauri/src/github/`, which reads the token from the vault on each call, and the vault exposed to the UI (`window.api.secrets`) only accepts keys prefixed with `GitWeb/AI/` — the AI provider keys.
 
 ### Never enter a device flow code you didn't generate
 
@@ -127,7 +127,7 @@ Native tool-calling is handled in a unified way: OpenAI-compatible schema for Op
 
 ### Local harness (Claude Code, Codex, opencode, Cursor, GitHub Copilot, Antigravity)
 
-When one of these CLIs is installed and signed in, the app finds it (PATH and the usual install folders, npm shims on Windows included) and lists it as an "(installed)" provider, with no API key or URL. Each request runs the CLI once in its non-interactive mode (`claude -p`, `codex exec`, `opencode run`, `cursor-agent -p`, `copilot`, `agy -p`), with the prompt on stdin and the answer read from the JSON it prints (`GitWeb/src/main/harness.ts`).
+When one of these CLIs is installed and signed in, the app finds it (PATH and the usual install folders, npm shims on Windows included) and lists it as an "(installed)" provider, with no API key or URL. Each request runs the CLI once in its non-interactive mode (`claude -p`, `codex exec`, `opencode run`, `cursor-agent -p`, `copilot`, `agy -p`), with the prompt on stdin and the answer read from the JSON it prints (`GitWeb/src-tauri/src/ai/harness.rs`).
 
 The harness's own tools are switched off: anything that touches the repository still goes through the app's tools and approval cards, always through the textual fallback. With Codex, some models stick to their built-in tools and ignore that protocol; if the chat says the tool is unavailable, pick another model.
 

@@ -1,6 +1,6 @@
 //! The backend's channels. `window.api` (src/preload) calls them by the names
 //! the Electron backend used, with the same arguments, through
-//! `invokeRust` in `src/main/desktop.ts`.
+//! `invokeRust` in `src/tauri/bridge.ts`.
 //!
 //! Each module answers its own channels with a `route` function returning
 //! `Ok(Some(value))` for a channel it owns and `Ok(None)` for any other.

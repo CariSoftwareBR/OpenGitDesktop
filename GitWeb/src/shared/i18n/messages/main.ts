@@ -1,4 +1,4 @@
-// Messages the main process produces and the renderer shows verbatim (errors
+// Messages the backend (src-tauri) names and the renderer shows verbatim (errors
 // thrown across IPC, update and repo-update statuses). Raw git stderr is never
 // translated — only the text the app writes itself.
 

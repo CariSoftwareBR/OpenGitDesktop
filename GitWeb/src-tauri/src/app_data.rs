@@ -1,5 +1,5 @@
 //! JSON files in the user-data folder (settings, recents…), written atomically
-//! and one writer per file at a time, as `src/main/appDataStore.ts` does.
+//! and one writer per file at a time, in the formats earlier versions wrote.
 
 use std::collections::HashMap;
 use std::fs;

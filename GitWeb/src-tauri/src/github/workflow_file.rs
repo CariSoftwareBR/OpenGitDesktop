@@ -184,6 +184,29 @@ jobs: {}
         assert!(found["codeql.yml"]);
     }
 
+    /// The templates a new workflow starts from, as the UI defines them
+    /// (src/renderer/src/lib/workflowTemplates.ts): `id: `…`` literals.
+    fn ui_templates() -> Vec<(String, String)> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/renderer/src/lib/workflowTemplates.ts");
+        let source = std::fs::read_to_string(path).unwrap();
+        let literal = Regex::new(r"(?m)^  (\w+): `([^`]*)`").unwrap();
+        literal.captures_iter(&source).map(|c| (c[1].to_string(), c[2].replace("\\$", "$"))).collect()
+    }
+
+    #[test]
+    fn accepts_every_template_a_new_workflow_can_start_from_and_each_can_be_run_by_hand() {
+        let templates = ui_templates();
+        assert_eq!(templates.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["node", "manual", "schedule", "blank"]);
+        for (id, text) in &templates {
+            assert_eq!((id.as_str(), check_workflow_file(text)), (id.as_str(), WorkflowCheck::Ok { ok: true }));
+            assert!(parse_workflow_dispatch(text).dispatchable, "{id}");
+        }
+        let manual = &templates.iter().find(|(id, _)| id == "manual").unwrap().1;
+        assert!(manual.contains("${{ inputs.environment }}"));
+        let names: Vec<String> = parse_workflow_dispatch(manual).inputs.into_iter().map(|i| i.name).collect();
+        assert_eq!(names, ["environment", "dry-run"]);
+    }
+
     #[test]
     fn accepts_a_well_formed_workflow_like_every_one_in_this_project() {
         for (name, text) in project_workflows() {

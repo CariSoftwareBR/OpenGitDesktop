@@ -1,6 +1,6 @@
-// Shapes returned by the GitHub REST layer. They live in shared/ because the
-// calls themselves run in the main process (main/githubApi.ts) — the renderer
-// only ever sees these already-mapped objects, never a token.
+// Shapes returned by the GitHub REST layer. The calls themselves run in the
+// backend (src-tauri/src/github) — the renderer only ever sees these
+// already-mapped objects, never a token.
 
 export interface GitHubUser {
   login: string

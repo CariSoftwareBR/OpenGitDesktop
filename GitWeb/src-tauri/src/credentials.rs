@@ -122,20 +122,6 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
             let key = renderer_key(args.get(0)?)?;
             json(blocking(move || delete_secret(&dir, &key)).await?)?
         }
-        // Transitional: the TypeScript backend modules not yet moved here
-        // (src/main/credentials.ts). Removed with them.
-        "credentials:get" => {
-            let key: String = args.get(0)?;
-            json(blocking(move || get_secret(&dir, &OsCipher, &key)).await?)?
-        }
-        "credentials:save" => {
-            let (key, value): (String, String) = (args.get(0)?, args.get(1)?);
-            json(blocking(move || save_secret(&dir, &OsCipher, &key, &value)).await?)?
-        }
-        "credentials:delete" => {
-            let key: String = args.get(0)?;
-            json(blocking(move || delete_secret(&dir, &key)).await?)?
-        }
         _ => return Ok(None),
     };
     Ok(Some(value))

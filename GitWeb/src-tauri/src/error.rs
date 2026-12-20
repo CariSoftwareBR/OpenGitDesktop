@@ -3,8 +3,8 @@
 //! The app's own sentences live in one place, the TypeScript catalog
 //! `src/shared/i18n/messages/main.ts`, in every language. The Rust side never
 //! writes them: it names one with [`msg!`] (its path under `main`, plus the
-//! arguments the catalog's function takes) and `invokeRust` in
-//! `src/main/desktop.ts` renders it in the user's language, wherever it sits
+//! arguments the catalog's function takes) and `src/tauri/bridge.ts`
+//! renders it in the user's language, wherever it sits
 //! in a result or an error. Raw text (git's stderr, a server's reply) passes
 //! through as it is.
 

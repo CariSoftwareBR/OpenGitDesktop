@@ -13,9 +13,9 @@ function unwrapIpcError(err: unknown): Error {
   return stripped === err.message ? err : new Error(stripped)
 }
 
-// The actual HTTP calls run in the main process (Chromium net.fetch, no CORS)
-// — see main/aiProxy.ts and main/httpFetch.ts. This module is just the
-// IPC-calling façade the rest of the renderer already imports from.
+// The actual HTTP calls run in the backend (no CORS) — see
+// src-tauri/src/ai/proxy.rs. This module is just the IPC-calling façade the
+// rest of the renderer already imports from.
 export async function sendChatRequest(
   config: ResolvedAiConfig,
   apiKey: string,

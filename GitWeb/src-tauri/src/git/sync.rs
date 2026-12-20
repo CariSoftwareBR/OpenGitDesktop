@@ -1,8 +1,6 @@
 //! Remotes: clone, fetch, pull, push, a fork's upstream, how far each
 //! repository sits from its remote (the Start screen), which branches are
-//! already integrated, and the identity commits carry. Ported from
-//! src/main/gitProcess.ts, gitIdentity.ts and remoteTips.ts, which the UI
-//! still calls by the same channels.
+//! already integrated, and the identity commits carry.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
