@@ -4,6 +4,7 @@ mod credentials;
 mod ctx;
 mod error;
 mod fsops;
+mod http;
 mod identity;
 mod ipc;
 mod proc;
