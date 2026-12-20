@@ -787,11 +787,12 @@ pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppRe
     answer.message = if diverged {
         json!(msg!("git.localDefaultDivergedDetail", default_branch, local_default_ahead, local_default_behind))
     } else if behind_default > 0 {
-        // TS appended git.noLocalDefaultToAdvance to this sentence when there
-        // is no local default branch to fast-forward. One catalog message
-        // cannot carry two sentences, so that hint needs a combined key in
-        // main.ts before it can come back.
-        json!(msg!("git.behindDefault", behind_default, default_branch))
+        let behind = msg!("git.behindDefault", behind_default, default_branch);
+        if comparison.has_local_default {
+            json!(behind)
+        } else {
+            json!(msg!("sentences", behind, msg!("git.noLocalDefaultToAdvance", default_branch)))
+        }
     } else {
         json!(msg!("git.upToDateWith", default_branch))
     };

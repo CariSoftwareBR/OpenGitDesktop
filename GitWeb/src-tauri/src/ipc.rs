@@ -46,7 +46,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> Reply {
             })*
         };
     }
-    ask!(crate::recent_repos::route, crate::settings::route, crate::ai_action_log::route, crate::credentials::route, crate::git::route, crate::github::route, crate::ai::route, crate::app::route);
+    ask!(crate::recent_repos::route, crate::settings::route, crate::ai_action_log::route, crate::credentials::route, crate::git::route, crate::github::route, crate::ai::route, crate::app::route, crate::diagnostics::route);
     Err(AppError::raw(format!("No handler registered for '{channel}'")))
 }
 

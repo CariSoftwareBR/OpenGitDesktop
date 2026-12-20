@@ -3,6 +3,8 @@
 // translated — only the text the app writes itself.
 
 const ptBR = {
+  /** Two sentences the backend names separately, shown as one text. */
+  sentences: (first: string, second: string) => `${first}${second}`,
   git: {
     sensitiveBlocked: (paths: string) =>
       `Commit bloqueado: possíveis arquivos sensíveis (segredos, chaves ou tokens) em ${paths}. Tire-os do commit ou mude para "Avisar" em Configurações › Segurança.`,
@@ -223,6 +225,7 @@ const ptBR = {
 export type MainMessages = typeof ptBR
 
 const en: MainMessages = {
+  sentences: (first, second) => `${first}${second}`,
   git: {
     sensitiveBlocked: (paths) =>
       `Commit blocked: possible sensitive files (secrets, keys or tokens) in ${paths}. Take them out of the commit or switch to "Warn" in Settings › Security.`,
@@ -437,6 +440,7 @@ const en: MainMessages = {
 }
 
 const es: MainMessages = {
+  sentences: (first, second) => `${first}${second}`,
   git: {
     sensitiveBlocked: (paths) =>
       `Commit bloqueado: posibles archivos sensibles (secretos, claves o tokens) en ${paths}. Sácalos del commit o cambia a "Avisar" en Configuración › Seguridad.`,

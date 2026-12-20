@@ -4,6 +4,7 @@ mod app;
 mod app_data;
 mod credentials;
 mod ctx;
+mod diagnostics;
 mod error;
 mod fsops;
 mod git;
