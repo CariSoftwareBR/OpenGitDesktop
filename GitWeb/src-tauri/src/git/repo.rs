@@ -1756,6 +1756,53 @@ mod tests {
         assert_eq!(posix_split("a.md"), (".".to_string(), "a.md".to_string()));
     }
 
+    // --- the first commit before publishing (publishRepository.test.ts) ---
+
+    /// A ctx whose settings are block mode plus `co_author`.
+    fn publish_ctx(data: &TempDir, co_author: bool) -> Ctx {
+        let settings = serde_json::json!({ "sensitiveCheck": true, "sensitiveCheckMode": "block", "coAuthorProject": co_author });
+        crate::settings::set_app_settings(&data.0, settings.as_object().unwrap().clone()).unwrap();
+        Ctx::for_test(data.0.clone()).0
+    }
+
+    #[tokio::test]
+    async fn initial_commit_credits_the_project_like_every_other_commit_when_the_setting_is_on() {
+        let data = TempDir::new("initial-data");
+        for credit in [false, true] {
+            let dir = repo("initial-credit");
+            create_initial_commit(&publish_ctx(&data, credit), &dir.0, "Commit inicial").await.unwrap();
+            assert_eq!(git(&dir.0, &["log", "-1", "--format=%s"]), "Commit inicial");
+            assert_eq!(git(&dir.0, &["log", "-1", "--format=%B"]).contains(PROJECT_CO_AUTHOR_TRAILER), credit);
+        }
+    }
+
+    #[tokio::test]
+    async fn initial_commit_adds_a_readme_to_an_empty_folder_commits_the_files_of_another_and_leaves_a_history_alone() {
+        let data = TempDir::new("initial-data");
+        let ctx = publish_ctx(&data, false);
+        let (empty, with_files) = (repo("initial-empty"), repo("initial-files"));
+        create_initial_commit(&ctx, &empty.0, "Commit inicial").await.unwrap();
+        assert_eq!(git(&empty.0, &["log", "--format=%s"]), "Commit inicial");
+        assert_eq!(git(&empty.0, &["ls-files"]), "README.md");
+
+        fs::write(with_files.0.join("index.ts"), "export {}\n").unwrap();
+        create_initial_commit(&ctx, &with_files.0, "Commit inicial").await.unwrap();
+        assert_eq!(git(&with_files.0, &["ls-files"]), "index.ts");
+        fs::write(with_files.0.join("other.ts"), "export {}\n").unwrap();
+        create_initial_commit(&ctx, &with_files.0, "Commit inicial").await.unwrap();
+        assert_eq!(git(&with_files.0, &["rev-list", "--count", "HEAD"]), "1");
+    }
+
+    #[tokio::test]
+    async fn initial_commit_refuses_a_folder_with_a_env_in_block_mode_leaving_no_commit() {
+        let data = TempDir::new("initial-data");
+        let dir = repo("initial-env");
+        fs::write(dir.0.join(".env"), "TOKEN=x\n").unwrap();
+        let err = create_initial_commit(&publish_ctx(&data, false), &dir.0, "Commit inicial").await.unwrap_err();
+        assert!(serde_json::to_string(&err.to_value()).unwrap().contains(".env"), "{err:?}");
+        assert!(!read(&["rev-parse", "-q", "--verify", "HEAD"], &dir.0).await.unwrap().ok());
+    }
+
     // --- sensitive files (sensitiveFiles.test.ts) ---
 
     #[tokio::test]
