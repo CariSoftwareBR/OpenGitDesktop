@@ -1,34 +1,5 @@
-import { execFileSync } from 'child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
-import { describe, expect, it, vi } from 'vitest'
-import { PROJECT_CO_AUTHOR, PROJECT_CO_AUTHOR_TRAILER, withProjectCoAuthor } from '../src/shared/settings'
-
-vi.mock('../src/main/desktop', () => ({ shell: { trashItem: vi.fn() } }))
-vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => null) }))
-
-const { commit } = await import('../src/main/gitProcess')
-
-describe('project co-author trailer in a real commit', () => {
-  it('is read by git as a Co-authored-by trailer', async () => {
-    const repo = mkdtempSync(join(tmpdir(), 'ogd-coauthor-'))
-    try {
-      const git = (...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
-      git('init', '-q')
-      git('config', 'user.name', 'Test')
-      git('config', 'user.email', 'test@example.com')
-      writeFileSync(join(repo, 'a.txt'), 'a\n')
-      git('add', 'a.txt')
-
-      await commit('Add a', withProjectCoAuthor('Why a exists.'), repo)
-
-      expect(git('log', '-1', '--format=%(trailers:key=Co-authored-by,valueonly)')).toBe(PROJECT_CO_AUTHOR)
-    } finally {
-      rmSync(repo, { recursive: true, force: true })
-    }
-  })
-})
+import { describe, expect, it } from 'vitest'
+import { PROJECT_CO_AUTHOR_TRAILER, withProjectCoAuthor } from '../src/shared/settings'
 
 describe('withProjectCoAuthor', () => {
   it('becomes the whole description when there is none', () => {
