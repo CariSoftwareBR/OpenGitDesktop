@@ -77,10 +77,15 @@ function withLocalizedArgs(channel: string, args: unknown[]): unknown[] {
 }
 
 /** A channel of the Rust backend, its messages rendered and its errors thrown as Error. */
-export async function invokeRust<T>(channel: string, ...args: unknown[]): Promise<T> {
+export function invokeRust<T>(channel: string, ...args: unknown[]): Promise<T> {
+  return callRust<T>(channel, args, false)
+}
+
+/** `byAssistant`: the user's rules for the assistant apply (src-tauri/src/ai_rules.rs). */
+async function callRust<T>(channel: string, args: unknown[], byAssistant: boolean): Promise<T> {
   let result: unknown
   try {
-    result = await invoke('ipc', { channel, args: withLocalizedArgs(channel, args) })
+    result = await invoke('ipc', { channel, args: withLocalizedArgs(channel, args), byAssistant })
   } catch (err) {
     if (err instanceof Error) throw err
     if (isRustMessage(err)) throw new Error(renderMessage(err), { cause: err })
@@ -91,7 +96,7 @@ export async function invokeRust<T>(channel: string, ...args: unknown[]): Promis
 }
 
 /** The channels about the language, which this layer owns; everything else is Rust's. */
-async function invokeChannel(channel: string, args: unknown[]): Promise<unknown> {
+async function invokeChannel(channel: string, args: unknown[], byAssistant = false): Promise<unknown> {
   // listen() is asynchronous: a listener added just before this call (the
   // progress of the work it starts) is in place before the backend emits.
   await Promise.allSettled(subscriptions.values())
@@ -105,7 +110,7 @@ async function invokeChannel(channel: string, args: unknown[]): Promise<unknown>
       return next
     }
     default:
-      return invokeRust(channel, ...args)
+      return callRust(channel, args, byAssistant)
   }
 }
 
@@ -121,6 +126,7 @@ const subscriptions = new Map<string, Promise<UnlistenFn>>()
 
 export const ipcRenderer = {
   invoke: (channel: string, ...args: unknown[]): Promise<unknown> => invokeChannel(channel, args),
+  invokeAsAssistant: (channel: string, ...args: unknown[]): Promise<unknown> => invokeChannel(channel, args, true),
   on(channel: string, listener: Listener): void {
     listeners.set(channel, [...(listeners.get(channel) ?? []), listener])
     if (subscriptions.has(channel)) return

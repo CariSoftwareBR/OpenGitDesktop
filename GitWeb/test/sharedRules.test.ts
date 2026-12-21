@@ -2,7 +2,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { isValidEmail, isValidName } from '../src/shared/identity'
-import { sanitizeBranchList, sanitizeHexColor } from '../src/shared/settings'
+import { isProtectedBranch, sanitizeBranchList, sanitizeHexColor } from '../src/shared/settings'
 import { apiBaseForHost, credentialKey, isValidGitHubHost, parseGitHubRemote } from '../src/shared/githubRemote'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, ownerFolders, parseRemoteUrl } from '../src/shared/remoteOwner'
 import { sensitiveFileKind } from '../src/shared/sensitiveFiles'
@@ -42,6 +42,7 @@ function orNull<T>(rule: (input: string) => T): (input: string) => T | null {
 const rules: Record<string, (input: never) => unknown> = {
   isValidEmail: (input: string) => isValidEmail(input),
   isValidName: (input: string) => isValidName(input),
+  isProtectedBranch: ([branch, patterns]: [string, string[]]) => isProtectedBranch(branch, patterns),
   sanitizeBranchList: (input: unknown) => sanitizeBranchList(input),
   sanitizeHexColor: (input: unknown) => sanitizeHexColor(input),
   normalizeMaxDiffChars: (input: unknown) => normalizeMaxDiffChars(input),

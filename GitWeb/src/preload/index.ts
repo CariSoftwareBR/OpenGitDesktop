@@ -104,14 +104,17 @@ import type { UpdateStatus } from '../shared/updates'
 const IPC_ERROR_PREFIX = /^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function invoke(channel: string, ...args: unknown[]): Promise<any> {
-  return ipcRenderer.invoke(channel, ...args).catch((err: unknown) => {
-    if (err instanceof Error) err.message = err.message.replace(IPC_ERROR_PREFIX, '')
-    throw err
-  })
-}
+type Invoke = (channel: string, ...args: unknown[]) => Promise<any>
 
-const api = {
+const withoutPrefix =
+  (send: Invoke): Invoke =>
+  (channel, ...args) =>
+    send(channel, ...args).catch((err: unknown) => {
+      if (err instanceof Error) err.message = err.message.replace(IPC_ERROR_PREFIX, '')
+      throw err
+    })
+
+const createApi = (invoke: Invoke) => ({
   app: {
     getVersion: (): Promise<string> => invoke('app:getVersion'),
     getUpdateStatus: (): Promise<UpdateStatus> => invoke('app:getUpdateStatus'),
@@ -559,6 +562,8 @@ const api = {
     ): Promise<ChatRequestOutcome> =>
       invoke('ai:sendToolAwareChatRequest', config, apiKey, messages, tools, requestId)
   }
-}
+})
 
-contextBridge.exposeInMainWorld('api', api)
+contextBridge.exposeInMainWorld('api', createApi(withoutPrefix(ipcRenderer.invoke)))
+// The same calls, made by the assistant's tools: the backend holds them to the user's rules.
+contextBridge.exposeInMainWorld('assistantApi', createApi(withoutPrefix(ipcRenderer.invokeAsAssistant)))

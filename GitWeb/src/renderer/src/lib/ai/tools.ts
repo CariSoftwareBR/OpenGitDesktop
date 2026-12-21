@@ -147,7 +147,7 @@ function currentBranchName(): string | null {
  * it (an undo mid-rebase folds into the stopped commit): finish or abort first.
  */
 async function assertNoOperation(repoPath: string): Promise<void> {
-  const operation = await window.api.git.operationInProgress(repoPath)
+  const operation = await window.assistantApi.git.operationInProgress(repoPath)
   if (operation) throw new Error(getT().tools.operationInProgressBlocked(operation))
 }
 
@@ -158,7 +158,7 @@ function protectedBranches(): string[] {
 /** Throws when the user protected this branch from the assistant. */
 function assertBranchAllowed(branch: string | null | undefined): void {
   if (branch && isProtectedBranch(branch, protectedBranches())) {
-    throw new AiRuleBlockedError(getT().tools.protectedBranchBlocked(branch))
+    throw new AiRuleBlockedError(getT().main.ai.protectedBranchBlocked(branch))
   }
 }
 
@@ -274,7 +274,7 @@ function normalizePath(path: string): string {
 // Turns whatever the model called the file into a path that actually exists in
 // the commit, so `git show -- <path>` can't come back silently empty.
 async function resolveCommitPath(repoPath: string, hash: string, requested: string): Promise<string> {
-  const files = await window.api.git.commitFiles(hash, repoPath)
+  const files = await window.assistantApi.git.commitFiles(hash, repoPath)
   const paths = files.map((f) => f.path)
   const wanted = normalizePath(requested)
 
@@ -295,7 +295,7 @@ async function resolveCommitPath(repoPath: string, hash: string, requested: stri
 // Which files of the commit are NOT fully present in the slice we sent. The
 // last header in the slice counts as missing too: its hunks were cut mid-file.
 async function listFilesBeyondTruncation(repoPath: string, hash: string, sentPatch: string): Promise<string[]> {
-  const files = await window.api.git.commitFiles(hash, repoPath)
+  const files = await window.assistantApi.git.commitFiles(hash, repoPath)
   const complete = new Set<string>()
   const headerRegex = /^diff --git a\/(.+?) b\//gm
   const headers: string[] = []
@@ -335,14 +335,14 @@ function describeRebaseProblem(problem: RebasePlanProblem): string {
 /** The release range: explicit, or from the newest tag below `to` (skipping a tag on `to` itself). */
 async function resolveReleaseRange(repoPath: string, fromRef: string | undefined, toRef: string): Promise<{ from: string | null; to: string }> {
   if (fromRef) return { from: fromRef, to: toRef }
-  const latest = await window.api.git.latestTag(repoPath, toRef)
+  const latest = await window.assistantApi.git.latestTag(repoPath, toRef)
   if (!latest) return { from: null, to: toRef }
   const [tagCommit, toCommit] = await Promise.all([
-    window.api.git.commitDetails(repoPath, latest),
-    window.api.git.commitDetails(repoPath, toRef)
+    window.assistantApi.git.commitDetails(repoPath, latest),
+    window.assistantApi.git.commitDetails(repoPath, toRef)
   ])
   if (tagCommit && toCommit && tagCommit.hash === toCommit.hash) {
-    return { from: await window.api.git.latestTag(repoPath, toRef, true), to: toRef }
+    return { from: await window.assistantApi.git.latestTag(repoPath, toRef, true), to: toRef }
   }
   return { from: latest, to: toRef }
 }
@@ -427,7 +427,7 @@ async function clonesOf(url: string, repoPaths: string[]): Promise<string[]> {
   }
   const wanted = key(url)
   if (!wanted) return []
-  const origins = await Promise.all(repoPaths.map((path) => window.api.git.remoteUrl(path).catch(() => null)))
+  const origins = await Promise.all(repoPaths.map((path) => window.assistantApi.git.remoteUrl(path).catch(() => null)))
   return repoPaths.filter((_, i) => key(origins[i]) === wanted)
 }
 
@@ -445,12 +445,12 @@ async function cloneDestination(url: string, owner: string, repo: string, folder
   if (!base) throw new Error(t.cloneNoFolder)
   // A relative folder would land wherever the app happens to be running.
   if (!isAbsoluteLocalPath(base)) throw new Error(t.cloneFolderNotAbsolute)
-  if (!(await window.api.fs.pathExists(base))) throw new Error(t.cloneBaseMissing(displayFolder(base)))
+  if (!(await window.assistantApi.fs.pathExists(base))) throw new Error(t.cloneBaseMissing(displayFolder(base)))
   const destination = placementPath({ base, owner, repo, byOwner: settings.cloneOrganizeByOwner })
   const shown = displayFolder(destination)
   if (recentRepos.some((r) => pathKey(r.path) === pathKey(destination))) throw new Error(t.cloneAlreadyThere(shown))
-  if (await window.api.fs.pathExists(joinPath(destination, '.git'))) throw new Error(t.cloneDestinationIsRepo(shown))
-  if (await window.api.fs.pathExists(destination)) throw new Error(t.cloneDestinationExists(shown))
+  if (await window.assistantApi.fs.pathExists(joinPath(destination, '.git'))) throw new Error(t.cloneDestinationIsRepo(shown))
+  if (await window.assistantApi.fs.pathExists(destination)) throw new Error(t.cloneDestinationExists(shown))
   const copies = await clonesOf(url, recentRepos.map((r) => r.path))
   return { destination, copiedAt: copies.length > 0 ? copies.map(displayFolder).join(', ') : null }
 }
@@ -492,7 +492,7 @@ function requireWorkflowDraft(): WorkflowDraft {
 
 async function describeWorkflowCheck(text: string): Promise<string> {
   const t = getT().tools
-  const check = await window.api.github.checkWorkflowFile(text)
+  const check = await window.assistantApi.github.checkWorkflowFile(text)
   return check.ok ? t.workflowDraftValid : t.workflowDraftInvalid(check.line ? t.workflowDraftLine(check.line) : '', check.message)
 }
 
@@ -627,7 +627,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // be stale right after a branch switch, which previously let a PR go
       // out with an empty/wrong head branch.
       const repoPath = await requireCurrentRepo()
-      const liveStatus = await window.api.git.status(repoPath)
+      const liveStatus = await window.assistantApi.git.status(repoPath)
       const head = liveStatus.branch
       if (!head) throw new Error(t.noCurrentBranch)
       if (head.toLowerCase() === baseBranch.toLowerCase()) {
@@ -706,7 +706,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
     case 'read_commit': {
       const ref = a.ref || 'HEAD'
       const repoPath = await requireCurrentRepo()
-      const details = await window.api.git.commitDetails(repoPath, ref)
+      const details = await window.assistantApi.git.commitDetails(repoPath, ref)
       if (!details) throw new Error(t.commitNotFound(ref))
 
       // Resolve the file filter here so the approval card shows the real path
@@ -744,7 +744,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const mergeMethod = a.merge_method || 'merge'
       if (!['merge', 'squash', 'rebase'].includes(mergeMethod)) throw new Error(t.mergeMethodInvalid(mergeMethod))
       const { host, owner, repo } = requireGitHubRemote()
-      const pr = await window.api.github.getPullRequest(host, owner, repo, number)
+      const pr = await window.assistantApi.github.getPullRequest(host, owner, repo, number)
       const status = pr.draft ? 'draft' : pr.state
 
       // Refuse what GitHub would refuse, instead of letting the user approve a
@@ -806,7 +806,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       }
 
       const { host, owner, repo } = requireGitHubRemote()
-      const pr = await window.api.github.getPullRequest(host, owner, repo, number)
+      const pr = await window.assistantApi.github.getPullRequest(host, owner, repo, number)
       if (pr.state === 'closed') throw new Error(t.prClosedNoReviews(number))
 
       // GitHub rejects self-approval with a 422; say so here rather than after
@@ -840,7 +840,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (!body) throw new Error(t.paramRequired('body'))
 
       const { host, owner, repo } = requireGitHubRemote()
-      const pr = await window.api.github.getPullRequest(host, owner, repo, number)
+      const pr = await window.assistantApi.github.getPullRequest(host, owner, repo, number)
       return {
         preview: {
           headline: t.commentPrHeadline(number),
@@ -864,7 +864,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       }
 
       const { host, owner, repo } = requireGitHubRemote()
-      const pr = await window.api.github.getPullRequest(host, owner, repo, number)
+      const pr = await window.assistantApi.github.getPullRequest(host, owner, repo, number)
       if (pr.merged) throw new Error(t.prMergedCannotChange(number))
       if (pr.state === state) throw new Error(t.prAlreadyInState(number, state === 'open'))
 
@@ -887,7 +887,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (!source) throw new Error(t.paramRequired('source_branch'))
       const repoPath = await requireCurrentRepo()
       await assertNoOperation(repoPath)
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       const current = status.branch ?? '?'
 
       // Conditions git would reject anyway — better to say so before the user
@@ -897,14 +897,14 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       }
       if (source === current) throw new Error(t.alreadyCurrent(source))
 
-      const branches = await window.api.git.branches(repoPath)
+      const branches = await window.assistantApi.git.branches(repoPath)
       if (!branches.some((b) => b.name === source)) {
         throw new Error(t.branchMissing(source, branches.map((b) => b.name).join(', ')))
       }
 
       const localChanges = status.entries.length
       // What the merge actually brings: the source's commits the target lacks.
-      const incoming = await window.api.git.commitRange(repoPath, source, 'HEAD', 8).catch(() => null)
+      const incoming = await window.assistantApi.git.commitRange(repoPath, source, 'HEAD', 8).catch(() => null)
       return {
         preview: {
           headline: t.mergeBranchHeadline(source, current),
@@ -922,7 +922,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'merge_abort': {
       const repoPath = await requireCurrentRepo()
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       const operation = status.operation ?? null
       const conflicted = status.entries.filter(isConflicted).map((e) => e.path)
       // Conflicts with nothing in progress come from a stash that was applied.
@@ -942,7 +942,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'continue_operation': {
       const repoPath = await requireCurrentRepo()
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       const operation = status.operation ?? null
       if (operation === null || operation === 'merge') throw new Error(t.nothingToContinue)
       const conflicted = status.entries.filter(isConflicted).map((e) => e.path)
@@ -958,11 +958,11 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'commit': {
       const repoPath = await requireCurrentRepo()
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       if (status.entries.some(isConflicted)) {
         throw new Error(t.unresolvedConflicts)
       }
-      const operation = await window.api.git.operationInProgress(repoPath)
+      const operation = await window.assistantApi.git.operationInProgress(repoPath)
       if (operation && operation !== 'merge') throw new Error(t.commitDuringOperation(operation))
       // Before the approval card, so the model hears it and can offer
       // create_branch instead of the user approving a commit that cannot land.
@@ -984,8 +984,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // What approving commits, read from git: branch, HEAD and the exact tree,
       // the listed files staged. Main rebuilds it at approval and refuses unless
       // it is identical. Status read again: the list on the card is that tree's.
-      const target = await window.api.git.commitTarget(repoPath, autoStage ? filesToShow.map((f) => f.path) : [])
-      if (!sameRepoStatus(status, await window.api.git.status(repoPath))) throw new Error(getT().main.git.commitTargetChanged)
+      const target = await window.assistantApi.git.commitTarget(repoPath, autoStage ? filesToShow.map((f) => f.path) : [])
+      if (!sameRepoStatus(status, await window.assistantApi.git.status(repoPath))) throw new Error(getT().main.git.commitTargetChanged)
       const approved = {
         paths: JSON.stringify(target.paths),
         expected_branch: target.branch,
@@ -1021,7 +1021,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const appSettings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
       let sensitiveWarning: string | undefined
       if (appSettings.sensitiveCheck && !status.mergeInProgress) {
-        const { findings, truncated } = await window.api.git.scanSensitive(repoPath, autoStage ? 'all' : 'staged')
+        const { findings, truncated } = await window.assistantApi.git.scanSensitive(repoPath, autoStage ? 'all' : 'staged')
         if (findings.length > 0) {
           const list = describeFindings(findings, security)
           if (appSettings.sensitiveCheckMode === 'block') throw new SensitiveBlockedError(security.aiBlocked(list), findings)
@@ -1032,7 +1032,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
       const { settings, apiKey } = await getActiveAiConfig()
 
-      const diff = autoStage ? await window.api.git.diffUnstagedAll(repoPath) : await window.api.git.diffStagedAll(repoPath)
+      const diff = autoStage ? await window.assistantApi.git.diffUnstagedAll(repoPath) : await window.assistantApi.git.diffStagedAll(repoPath)
       const statusText = filesToShow.map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
       const suggestion = await generateCommitMessage(settings, apiKey, status.branch ?? '?', statusText, diff)
       if (!suggestion.summary) throw new Error(t.aiNoCommitMessage)
@@ -1059,19 +1059,19 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
     case 'undo_last_commit': {
       const repoPath = await requireCurrentRepo()
       await assertNoOperation(repoPath)
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       if (status.mergeInProgress || status.entries.some(isConflicted)) {
         throw new Error(t.mergeInProgressUndo)
       }
-      const [last] = await window.api.git.log(repoPath, 1)
+      const [last] = await window.assistantApi.git.log(repoPath, 1)
       if (!last) throw new Error(t.noCommitsYet)
       // Already on a remote (tracked or not): undoing it would need a force push,
       // and there is deliberately no force-push tool — refuse instead of
       // stranding the user. Execute re-checks this in the main process.
-      if (await window.api.git.isCommitPublished(repoPath, last.hash)) {
+      if (await window.assistantApi.git.isCommitPublished(repoPath, last.hash)) {
         throw new Error(t.commitPublished(status.upstream ?? null))
       }
-      const files = await window.api.git.commitFiles(last.hash, repoPath)
+      const files = await window.assistantApi.git.commitFiles(last.hash, repoPath)
 
       return {
         preview: {
@@ -1093,7 +1093,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const requested = parsePathList(a.paths ?? '')
       if (requested.length === 0) throw new Error(t.paramRequired('paths'))
 
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       const untracked = new Set(status.entries.filter((e) => e.index === '?').map((e) => e.path))
 
       // ls-files expands folders to their files, which is what `git rm --cached`
@@ -1101,10 +1101,10 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // as a glob "file[1].txt" would also untrack file1.txt.
       const toUntrack: string[] = []
       for (const path of requested) {
-        const matches = await window.api.git.listFiles(repoPath, path, true)
+        const matches = await window.assistantApi.git.listFiles(repoPath, path, true)
         // No match and not ignored = the file is gone (deleted, or its commit was
         // just undone): the .gitignore entry alone still keeps it from coming back.
-        if (matches.length === 0 && (await window.api.git.isPathIgnored(repoPath, path))) {
+        if (matches.length === 0 && (await window.assistantApi.git.isPathIgnored(repoPath, path))) {
           throw new Error(t.alreadyIgnored(path))
         }
         toUntrack.push(...matches.filter((m) => !untracked.has(m)))
@@ -1139,7 +1139,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const repoPath = await requireCurrentRepo()
       const requested = (a.keep_path ?? '').trim().replace(/\\/g, '/').replace(/^\.\//, '')
       if (!requested) throw new Error(t.paramRequired('keep_path'))
-      const collisions = (await window.api.git.status(repoPath)).caseCollisions ?? []
+      const collisions = (await window.assistantApi.git.status(repoPath)).caseCollisions ?? []
       if (collisions.length === 0) throw new Error(t.caseNone)
       const describeAll = collisions.map((c) => c.versions.map((v) => v.path).join(' | ')).join('; ')
       const collision = collisions.find((c) => c.versions.some((v) => v.path.toLowerCase() === requested.toLowerCase()))
@@ -1191,7 +1191,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'resolve_conflict': {
       const repoPath = await requireCurrentRepo()
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       const conflicted = status.entries.filter(isConflicted)
       if (conflicted.length === 0) throw new Error(t.noConflicts)
 
@@ -1208,7 +1208,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // A whole side instead of block by block: binary files, a side that deleted the file.
       const keep = a.keep === 'ours' || a.keep === 'theirs' ? a.keep : null
       if (keep) {
-        const sides = await window.api.git.conflictSides(repoPath, path)
+        const sides = await window.assistantApi.git.conflictSides(repoPath, path)
         const side = keep === 'ours' ? t.keepOurs : t.keepTheirs
         return {
           preview: {
@@ -1237,7 +1237,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const conflictBlocks = parsed.filter((b): b is ConflictBlock => b.type === 'conflict')
       if (conflictBlocks.length === 0) {
         // Both sides still have it and no markers are left: resolved by hand, staged as it is.
-        const sides = await window.api.git.conflictSides(repoPath, path)
+        const sides = await window.assistantApi.git.conflictSides(repoPath, path)
         if (!sides.ours || !sides.theirs) throw new Error(t.noTextMarkers(path))
         const { settings } = await getActiveAiConfig()
         return {
@@ -1254,7 +1254,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       }
       // The merge base tells the model which side actually changed each value.
       // Optional: without it (add/add, an older git) the proposal still works.
-      const diff3 = await window.api.git.conflictDiff3(repoPath, path).catch(() => null)
+      const diff3 = await window.assistantApi.git.conflictDiff3(repoPath, path).catch(() => null)
       const blocks = diff3 ? attachBaseLines(parsed, diff3) : parsed
 
       const { settings, apiKey } = await getActiveAiConfig()
@@ -1299,7 +1299,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'check_incoming_commits': {
       const repoPath = await requireCurrentRepo()
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       return {
         preview: {
           headline: t.checkIncomingHeadline,
@@ -1314,7 +1314,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'get_git_identity': {
       const repoPath = await requireCurrentRepo()
-      const identity = await window.api.git.getIdentity(repoPath)
+      const identity = await window.assistantApi.git.getIdentity(repoPath)
       return {
         preview: {
           headline: t.identityHeadline,
@@ -1421,7 +1421,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // A personal repository has no roles, and GitHub refuses one there.
       const role = data.ownerKind === 'org' ? (a.role as RepositoryRole | undefined) : undefined
       // A login that doesn't exist would only fail after approval; a mistyped one that does is shown with its name.
-      const person = await window.api.github.getUser(host, login)
+      const person = await window.assistantApi.github.getUser(host, login)
       if (!person) throw new Error(t.collabUserNotFound(login))
       return {
         preview: {
@@ -1512,7 +1512,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (!target) throw new Error(a.repo?.trim() ? t.forkNotGithub(a.repo.trim()) : t.forkNoTarget)
       const organization = a.organization?.trim().replace(/^@/, '') ?? ''
       if (organization && !isGitHubLogin(organization)) throw new Error(getT().main.github.invalidLogin(organization))
-      const source = await window.api.github.getForkSource('github.com', target.owner, target.name)
+      const source = await window.assistantApi.github.getForkSource('github.com', target.owner, target.name)
       if (source.ownedByViewer) throw new Error(t.forkOwn(source.fullName))
       // Into the account, a fork it already has is cloned instead: GitHub would hand the same one back.
       const reuse = organization ? null : source.existingFork
@@ -1577,7 +1577,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const body = a.body?.trim()
       if (!body) throw new Error(t.paramRequired('body'))
       const { host, owner, repo } = requireGitHubRemote()
-      const { issue } = await window.api.github.getIssue(host, owner, repo, number)
+      const { issue } = await window.assistantApi.github.getIssue(host, owner, repo, number)
       return {
         preview: {
           headline: t.issueCommentHeadline(number),
@@ -1597,7 +1597,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (a.state !== 'open' && a.state !== 'closed') throw new Error(t.stateInvalid)
       if (a.reason && a.reason !== 'completed' && a.reason !== 'not_planned') throw new Error(t.issueReasonArg)
       const { host, owner, repo } = requireGitHubRemote()
-      const { issue } = await window.api.github.getIssue(host, owner, repo, number)
+      const { issue } = await window.assistantApi.github.getIssue(host, owner, repo, number)
       if (issue.state === a.state) throw new Error(t.issueAlreadyInState(number, a.state === 'open'))
       const reason: IssueCloseReason = a.reason === 'not_planned' ? 'not_planned' : 'completed'
       return {
@@ -1635,7 +1635,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (scope !== 'local' && scope !== 'global') throw new Error(t.scopeInvalid)
       if (!a.name && !a.email) throw new Error(t.nameOrEmailRequired)
       const repoPath = await requireCurrentRepo()
-      const identity = await window.api.git.getIdentity(repoPath)
+      const identity = await window.assistantApi.git.getIdentity(repoPath)
       const current = identity[scope]
       const fields: ToolPreview['fields'] = []
       if (a.name) fields.push({ label: t.name, value: `${current.name ?? t.notConfigured} → ${a.name}` })
@@ -1703,7 +1703,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'open_worktree': {
       if (!a.branch_name && !a.path) throw new Error(t.paramRequired('branch_name'))
-      const worktrees = await window.api.git.worktrees(await requireCurrentRepo())
+      const worktrees = await window.assistantApi.git.worktrees(await requireCurrentRepo())
       const target = findWorktree(worktrees, a.branch_name || undefined, a.path || undefined)
       if (!target) {
         throw new Error(a.path ? t.worktreeNotFound(displayFolder(a.path)) : t.noWorktreeForBranch(a.branch_name))
@@ -1724,7 +1724,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
     }
 
     case 'prune_worktrees': {
-      const worktrees = await window.api.git.worktrees(await requireCurrentRepo())
+      const worktrees = await window.assistantApi.git.worktrees(await requireCurrentRepo())
       const gone = worktrees.filter((w) => w.missing && !w.locked)
       if (gone.length === 0) {
         // git worktree prune leaves locked worktrees alone, even with their folder gone.
@@ -1759,11 +1759,11 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const requested = parseBranchList(a.branch_names ?? '')
       if (requested.length === 0) throw new Error(t.paramRequired('branch_names'))
       const guarded = requested.filter((name) => isProtectedBranch(name, protectedBranches()))
-      if (guarded.length > 0) throw new AiRuleBlockedError(t.protectedBranchDeleteBlocked(guarded.join(', ')))
+      if (guarded.length > 0) throw new AiRuleBlockedError(getT().main.ai.protectedBranchDeleteBlocked(guarded.join(', ')))
       const repoPath = await requireCurrentRepo()
       const [report, branches] = await Promise.all([
-        window.api.git.branchIntegration(repoPath, a.base_branch || undefined),
-        window.api.git.branches(repoPath)
+        window.assistantApi.git.branchIntegration(repoPath, a.base_branch || undefined),
+        window.assistantApi.git.branches(repoPath)
       ])
       const local = new Map(report.branches.filter((b) => !b.remoteOnly).map((b) => [b.name, b]))
       const protectedNames = new Set(report.protectedNames)
@@ -1827,7 +1827,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'push': {
       const repoPath = await requireCurrentRepo()
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       const branch = status.branch ?? '?'
       const setUpstream = !status.upstream
 
@@ -1844,7 +1844,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
         }
       }
 
-      const outgoing = await window.api.git
+      const outgoing = await window.assistantApi.git
         .commitRange(repoPath, 'HEAD', setUpstream ? null : status.upstream, 8)
         .catch(() => null)
       const remoteTarget = status.upstream ?? `origin/${branch}`
@@ -1876,7 +1876,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
     case 'pull': {
       const repoPath = await requireCurrentRepo()
       await assertNoOperation(repoPath)
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       const branch = status.branch ?? '?'
       const localChanges = status.entries.length
 
@@ -1906,7 +1906,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (!target) throw new Error(t.paramRequired('branch_name'))
       const repoPath = await requireCurrentRepo()
       await assertNoOperation(repoPath)
-      const [status, branches] = await Promise.all([window.api.git.status(repoPath), window.api.git.branches(repoPath)])
+      const [status, branches] = await Promise.all([window.assistantApi.git.status(repoPath), window.assistantApi.git.branches(repoPath)])
       const current = status.branch ?? '?'
       if (current.toLowerCase() === target.toLowerCase()) throw new Error(t.alreadyOnBranch(target))
       // The model may get the case wrong ("Main"); switch to the branch's real
@@ -1941,7 +1941,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       // only loaded once the Stash view or the Dashboard has been opened.
       const repoPath = await requireCurrentRepo()
       await assertNoOperation(repoPath)
-      const stashes = await window.api.git.stashList(repoPath)
+      const stashes = await window.assistantApi.git.stashList(repoPath)
       const entry = a.stash_ref ? stashes.find((s) => s.ref === a.stash_ref) : stashes[0]
       if (!entry) throw new Error(a.stash_ref ? t.stashNotFound(a.stash_ref) : t.noStash)
       return {
@@ -1955,7 +1955,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const g = getT().graphTools
       const ref = a.ref || 'HEAD'
       const repoPath = await requireCurrentRepo()
-      const details = await window.api.git.commitDetails(repoPath, ref)
+      const details = await window.assistantApi.git.commitDetails(repoPath, ref)
       if (!details) throw new Error(t.commitNotFound(ref))
       return {
         preview: {
@@ -1971,7 +1971,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (!a.path) throw new Error(t.paramRequired('path'))
       const repoPath = await requireCurrentRepo()
       const path = a.path.replace(/\\/g, '/').replace(/^\.\//, '')
-      const files = await window.api.git.listFiles(repoPath)
+      const files = await window.assistantApi.git.listFiles(repoPath)
       let resolved = files.find((f) => f === path)
       if (!resolved) {
         const suffix = files.filter((f) => f.toLowerCase().endsWith(`/${path.toLowerCase()}`) || f.toLowerCase() === path.toLowerCase())
@@ -1998,10 +1998,10 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       if (!name) throw new Error(t.paramRequired('tag_name'))
       if (!isValidTagName(name)) throw new Error(g.tagInvalid(name))
       const repoPath = await requireCurrentRepo()
-      const tags = await window.api.git.listTags(repoPath)
+      const tags = await window.assistantApi.git.listTags(repoPath)
       if (tags.some((tag) => tag.name === name)) throw new Error(g.tagTaken(name))
       const ref = a.ref || 'HEAD'
-      const details = await window.api.git.commitDetails(repoPath, ref)
+      const details = await window.assistantApi.git.commitDetails(repoPath, ref)
       if (!details) throw new Error(t.commitNotFound(ref))
       const message = a.message?.trim() || name
       return {
@@ -2021,10 +2021,10 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const p = getT().publish
       const m = getT().main.publish
       const repoPath = await requireCurrentRepo()
-      if (await window.api.git.remoteUrl(repoPath)) throw new Error(m.hasRemote)
-      const user = await window.api.github.getSession('github.com')
+      if (await window.assistantApi.git.remoteUrl(repoPath)) throw new Error(m.hasRemote)
+      const user = await window.assistantApi.github.getSession('github.com')
       if (!user) throw new Error(p.aiNotSignedIn)
-      const status = await window.api.git.status(repoPath)
+      const status = await window.assistantApi.git.status(repoPath)
       if (!status.branch) throw new Error(m.noBranch)
       const name = sanitizeRepositoryName(a.name || basename(repoPath))
       if (!name) throw new Error(m.invalidName)
@@ -2036,7 +2036,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const appSettings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
       let warning: string | undefined
       if (appSettings.sensitiveCheck) {
-        const { findings, truncated } = await window.api.git.scanSensitiveHistory(repoPath)
+        const { findings, truncated } = await window.assistantApi.git.scanSensitiveHistory(repoPath)
         if (findings.length > 0) {
           const list = describeFindings(findings, getT().security)
           if (appSettings.sensitiveCheckMode === 'block') throw new Error(p.aiHistoryBlocked(list))
@@ -2065,10 +2065,10 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const name = (a.tag_name ?? '').trim()
       if (!name) throw new Error(t.paramRequired('tag_name'))
       const repoPath = await requireCurrentRepo()
-      const tags = await window.api.git.listTags(repoPath)
+      const tags = await window.assistantApi.git.listTags(repoPath)
       const tag = tags.find((x) => x.name === name)
       if (!tag) throw new Error(g.tagUnknown(name, tags.map((x) => x.name).slice(0, 20).join(', ')))
-      const details = await window.api.git.commitDetails(repoPath, tag.target)
+      const details = await window.assistantApi.git.commitDetails(repoPath, tag.target)
       return {
         preview: {
           headline: g.pushTagHeadline(name),
@@ -2100,7 +2100,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
     case 'reorganize_local_commits': {
       const g = getT().graphTools
       const repoPath = await requireCurrentRepo()
-      const info = await window.api.git.localRebaseInfo(repoPath)
+      const info = await window.assistantApi.git.localRebaseInfo(repoPath)
       const reasons = getT().main.git.rebaseBlockReason
       if (info.blocked) throw new Error(g.rebaseBlocked(reasons[info.blocked] ?? info.blocked))
       const listing = [g.localCommitsHeader, ...info.commits.map((c) => `- ${c.shortHash} ${c.summary}`)].join('\n')
@@ -2181,14 +2181,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const state = prStateArg(a.state)
       // By author it is GitHub's search: the list endpoint has no author filter.
       if (a.author?.trim() && !a.head_branch) {
-        const found = await window.api.github.searchPullRequests(host, owner, repoName, [], a.author, state)
+        const found = await window.assistantApi.github.searchPullRequests(host, owner, repoName, [], a.author, state)
         return found.length === 0 ? t.noPrsFound : found.map((p) => prLine(p)).join('\n')
       }
-      let list = await window.api.github.listPullRequests(host, owner, repoName, state, a.head_branch || undefined)
+      let list = await window.assistantApi.github.listPullRequests(host, owner, repoName, state, a.head_branch || undefined)
       // GitHub's head filter only covers branches in this repo: a fork's PR
       // with that branch name is looked for in the newest page instead.
       if (a.head_branch && list.length === 0) {
-        list = (await window.api.github.listPullRequests(host, owner, repoName, state)).filter((p) => p.headRef === a.head_branch)
+        list = (await window.assistantApi.github.listPullRequests(host, owner, repoName, state)).filter((p) => p.headRef === a.head_branch)
       }
       if (a.author?.trim()) list = list.filter((p) => p.authorLogin.toLowerCase() === a.author.trim().replace(/^@/, '').toLowerCase())
       if (list.length === 0) return t.noPrsFound
@@ -2203,11 +2203,11 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       // Both sides at once: GitHub's text search, and the local commits that touched the matching paths.
       // Either may fail alone; the other side still answers, and the failure is said.
       const [byText, history] = await Promise.all([
-        window.api.github.searchPullRequests(host, owner, repoName, terms).then(
+        window.assistantApi.github.searchPullRequests(host, owner, repoName, terms).then(
           (found) => ({ found, error: null }),
           (err: unknown) => ({ found: [], error: errorText(err) })
         ),
-        window.api.git.searchHistory(repoPath, terms.join(','), 20).then(
+        window.assistantApi.git.searchHistory(repoPath, terms.join(','), 20).then(
           (found) => ({ ...found, error: null }),
           (err: unknown) => ({ terms, paths: [], pathsCut: false, hits: [], error: errorText(err) })
         )
@@ -2219,7 +2219,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const viaCommits = await Promise.all(
         history.hits.map(async (hit) => ({
           hit,
-          prs: await window.api.github.pullRequestsForCommit(host, owner, repoName, hit.commit.hash).catch((err: unknown) => {
+          prs: await window.assistantApi.github.pullRequestsForCommit(host, owner, repoName, hit.commit.hash).catch((err: unknown) => {
             lookupErrors.push(errorText(err))
             return []
           })
@@ -2255,7 +2255,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'read_pull_request': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.pull_request_number)
-      const prData = await window.api.github.getPullRequest(host, owner, repoName, number)
+      const prData = await window.assistantApi.github.getPullRequest(host, owner, repoName, number)
       const lines = [
         `PR #${prData.number} [${prData.draft ? 'draft' : prData.state}]`,
         t.titleLine(prData.title),
@@ -2268,7 +2268,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       ]
 
       if (a.include_files !== 'false') {
-        const files = await window.api.github.listPullRequestFiles(host, owner, repoName, number)
+        const files = await window.assistantApi.github.listPullRequestFiles(host, owner, repoName, number)
         const includeDiffs = a.include_diffs === 'true'
         lines.push('', t.changedFilesHeader(files.length))
         const shown = files.slice(0, includeDiffs ? 15 : 40)
@@ -2280,7 +2280,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       }
 
       if (a.include_comments !== 'false') {
-        const comments = await window.api.github.listPullRequestComments(host, owner, repoName, number)
+        const comments = await window.assistantApi.github.listPullRequestComments(host, owner, repoName, number)
         lines.push('', t.commentsHeader(comments.length))
         for (const c of comments.slice(0, 20)) lines.push(`- ${c.authorLogin}: ${truncate(c.body.replace(/\s+/g, ' ').trim(), 220)}`)
         if (comments.length > 20) lines.push(t.moreComments(comments.length - 20))
@@ -2291,14 +2291,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'check_pull_request_status': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
-      const status = await window.api.github.getPullRequestStatus(host, owner, repoName, Number(a.pull_request_number))
+      const status = await window.assistantApi.github.getPullRequestStatus(host, owner, repoName, Number(a.pull_request_number))
       return { text: formatPullRequestStatus(status, t), visual: { kind: 'prStatus', status } }
     }
 
     case 'read_commit': {
       const repoPath = await requireCurrentRepo()
       const ref = a.ref || 'HEAD'
-      const details = await window.api.git.commitDetails(repoPath, ref)
+      const details = await window.assistantApi.git.commitDetails(repoPath, ref)
       if (!details) throw new Error(t.commitNotFound(ref))
 
       const lines = [
@@ -2313,10 +2313,10 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       ].filter((l) => l !== '')
 
       const path = a.path || undefined
-      const fileStats = await window.api.git.commitFileStats(repoPath, details.hash).catch(() => [])
+      const fileStats = await window.assistantApi.git.commitFileStats(repoPath, details.hash).catch(() => [])
 
       if (a.include_files !== 'false') {
-        const files = await window.api.git.commitFiles(details.hash, repoPath)
+        const files = await window.assistantApi.git.commitFiles(details.hash, repoPath)
         if (path) {
           const entry = files.find((f) => f.path === path)
           lines.push('', t.fileReadHeader(files.length), `- ${entry?.status ?? '?'} ${path}`)
@@ -2330,7 +2330,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
       if (a.include_diff === 'true') {
         const { settings } = await getActiveAiConfig()
-        const patch = path ? await window.api.git.commitDiff(details.hash, path, repoPath) : await window.api.git.commitPatch(repoPath, details.hash)
+        const patch = path ? await window.assistantApi.git.commitDiff(details.hash, path, repoPath) : await window.assistantApi.git.commitPatch(repoPath, details.hash)
         if (!patch.trim()) {
           // With a resolved path the file is definitely in the commit, so an
           // empty patch means binary content or a mode-only change.
@@ -2362,12 +2362,12 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const repoPath = await requireCurrentRepo()
       const limit = Math.min(Number(a.limit) || 20, 100)
       const [commits, unpublished] = await Promise.all([
-        window.api.git.logWithStats(repoPath, limit),
-        window.api.git.commitRange(repoPath, 'HEAD', null, 100).catch(() => null)
+        window.assistantApi.git.logWithStats(repoPath, limit),
+        window.assistantApi.git.commitRange(repoPath, 'HEAD', null, 100).catch(() => null)
       ])
       if (commits.length === 0) return t.noCommitsInRepo
       // With no remote at all every commit is "local", which says nothing.
-      const hasRemote = (await window.api.git.remoteBranches(repoPath).catch(() => [])).length > 0
+      const hasRemote = (await window.assistantApi.git.remoteBranches(repoPath).catch(() => [])).length > 0
       const localOnly = hasRemote && unpublished ? unpublished.commits.map((c) => c.hash) : []
       const local = new Set(localOnly)
       const marker = getT().graphTools.localMarker
@@ -2383,7 +2383,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.pull_request_number)
       const method = a.merge_method as 'merge' | 'squash' | 'rebase'
-      await window.api.github.mergePullRequest(
+      await window.assistantApi.github.mergePullRequest(
         host,
         owner,
         repoName,
@@ -2401,14 +2401,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const number = Number(a.pull_request_number)
       const event = a.event as 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'
       // commit_id was resolved to the PR head SHA during prepare.
-      await window.api.github.submitPullRequestReview(host, owner, repoName, number, event, a.body ?? '', a.commit_id)
+      await window.assistantApi.github.submitPullRequestReview(host, owner, repoName, number, event, a.body ?? '', a.commit_id)
       return t.prReviewed(number, event)
     }
 
     case 'comment_pull_request': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.pull_request_number)
-      await window.api.github.addPullRequestComment(host, owner, repoName, number, a.body)
+      await window.assistantApi.github.addPullRequestComment(host, owner, repoName, number, a.body)
       return t.prCommented(number)
     }
 
@@ -2416,12 +2416,12 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.pull_request_number)
       const state = a.state as 'open' | 'closed'
-      await window.api.github.setPullRequestState(host, owner, repoName, number, state)
+      await window.assistantApi.github.setPullRequestState(host, owner, repoName, number, state)
       return t.prStateChanged(number, state === 'closed')
     }
 
     case 'merge_branch': {
-      await repo.mergeBranch(a.source_branch)
+      await repo.mergeBranch(a.source_branch, window.assistantApi)
       const mergeError = useRepoStore.getState().error
       // Conflicts are a result the model works from; anything else is a refusal.
       if (mergeError && !(useRepoStore.getState().status?.entries ?? []).some(isConflicted)) throw new Error(mergeError)
@@ -2436,7 +2436,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'continue_operation': {
-      const result = await repo.continueOperation(a.skip === 'true')
+      const result = await repo.continueOperation(a.skip === 'true', window.assistantApi)
       if (!result) throw new Error(useRepoStore.getState().error ?? t.continueFailed)
       const conflicted = (useRepoStore.getState().status?.entries ?? []).filter(isConflicted).map((e) => e.path)
       if (conflicted.length > 0) return t.operationStoppedAgain(a.operation, conflicted.join(', '))
@@ -2456,23 +2456,28 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       assertBranchAllowed(a.expected_branch)
       // An error banner left from an earlier action would read as this one failing.
       useRepoStore.setState({ error: null })
-      const [before] = await window.api.git.log(repoPath, 1)
+      const [before] = await window.assistantApi.git.log(repoPath, 1)
       // Main stages the listed paths itself, only once the commit checks out.
-      await repo.commitChanges(a.summary, a.description ?? '', {
-        branch: a.expected_branch ?? '',
-        head: a.expected_head ?? '',
-        tree: a.expected_tree ?? '',
-        paths: JSON.parse(a.paths || '[]') as string[]
-      })
+      await repo.commitChanges(
+        a.summary,
+        a.description ?? '',
+        {
+          branch: a.expected_branch ?? '',
+          head: a.expected_head ?? '',
+          tree: a.expected_tree ?? '',
+          paths: JSON.parse(a.paths || '[]') as string[]
+        },
+        window.assistantApi
+      )
       const error = useRepoStore.getState().error
-      const [after] = await window.api.git.log(repoPath, 1)
+      const [after] = await window.assistantApi.git.log(repoPath, 1)
       // The commit landed even if the push that follows it (commit-and-push) failed.
       if (after && after.hash !== before?.hash) {
         const created = a.summary ? t.commitCreated(a.summary) : t.mergeConcluded
         // Commit-and-push may already have sent it: a fresh commit level with
         // its upstream is on the remote. Said, so the model doesn't offer a
         // push that already happened.
-        const now = await window.api.git.status(repoPath)
+        const now = await window.assistantApi.git.status(repoPath)
         const pushed = now.upstream && now.ahead === 0 ? t.commitPushedTo(now.upstream) : ''
         return [created, pushed, error].filter(Boolean).join('\n')
       }
@@ -2484,8 +2489,8 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       // re-checks both right before the reset, so a HEAD move or a push while
       // the card was open makes it refuse instead of rewriting published history.
       const repoPath = await requireCurrentRepo()
-      const [last] = await window.api.git.log(repoPath, 1)
-      await repo.undoLastCommit(a.hash)
+      const [last] = await window.assistantApi.git.log(repoPath, 1)
+      await repo.undoLastCommit(a.hash, window.assistantApi)
       if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.undoFailed)
       if (!last) return t.commitUndone
       return t.commitUndoneWith(last.shortHash, last.summary)
@@ -2523,14 +2528,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'check_incoming_commits': {
       const repoPath = await requireCurrentRepo()
-      const result = await window.api.git.fetchDryRun(repoPath)
+      const result = await window.assistantApi.git.fetchDryRun(repoPath)
       const output = (result.stderr + result.stdout).trim()
       return output ? output : t.noIncoming
     }
 
     case 'get_git_identity': {
       const repoPath = await requireCurrentRepo()
-      const identity = await window.api.git.getIdentity(repoPath)
+      const identity = await window.assistantApi.git.getIdentity(repoPath)
       return [
         t.identityLine('Local', identity.local.name ?? t.notConfigured, identity.local.email ?? t.notConfigured),
         t.identityLine('Global', identity.global.name ?? t.notConfigured, identity.global.email ?? t.notConfigured)
@@ -2542,7 +2547,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (actions.length === 0) throw new Error(t.actionVersionsNone)
       const lines = await Promise.all(
         actions.map((action) =>
-          window.api.github.getActionVersions('github.com', action).then(
+          window.assistantApi.github.getActionVersions('github.com', action).then(
             (v) => t.actionVersionsLine(v.action, v.latest, v.majors.slice(0, 6).join(', ')),
             (err) => t.actionVersionsFailed(action, errorText(err))
           )
@@ -2591,7 +2596,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const repoPath = await requireCurrentRepo()
       if (searchTerms(a.terms ?? '').length === 0) throw new Error(t.historyNoTerms)
       const limit = Math.min(Math.max(Number(a.limit) || 15, 1), 50)
-      const found = await window.api.git.searchHistory(repoPath, a.terms, limit)
+      const found = await window.assistantApi.git.searchHistory(repoPath, a.terms, limit)
       const lines = [t.historyTerms(found.terms.join(', '))]
       lines.push(
         found.paths.length > 0
@@ -2673,7 +2678,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (!query) throw new Error(t.paramRequired('query'))
       const sorts: RepositorySearchSort[] = ['stars', 'forks', 'updated']
       const sort = sorts.find((s) => s === a.sort) ?? 'best-match'
-      const found = await window.api.github.searchRepositories('github.com', query, sort, Number(a.limit) || 10)
+      const found = await window.assistantApi.github.searchRepositories('github.com', query, sort, Number(a.limit) || 10)
       if (found.items.length === 0) return t.repoSearchNone(query)
       const lines = [t.repoSearchHits(found.items.length, found.total)]
       for (const r of found.items) {
@@ -2693,7 +2698,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const onGithub = remote?.host === 'github.com' && user ? { remote, user } : null
       // The search and the access read don't depend on each other.
       const [{ users: people, total }, accessRead] = await Promise.all([
-        window.api.github.searchUsers('github.com', query),
+        window.assistantApi.github.searchUsers('github.com', query),
         onGithub ? useCollaboratorStore.getState().load() : Promise.resolve(false)
       ])
       if (people.length === 0) return t.userSearchNone(query)
@@ -2763,7 +2768,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       let upstreamBranch = a.upstream_branch
       let forkName = a.fork_name
       if (!cloneFrom) {
-        const fork = await window.api.github.forkRepository('github.com', a.owner, a.name, {
+        const fork = await window.assistantApi.github.forkRepository('github.com', a.owner, a.name, {
           organization: a.organization || undefined,
           defaultBranchOnly: true
         })
@@ -2789,7 +2794,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       for (const login of [a.assignee, a.author]) {
         if (login?.trim() && !isGitHubLogin(login.trim().replace(/^@/, ''))) throw new Error(getT().main.github.invalidLogin(login))
       }
-      const { issues, more } = await window.api.github.listIssues(host, owner, repoName, {
+      const { issues, more } = await window.assistantApi.github.listIssues(host, owner, repoName, {
         state,
         terms: listArg(a.terms),
         labels: a.labels?.trim() || undefined,
@@ -2802,7 +2807,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'read_issue': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
-      const { issue, comments } = await window.api.github.getIssue(host, owner, repoName, issueNumberArg(a.issue_number), SHOWN_ISSUE_COMMENTS)
+      const { issue, comments } = await window.assistantApi.github.getIssue(host, owner, repoName, issueNumberArg(a.issue_number), SHOWN_ISSUE_COMMENTS)
       const lines = [
         issueLine(issue),
         ...(issue.state === 'closed' && issue.stateReason ? [t.issueClosedAs(issue.stateReason)] : []),
@@ -2821,14 +2826,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'create_issue': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
-      const issue = await window.api.github.createIssue(host, owner, repoName, { title: a.title, body: a.body, labels: listArg(a.labels) })
+      const issue = await window.assistantApi.github.createIssue(host, owner, repoName, { title: a.title, body: a.body, labels: listArg(a.labels) })
       return t.issueCreated(issue.number, issue.htmlUrl)
     }
 
     case 'comment_issue': {
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.issue_number)
-      await window.api.github.addPullRequestComment(host, owner, repoName, number, a.body)
+      await window.assistantApi.github.addPullRequestComment(host, owner, repoName, number, a.body)
       return t.issueCommented(number)
     }
 
@@ -2836,7 +2841,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.issue_number)
       const closed = a.state === 'closed'
-      await window.api.github.setIssueState(host, owner, repoName, number, closed ? 'closed' : 'open', closed ? (a.reason as IssueCloseReason) : undefined)
+      await window.assistantApi.github.setIssueState(host, owner, repoName, number, closed ? 'closed' : 'open', closed ? (a.reason as IssueCloseReason) : undefined)
       return t.issueStateChanged(number, closed)
     }
 
@@ -2847,7 +2852,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (a.pull_request_number?.trim()) {
         const number = Number(a.pull_request_number)
         if (!Number.isInteger(number) || number <= 0) throw new Error(t.paramRequired('pull_request_number'))
-        const prData = await window.api.github.getPullRequest(host, owner, repoName, number)
+        const prData = await window.assistantApi.github.getPullRequest(host, owner, repoName, number)
         ref = prData.headSha
         what = `PR #${prData.number} (${prData.headRef})`
       } else {
@@ -2856,7 +2861,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         ref = branch
         what = branch
       }
-      const report = await window.api.github.getCiFailures(host, owner, repoName, ref)
+      const report = await window.assistantApi.github.getCiFailures(host, owner, repoName, ref)
       const lines = [t.ciHeader(what, report.sha.slice(0, 7))]
       // With some checks not read, "none failed" is only about the ones that were.
       const partial = report.unread > 0 || report.checksError !== null || report.statusesError !== null
@@ -2889,14 +2894,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'set_git_identity': {
       const scope = a.scope as 'local' | 'global'
       const repoPath = await requireCurrentRepo()
-      await window.api.git.setIdentity(repoPath, scope, { name: a.name, email: a.email })
+      await window.assistantApi.git.setIdentity(repoPath, scope, { name: a.name, email: a.email })
       const parts = [a.name ? t.nameField(a.name) : null, a.email ? `email="${a.email}"` : null].filter(Boolean)
       return t.identityUpdated(scope, parts.join(', '))
     }
 
     case 'list_files': {
       const repoPath = await requireCurrentRepo()
-      const files = await window.api.git.listFiles(repoPath, a.pattern)
+      const files = await window.assistantApi.git.listFiles(repoPath, a.pattern)
       if (files.length === 0) {
         return a.pattern ? t.noFilesMatch(a.pattern) : t.noReadableFiles
       }
@@ -2910,14 +2915,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
       let content: string
       try {
-        content = await window.api.git.readFileForAgent(repoPath, a.path)
+        content = await window.assistantApi.git.readFileForAgent(repoPath, a.path)
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         // A wrong path is the common failure; point at real ones instead of
         // letting the model guess again, same idea as resolveCommitPath.
         if (/ENOENT|não encontrado|no encontrado|not found|no such file/i.test(message)) {
           const base = a.path.split(/[/\\]/).pop() ?? a.path
-          const similar = await window.api.git.listFiles(repoPath, `*${base}*`).catch(() => [])
+          const similar = await window.assistantApi.git.listFiles(repoPath, `*${base}*`).catch(() => [])
           throw new Error(
             similar.length > 0
               ? t.pathMissingSimilar(a.path, formatFileList(similar, 20))
@@ -2959,10 +2964,10 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       async function diffFor(staged: boolean): Promise<string> {
         // A new file's diff is its raw content: mask a .env or key by path here.
         return a.path
-          ? withheldForAi(a.path, await window.api.git.diff(a.path, repoPath, staged))
+          ? withheldForAi(a.path, await window.assistantApi.git.diff(a.path, repoPath, staged))
           : staged
-            ? window.api.git.diffStagedAll(repoPath)
-            : window.api.git.diffUnstagedAll(repoPath)
+            ? window.assistantApi.git.diffStagedAll(repoPath)
+            : window.assistantApi.git.diffUnstagedAll(repoPath)
       }
 
       const sections: { label: string; diff: string }[] = []
@@ -2996,7 +3001,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       await repo.refreshBranches()
       const lines = useRepoStore.getState().branches.map(branchLine)
       if (a.include_remote === 'true') {
-        const remote = await window.api.git.remoteBranches(await requireCurrentRepo())
+        const remote = await window.assistantApi.git.remoteBranches(await requireCurrentRepo())
         lines.push('', t.remoteOnly(remote.length), ...remote.map((r) => `  ${r}`))
       }
       return lines.join('\n')
@@ -3007,7 +3012,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const lines: string[] = []
       for (const r of repos) {
         try {
-          const branches = await window.api.git.branches(r.path)
+          const branches = await window.assistantApi.git.branches(r.path)
           lines.push(`${r.name}:`)
           for (const b of branches) lines.push(`  ${branchLine(b)}`)
         } catch (err) {
@@ -3018,7 +3023,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'list_worktrees': {
-      const worktrees = await window.api.git.worktrees(await requireCurrentRepo())
+      const worktrees = await window.assistantApi.git.worktrees(await requireCurrentRepo())
       return worktrees
         .map((w) => {
           const notes = [
@@ -3043,19 +3048,19 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'prune_worktrees': {
-      const gone = await window.api.git.pruneWorktrees(await requireCurrentRepo())
+      const gone = await window.assistantApi.git.pruneWorktrees(await requireCurrentRepo())
       await repo.refreshBranches()
       return gone.length > 0 ? t.prunedWorktrees(gone.map((p) => `• ${displayFolder(p)}`).join('\n')) : t.noWorktreesToPrune
     }
 
     case 'list_unmerged_branches': {
-      const report = await window.api.git.branchIntegration(await requireCurrentRepo(), a.base_branch || undefined)
+      const report = await window.assistantApi.git.branchIntegration(await requireCurrentRepo(), a.base_branch || undefined)
       return formatIntegrationReport(report)
     }
 
     case 'delete_merged_branches': {
       const repoPath = await requireCurrentRepo()
-      const results = await window.api.git.deleteIntegratedBranches(repoPath, parseBranchList(a.branch_names ?? ''), a.base_branch || undefined)
+      const results = await window.assistantApi.git.deleteIntegratedBranches(repoPath, parseBranchList(a.branch_names ?? ''), a.base_branch || undefined)
       await repo.refreshBranches()
       const lines = results.map((r) =>
         r.deleted ? t.branchDeletedLine(r.name, r.tip ?? '?') : t.branchNotDeletedLine(r.name, r.reason ?? t.unknownReason)
@@ -3070,9 +3075,9 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const cards: Extract<ToolVisual, { kind: 'repos' }>['repos'] = []
       for (const r of repos) {
         try {
-          const dry = await window.api.git.fetchDryRun(r.path)
+          const dry = await window.assistantApi.git.fetchDryRun(r.path)
           const output = (dry.stderr + dry.stdout).trim()
-          const status = await window.api.git.status(r.path)
+          const status = await window.assistantApi.git.status(r.path)
           cards.push({
             name: r.name,
             path: r.path,
@@ -3103,7 +3108,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const lines: string[] = []
       for (const r of repos) {
         try {
-          await window.api.git.fetch(r.path)
+          await window.assistantApi.git.fetch(r.path)
           lines.push(`${r.name}: fetch ok`)
         } catch (err) {
           lines.push(t.repoError(r.name, err instanceof Error ? err.message : String(err)))
@@ -3113,7 +3118,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'pull_repo': {
-      const result = await window.api.git.pull(a.repo_path)
+      const result = await window.assistantApi.git.pull(a.repo_path)
       if (result.exitCode !== 0) throw new Error(result.stderr.trim() || t.pullFailed)
       return t.pullDoneIn(a.repo_path)
     }
@@ -3123,13 +3128,13 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const lines: string[] = []
       for (const r of repos) {
         try {
-          await window.api.git.fetch(r.path)
-          const status = await window.api.git.status(r.path)
+          await window.assistantApi.git.fetch(r.path)
+          const status = await window.assistantApi.git.status(r.path)
           if (status.behind === 0) {
             lines.push(t.repoAlreadyUpToDate(r.name))
             continue
           }
-          const result = await window.api.git.pull(r.path)
+          const result = await window.assistantApi.git.pull(r.path)
           lines.push(result.exitCode === 0 ? `${r.name}: pull ok` : t.repoPullFailed(r.name, result.stderr.trim()))
         } catch (err) {
           lines.push(t.repoError(r.name, err instanceof Error ? err.message : String(err)))
@@ -3140,19 +3145,19 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'push': {
       const repoPath = await requireCurrentRepo()
-      await window.api.git.push(repoPath, a.branch, a.set_upstream === 'true')
+      await window.assistantApi.git.push(repoPath, a.branch, a.set_upstream === 'true')
       await repo.refreshStatus()
       return a.set_upstream === 'true' ? t.branchPublished(a.branch) : t.pushDone(a.branch)
     }
 
     case 'pull': {
       const repoPath = await requireCurrentRepo()
-      const result = await window.api.git.pull(repoPath)
+      const result = await window.assistantApi.git.pull(repoPath)
       await Promise.all([repo.refreshStatus(), repo.refreshLog()])
       if (result.exitCode !== 0) {
         const hasConflicts = useRepoStore.getState().status?.entries.some(isConflicted)
         // pull.rebase in the user's config makes the pull a rebase, which ends differently.
-        if (hasConflicts) return (await window.api.git.operationInProgress(repoPath)) === 'rebase' ? t.pullRebaseConflicts : t.pullConflicts
+        if (hasConflicts) return (await window.assistantApi.git.operationInProgress(repoPath)) === 'rebase' ? t.pullRebaseConflicts : t.pullConflicts
         throw new Error(result.stderr.trim() || t.pullFailed)
       }
       return t.pullDone
@@ -3175,12 +3180,12 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       if (!ref) return t.noStash
       const repoPath = await requireCurrentRepo()
       // Only conflicts this pop made count: git refuses a pop over unresolved ones.
-      const before = new Set((await window.api.git.status(repoPath)).entries.filter(isConflicted).map((e) => e.path))
+      const before = new Set((await window.assistantApi.git.status(repoPath)).entries.filter(isConflicted).map((e) => e.path))
       await repo.popStash(ref, a.stash_hash || undefined)
       const error = useRepoStore.getState().error
       if (error) {
         // git applies what it can and stops on conflicts, keeping the stash.
-        const status = await window.api.git.status(repoPath)
+        const status = await window.assistantApi.git.status(repoPath)
         const conflicted = status.entries.filter((e) => isConflicted(e) && !before.has(e.path)).map((e) => e.path)
         if (conflicted.length > 0) {
           repo.setError(null)
@@ -3195,11 +3200,11 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'show_in_history': {
       const g = getT().graphTools
       const repoPath = await requireCurrentRepo()
-      const details = await window.api.git.commitDetails(repoPath, a.ref)
+      const details = await window.assistantApi.git.commitDetails(repoPath, a.ref)
       if (!details) throw new Error(t.commitNotFound(a.ref))
       const shown = await useRepoStore.getState().focusCommitInHistory(details.hash)
       if (!shown) throw new Error(g.notInGraph(details.shortHash))
-      const containedIn = await window.api.git.refsContaining(repoPath, details.hash).catch(() => [])
+      const containedIn = await window.assistantApi.git.refsContaining(repoPath, details.hash).catch(() => [])
       const lines = [
         g.shownInHistory(details.shortHash, details.summary),
         containedIn.length > 0 ? g.containedInLine(containedIn.map((r) => (r.kind === 'tag' ? `tag ${r.name}` : r.name)).join(', ')) : g.containedInNone,
@@ -3214,8 +3219,8 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const path = a.path
       const line = Number(a.line) || undefined
       const [blame, timeline] = await Promise.all([
-        window.api.git.fileBlame(repoPath, path),
-        window.api.git.fileTimeline(repoPath, path, 12)
+        window.assistantApi.git.fileBlame(repoPath, path),
+        window.assistantApi.git.fileTimeline(repoPath, path, 12)
       ])
       const lines: string[] = []
       let lineCommit: Extract<ToolVisual, { kind: 'blame' }>['commit']
@@ -3229,7 +3234,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         if (lineCommit?.uncommitted) lines.push(g.uncommittedLine)
         else if (lineCommit) {
           lines.push(g.lastChange(lineCommit.shortHash, lineCommit.summary, lineCommit.authorName, lineCommit.date))
-          const details = await window.api.git.commitDetails(repoPath, lineCommit.hash)
+          const details = await window.assistantApi.git.commitDetails(repoPath, lineCommit.hash)
           if (details?.body) lines.push(g.fullMessage, details.summary, details.body)
         }
         lines.push('')
@@ -3255,7 +3260,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'list_tags': {
       const g = getT().graphTools
-      const tags = await window.api.git.listTags(await requireCurrentRepo())
+      const tags = await window.assistantApi.git.listTags(await requireCurrentRepo())
       if (tags.length === 0) return g.noTags
       return {
         text: [g.tagsHeader(tags.length), ...tags.slice(0, 50).map((x) => `- ${x.name} → ${x.shortTarget} (${x.date.slice(0, 10)})${x.message && x.message !== x.name ? ` — ${x.message}` : ''}`)].join('\n'),
@@ -3293,7 +3298,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const repoPath = await requireCurrentRepo()
       const from = a.from_ref || null
       const to = a.to_ref || 'HEAD'
-      const range = await window.api.git.commitRange(repoPath, to, from, 150)
+      const range = await window.assistantApi.git.commitRange(repoPath, to, from, 150)
       const label = `${from ?? g.releaseFromStart}..${to}`
       if (range.total === 0) return g.releaseEmpty(label)
       const lines = [g.releaseHeader(range.total, label), ...range.commits.map((c) => `- ${c.summary} (${c.authorName})`)]
@@ -3305,7 +3310,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'reorganize_local_commits': {
       const g = getT().graphTools
       const steps = JSON.parse(a.plan) as RebaseStep[]
-      const count = await repo.runLocalRebase(steps, a.expected_head)
+      const count = await repo.runLocalRebase(steps, a.expected_head, window.assistantApi)
       if (count === null) throw new Error(useRepoStore.getState().error ?? g.rebaseBlocked(''))
       return g.rebaseDone(count)
     }

@@ -48,6 +48,7 @@ const api = {
 const media = { dark: true, moreContrast: false }
 vi.stubGlobal('window', {
   api,
+  assistantApi: api,
   matchMedia: (query: string) => ({ matches: query.includes('contrast') ? media.moreContrast : media.dark })
 })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
