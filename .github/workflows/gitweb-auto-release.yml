@@ -1,7 +1,7 @@
 name: OpenGitDesktop Auto Release
 
 # Patch release on pushes to main/master that touch GitWeb — only after lint,
-# typecheck and the test suite pass, since the tag is pushed before packaging
+# typecheck and the UI and Rust tests pass, since the tag is pushed before packaging
 # and a tag is what users' auto-updater ends up seeing.
 # Skips the bot's own "chore(gitweb): release …" commits to avoid a loop, and
 # any push whose head commit says "[skip release]" (docs, CI tweaks, work that
@@ -35,7 +35,8 @@ permissions:
 jobs:
   prepare:
     if: "${{ !startsWith(github.event.head_commit.message, 'chore(gitweb): release') && !contains(github.event.head_commit.message, '[skip release]') }}"
-    runs-on: ubuntu-latest
+    # The Linux the PR build runs the Rust tests on.
+    runs-on: ubuntu-22.04
     outputs:
       version: ${{ steps.ver.outputs.version }}
       sha: ${{ steps.ver.outputs.sha }}
@@ -62,6 +63,25 @@ jobs:
           cache: 'npm'
           cache-dependency-path: GitWeb/package-lock.json
 
+      - &setup-rust
+        name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - &cache-rust
+        name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: GitWeb/src-tauri -> target
+
+      - &linux-deps
+        name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev libxdo-dev
+
       # Gate: nothing gets tagged or published unless this passes.
       - name: Install dependencies
         run: npm ci
@@ -74,6 +94,9 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Test (Rust)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Bump patch version and push tag
         id: ver
@@ -177,21 +200,11 @@ jobs:
           cache: 'npm'
           cache-dependency-path: GitWeb/package-lock.json
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - *setup-rust
 
-      - name: Cache Rust build
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: GitWeb/src-tauri -> target
+      - *cache-rust
 
-      - name: Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev libxdo-dev
+      - *linux-deps
 
       - name: Install dependencies
         run: npm ci
@@ -268,7 +281,7 @@ jobs:
             if [[ -z "${NOTES}" ]]; then
               echo "- Patch automático (sem commits de produto desde a tag anterior)."
             else
-              echo "${NOTES}"
+              echo "${NOTES// \[skip release\]/}"
             fi
             echo ""
             echo "---"

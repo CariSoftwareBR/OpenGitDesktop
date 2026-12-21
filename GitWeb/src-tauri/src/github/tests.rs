@@ -1171,3 +1171,21 @@ fn the_oauth_app_info_names_the_scopes_and_where_to_revoke() {
     assert_eq!(info["scopes"], json!(["repo", "workflow"]));
     assert_eq!(info["revokeUrl"], format!("https://github.com/settings/connections/applications/{}", info["clientId"].as_str().unwrap()));
 }
+
+// --- The user's protected branches (ai_rules.rs) ---
+
+#[tokio::test]
+async fn the_assistant_cannot_merge_a_pull_request_into_a_protected_branch() {
+    let ask = |protected: &'static str, routes: Vec<(&'static str, Answer)>| async move {
+        let Api { gh, seen: _, dir } = api(pr_routes(routes));
+        crate::settings::set_app_settings(&dir.0, json!({ "aiProtectedBranches": [protected] }).as_object().unwrap().clone()).unwrap();
+        let (ctx, _) = Ctx::for_test(dir.0.clone());
+        let args = [json!("github.com"), json!("o"), json!("r"), json!(84), json!("merge")];
+        crate::ai_rules::check(&ctx, "github:mergePullRequest", &Args(&args), |_| gh).await
+    };
+    // `pr()` goes from feature into main: only the base counts.
+    assert_eq!(ask("main", vec![("/pulls/84", ok(pr()))]).await, Err(msg!("ai.protectedBranchBlocked", "main").into()));
+    assert_eq!(ask("feature", vec![("/pulls/84", ok(pr()))]).await, Ok(()));
+    // Without knowing the base, the merge does not go ahead.
+    assert!(ask("main", vec![]).await.is_err());
+}
