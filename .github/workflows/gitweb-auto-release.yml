@@ -202,7 +202,7 @@ jobs:
       # Routing them through Actions artifacts instead once ran out the
       # storage quota and published a release with no assets at all.
       - name: Build, sign and upload
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -212,7 +212,7 @@ jobs:
           tauriScript: npx tauri
           releaseId: ${{ needs.prepare.outputs.release_id }}
           # latest.json comes from the release job, once every platform is in.
-          includeUpdaterJson: false
+          uploadUpdaterJson: false
           args: ${{ matrix.args }}
 
       # Users still on the Electron build (0.1.95 and earlier) update through
