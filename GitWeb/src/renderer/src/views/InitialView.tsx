@@ -555,7 +555,7 @@ function InitialView(): JSX.Element {
             {selectable && (
               <input
                 type="checkbox"
-                className="size-4 shrink-0 accent-command-blue"
+                className="file-check"
                 checked={selectedRepoPaths.includes(repo.path)}
                 onChange={() => toggleRepoSelection(repo.path)}
                 disabled={isBusy}

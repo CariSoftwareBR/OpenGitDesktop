@@ -61,6 +61,8 @@ const ptBR = {
   aiMissingBlocks: 'A IA não resolveu todos os blocos de conflito.',
   aiCustomEmpty: (id: number) => `A IA indicou uma resolução "custom" sem conteúdo para o bloco #${id}.`,
   aiStillHasMarkers: (id: number) => `A resolução da IA para o bloco #${id} ainda contém marcadores de conflito.`,
+  aiMaskedContent: (id: number) =>
+    `A resolução da IA para o bloco #${id} contém conteúdo sensível que foi omitido do envio: aplicada, trocaria o valor real pelo aviso de omissão. Resolva este bloco manualmente.`,
   conflictSummary: (path: string) => `Resolução de conflito em ${path}`,
 
   checking: 'Verificando…',
@@ -138,6 +140,8 @@ const en: M = {
   aiMissingBlocks: 'The AI did not resolve every conflict block.',
   aiCustomEmpty: (id) => `The AI chose a "custom" resolution with no content for block #${id}.`,
   aiStillHasMarkers: (id) => `The AI resolution for block #${id} still contains conflict markers.`,
+  aiMaskedContent: (id) =>
+    `The AI resolution for block #${id} contains sensitive content that was left out of the request: applied, it would replace the real value with the omission notice. Resolve this block by hand.`,
   conflictSummary: (path) => `Conflict resolution in ${path}`,
 
   checking: 'Checking…',
@@ -214,6 +218,8 @@ const es: M = {
   aiMissingBlocks: 'La IA no resolvió todos los bloques de conflicto.',
   aiCustomEmpty: (id) => `La IA indicó una resolución "custom" sin contenido para el bloque #${id}.`,
   aiStillHasMarkers: (id) => `La resolución de la IA para el bloque #${id} todavía contiene marcadores de conflicto.`,
+  aiMaskedContent: (id) =>
+    `La resolución de la IA para el bloque #${id} contiene contenido sensible que se omitió del envío: aplicada, cambiaría el valor real por el aviso de omisión. Resuelve este bloque a mano.`,
   conflictSummary: (path) => `Resolución de conflicto en ${path}`,
 
   checking: 'Comprobando…',

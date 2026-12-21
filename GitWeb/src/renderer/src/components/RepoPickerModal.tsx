@@ -76,7 +76,7 @@ function RepoPickerModal({ open, repoPaths, onConfirm, onCancel }: RepoPickerMod
                     type="checkbox"
                     checked={selected.has(path)}
                     onChange={() => toggle(path)}
-                    className="size-4 shrink-0 accent-command-blue"
+                    className="file-check"
                   />
                   <FolderGit2 size={16} className="shrink-0 text-secondary-text" />
                   <span className="flex min-w-0 flex-1 flex-col">

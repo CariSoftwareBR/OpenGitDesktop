@@ -53,8 +53,10 @@ export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
       if (generation !== userGeneration) return
       set({ user, userHost: user ? host : null, userLoading: false })
     } catch {
+      // GitHub could not be asked (offline, 5xx, rate limit): the token is
+      // still stored, so whoever was signed in stays signed in.
       if (generation !== userGeneration) return
-      set({ user: null, userHost: null, userLoading: false })
+      set({ userLoading: false })
     }
   },
 

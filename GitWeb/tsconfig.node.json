@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "strict": true
   },
-  "include": ["vite.config.ts", "src/main/**/*", "src/preload/**/*", "src/shared/**/*", "src/tauri/**/*"]
+  "include": ["vite.config.ts", "src/preload/**/*", "src/shared/**/*", "src/tauri/**/*"]
 }

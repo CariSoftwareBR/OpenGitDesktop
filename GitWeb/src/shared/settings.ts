@@ -1,13 +1,16 @@
 import type { LanguagePreference } from './i18n/locales'
 import type { SensitiveCheckMode } from './sensitiveFiles'
 import type { IdentityProfile } from './identity'
+import { DEFAULT_APP_SETTINGS, GITIN_LOOKS, MAX_CLONE_BASE_FOLDERS, MAX_PROTECTED_BRANCHES } from './generated/constants'
+
+// Defined by the Rust backend (src-tauri/src/settings.rs), which applies them too.
+export { DEFAULT_APP_SETTINGS, GITIN_LOOKS, MAX_CLONE_BASE_FOLDERS, MAX_PROTECTED_BRANCHES }
 
 /** Manual color-scheme override. `system` follows OS prefers-color-scheme;
  *  high-contrast variants are derived from prefers-contrast at apply time. */
 export type ColorSchemePreference = 'system' | 'dark' | 'light'
 
 /** How Gitin, the assistant, looks: dark glass, pearl white with glowing eyes, or white with dark eyes. */
-export const GITIN_LOOKS = ['glass', 'pearl', 'white'] as const
 export type GitinLook = (typeof GITIN_LOOKS)[number]
 
 /** A colour as `#rrggbb`, or null when it is not one. */
@@ -58,27 +61,6 @@ export interface AppSettings {
   welcomePending: boolean
 }
 
-export const DEFAULT_APP_SETTINGS: AppSettings = {
-  lastRepositoryPath: null,
-  commitAndPush: false,
-  coAuthorProject: false,
-  sensitiveCheck: true,
-  sensitiveCheckMode: 'block',
-  colorScheme: 'system',
-  language: 'system',
-  cloneBaseFolders: [],
-  lastCloneBaseFolder: null,
-  cloneOrganizeByOwner: false,
-  identityProfiles: [],
-  aiProtectedBranches: [],
-  aiConfirmDanger: false,
-  gitinLook: 'pearl',
-  gitinColor: null,
-  gitinBodyColor: null,
-  welcomePending: false
-}
-
-export const MAX_PROTECTED_BRANCHES = 30
 
 /** Trimmed, deduplicated (case-sensitive, as Git is), and without names Git would reject outright. */
 export function sanitizeBranchList(value: unknown): string[] {
@@ -105,28 +87,5 @@ export function isProtectedBranch(branch: string | null | undefined, protectedBr
   )
 }
 
-export const MAX_CLONE_BASE_FOLDERS = 10
-
-/**
- * The project's co-author identity: the GitHub no-reply address of
- * CariSoftwareBRDev, the CariSoftwareBR project account (an organization
- * can't be a co-author). GitHub links the credit to that profile without
- * exposing any real e-mail address.
- */
-export const PROJECT_CO_AUTHOR = 'OpenGitDesktop <347057149+CariSoftwareBRDev@users.noreply.github.com>'
-export const PROJECT_CO_AUTHOR_TRAILER = `Co-authored-by: ${PROJECT_CO_AUTHOR}`
-
-/**
- * Appends the project's Co-authored-by trailer to a commit description. Git
- * reads trailers from the message's last paragraph, so it goes after a blank
- * line — or joins an existing trailer block (other co-authors, Signed-off-by)
- * when the description already ends in one. Never added twice.
- */
-export function withProjectCoAuthor(description: string): string {
-  const body = description.replace(/\s+$/, '')
-  if (body.toLowerCase().includes(PROJECT_CO_AUTHOR_TRAILER.toLowerCase())) return body
-  if (!body) return PROJECT_CO_AUTHOR_TRAILER
-  const lastParagraph = body.split(/\n\s*\n/).pop() ?? ''
-  const endsInTrailers = lastParagraph.split('\n').every((line) => /^[A-Za-z][A-Za-z0-9-]*: \S/.test(line))
-  return `${body}${endsInTrailers ? '\n' : '\n\n'}${PROJECT_CO_AUTHOR_TRAILER}`
-}
+/** The trailer the backend adds when the user credits the project (src-tauri/src/git/repo.rs). */
+export { PROJECT_CO_AUTHOR_TRAILER } from './generated/constants'

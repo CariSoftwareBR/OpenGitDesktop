@@ -1,15 +1,14 @@
-//! What Electron's safeStorage did for `src/main/credentials.ts`: encrypt the
+//! What Electron's safeStorage did for the saved credentials (crate::credentials): encrypt the
 //! stored tokens and keys with a key the OS keeps (Credential Manager,
 //! Keychain, Secret Service). Blobs are AES-256-GCM, tagged "ogd1".
-//! On Windows the blobs Electron wrote ("v10") still decrypt, so saved
-//! logins survive the move. They are left as they are, not stored again under
+//! On Windows, Linux and macOS the blobs Electron wrote still decrypt, so
+//! saved logins survive the move. They are left as they are, not stored again under
 //! the new key: the Electron build keeps reading them while both are around.
 
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use serde::Serialize;
 
 const SERVICE: &str = "OpenGitDesktop";
 const ACCOUNT: &str = "secrets-key";
@@ -43,14 +42,12 @@ fn master_key() -> Result<[u8; 32], String> {
     }
 }
 
-#[tauri::command(async)]
-pub fn secrets_available() -> bool {
+pub fn available() -> bool {
     master_key().is_ok()
 }
 
 /// Returns the blob as base64.
-#[tauri::command(async)]
-pub fn secrets_encrypt(plain: String) -> Result<String, String> {
+pub fn encrypt(plain: &str) -> Result<String, String> {
     let cipher = Aes256Gcm::new_from_slice(&master_key()?).map_err(|err| err.to_string())?;
     let mut nonce = [0u8; 12];
     getrandom::getrandom(&mut nonce).map_err(|err| err.to_string())?;
@@ -62,15 +59,9 @@ pub fn secrets_encrypt(plain: String) -> Result<String, String> {
     Ok(B64.encode(blob))
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Decrypted {
-    result: String,
-    should_re_encrypt: bool,
-}
-
-#[tauri::command(async)]
-pub fn secrets_decrypt(blob: String, user_data: String) -> Result<Decrypted, String> {
+/// Opens a base64 blob: one this app wrote, or one Electron wrote (Windows:
+/// key in `user_data`'s "Local State"; Linux and macOS: password in the keyring).
+pub fn decrypt(blob: &str, user_data: &std::path::Path) -> Result<String, String> {
     let bytes = B64.decode(blob).map_err(|err| err.to_string())?;
     if let Some(rest) = bytes.strip_prefix(TAG) {
         if rest.len() < 12 {
@@ -80,10 +71,9 @@ pub fn secrets_decrypt(blob: String, user_data: String) -> Result<Decrypted, Str
         let plain = cipher
             .decrypt(Nonce::from_slice(&rest[..12]), &rest[12..])
             .map_err(|_| "a chave do sistema não abre este segredo".to_string())?;
-        return Ok(Decrypted { result: String::from_utf8_lossy(&plain).into_owned(), should_re_encrypt: false });
+        return Ok(String::from_utf8_lossy(&plain).into_owned());
     }
-    let plain = legacy::decrypt(&bytes, &user_data)?;
-    Ok(Decrypted { result: plain, should_re_encrypt: false })
+    legacy::decrypt(&bytes, user_data)
 }
 
 #[cfg(windows)]
@@ -108,8 +98,8 @@ mod legacy {
         Ok(plain)
     }
 
-    fn electron_key(user_data: &str) -> Result<Vec<u8>, String> {
-        let path = std::path::Path::new(user_data).join("Local State");
+    fn electron_key(user_data: &std::path::Path) -> Result<Vec<u8>, String> {
+        let path = user_data.join("Local State");
         let text = std::fs::read_to_string(&path).map_err(|_| "Local State do Electron não encontrado".to_string())?;
         let json: serde_json::Value = serde_json::from_str(&text).map_err(|err| err.to_string())?;
         let encoded = json["os_crypt"]["encrypted_key"].as_str().ok_or("Local State sem os_crypt.encrypted_key")?;
@@ -118,7 +108,7 @@ mod legacy {
         dpapi_unprotect(sealed)
     }
 
-    pub fn decrypt(bytes: &[u8], user_data: &str) -> Result<String, String> {
+    pub fn decrypt(bytes: &[u8], user_data: &std::path::Path) -> Result<String, String> {
         let rest = bytes.strip_prefix(b"v10").ok_or("segredo em formato desconhecido")?;
         if rest.len() < 12 {
             return Err("blob truncado".to_string());
@@ -132,9 +122,108 @@ mod legacy {
     }
 }
 
-#[cfg(not(windows))]
+/// What Electron's safeStorage wrote on Linux and macOS: Chromium's AES-128-CBC
+/// (IV of 16 spaces, PKCS#7), keyed by PBKDF2-HMAC-SHA1 (salt "saltysalt") of
+/// a password Electron kept in the OS keyring.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod chromium_cbc {
+    use aes_gcm::aes::Aes128;
+    use cbc::cipher::block_padding::Pkcs7;
+    use cbc::cipher::{BlockDecryptMut, KeyIvInit};
+    use hmac::{Hmac, Mac};
+    use sha1::Sha1;
+
+    /// The name Electron filed its keyring password under: package.json's name.
+    pub const ELECTRON_APP: &str = "opengitdesktop";
+
+    /// The blob without its version tag, opened with the keyring password.
+    pub fn open(sealed: &[u8], password: &[u8], rounds: u32) -> Result<String, String> {
+        // PBKDF2 for a 16-byte key: a single block (index 1), cut from SHA-1's 20 bytes.
+        let mac = Hmac::<Sha1>::new_from_slice(password).map_err(|err| err.to_string())?;
+        let mut block = mac.clone().chain_update(b"saltysalt\x00\x00\x00\x01").finalize().into_bytes();
+        let mut key = block;
+        for _ in 1..rounds {
+            block = mac.clone().chain_update(block).finalize().into_bytes();
+            key.iter_mut().zip(block).for_each(|(k, b)| *k ^= b);
+        }
+        let mut buf = sealed.to_vec();
+        let plain = cbc::Decryptor::<Aes128>::new_from_slices(&key[..16], &[b' '; 16])
+            .map_err(|err| err.to_string())?
+            .decrypt_padded_mut::<Pkcs7>(&mut buf)
+            .map_err(|_| "a chave antiga não abre este segredo".to_string())?;
+        Ok(String::from_utf8_lossy(plain).into_owned())
+    }
+}
+
+#[cfg(target_os = "linux")]
 mod legacy {
-    pub fn decrypt(_bytes: &[u8], _user_data: &str) -> Result<String, String> {
-        Err("segredo salvo pela versão Electron: entre de novo para salvá-lo outra vez".to_string())
+    //! "v11": the password is in the Secret Service, one PBKDF2 round.
+    use std::collections::HashMap;
+
+    use dbus_secret_service::{EncryptionType, SecretService};
+
+    use super::chromium_cbc::{open, ELECTRON_APP};
+
+    fn electron_password() -> Result<Vec<u8>, String> {
+        let service = SecretService::connect(EncryptionType::Dh).map_err(|err| err.to_string())?;
+        let attributes =
+            HashMap::from([("xdg:schema", "chrome_libsecret_os_crypt_password_v2"), ("application", ELECTRON_APP)]);
+        let found = service.search_items(attributes).map_err(|err| err.to_string())?;
+        let item = found
+            .unlocked
+            .first()
+            .or(found.locked.first())
+            .ok_or("a senha da versão Electron não está no chaveiro")?;
+        item.ensure_unlocked().map_err(|err| err.to_string())?;
+        item.get_secret().map_err(|err| err.to_string())
+    }
+
+    pub fn decrypt(bytes: &[u8], _user_data: &std::path::Path) -> Result<String, String> {
+        let sealed = bytes.strip_prefix(b"v11").ok_or("segredo em formato desconhecido")?;
+        open(sealed, &electron_password()?, 1)
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod legacy {
+    //! "v10": the password is in the Keychain ("<app> Safe Storage", account
+    //! "<app>"), 1003 PBKDF2 rounds.
+    use super::chromium_cbc::{open, ELECTRON_APP};
+
+    pub fn decrypt(bytes: &[u8], _user_data: &std::path::Path) -> Result<String, String> {
+        let sealed = bytes.strip_prefix(b"v10").ok_or("segredo em formato desconhecido")?;
+        let password = keyring::Entry::new(&format!("{ELECTRON_APP} Safe Storage"), ELECTRON_APP)
+            .and_then(|entry| entry.get_secret())
+            .map_err(|err| match err {
+                keyring::Error::NoEntry => "a senha da versão Electron não está no Keychain".to_string(),
+                err => err.to_string(),
+            })?;
+        open(sealed, &password, 1003)
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use base64::Engine;
+
+    use super::chromium_cbc::open;
+    use super::B64;
+
+    // Written as Electron's safeStorage does, with "senha-do-chaveiro" as the keyring password.
+    #[test]
+    fn opens_a_blob_electron_wrote_on_linux() {
+        let blob = B64.decode("djExsbTZnvTCtR6NGkPzUx3ZyLOxQWhS+LcrAr4ode9VjAU=").unwrap();
+        let sealed = blob.strip_prefix(b"v11").unwrap();
+        assert_eq!(open(sealed, b"senha-do-chaveiro", 1).as_deref(), Ok("gho_token-de-exemplo"));
+        assert!(open(sealed, b"outra-senha", 1).is_err());
+    }
+
+    // Same, on macOS, with "senha-do-keychain" as the Keychain password.
+    #[test]
+    fn opens_a_blob_electron_wrote_on_macos() {
+        let blob = B64.decode("djEwEb8yDPusVPo0zM4qc1viu/li2lB20FJgEphQ20jjYiY=").unwrap();
+        let sealed = blob.strip_prefix(b"v10").unwrap();
+        assert_eq!(open(sealed, b"senha-do-keychain", 1003).as_deref(), Ok("gho_token-de-exemplo"));
+        assert!(open(sealed, b"senha-do-keychain", 1).is_err());
     }
 }

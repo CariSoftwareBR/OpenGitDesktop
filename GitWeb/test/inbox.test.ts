@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getMessages } from '../src/shared/i18n'
 import type { GitHubNotification, ReceivedInvitation, RepositoryStar } from '../src/shared/github'
 
-vi.mock('../src/main/credentials', () => ({ getSecret: vi.fn(async () => 'token'), saveSecret: vi.fn(), deleteSecret: vi.fn() }))
-vi.mock('../src/main/httpFetch', () => ({ httpFetch: vi.fn() }))
-
 const github = {
   getReceivedInvitations: vi.fn(),
   acceptInvitation: vi.fn(),
@@ -24,11 +21,6 @@ vi.stubGlobal('localStorage', {
 // The store picks its language from the OS, and the assertions below are in pt-BR.
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 
-const { getSecret } = await import('../src/main/credentials')
-const { httpFetch } = await import('../src/main/httpFetch')
-const { tMain } = await import('../src/main/i18n')
-const { acceptInvitation, declineInvitation, getNotifications, getReceivedInvitations, getRecentStars, markAllNotificationsRead, markNotificationRead } =
-  await import('../src/main/githubApi')
 const { pendingMessageCount, useInboxStore } = await import('../src/renderer/src/store/inboxStore')
 const { buildTimeline } = await import('../src/renderer/src/lib/messageTimeline')
 const { layoutSky } = await import('../src/renderer/src/lib/activitySky')
@@ -70,13 +62,8 @@ function star(login: string, starredAt: string, repoFullName = 'me/app'): Reposi
 
 const daysAgo = (days: number): string => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
 
-function respond(status: number, body?: unknown): void {
-  vi.mocked(httpFetch).mockResolvedValue(new Response(body === undefined ? null : JSON.stringify(body), { status }))
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(getSecret).mockResolvedValue('token')
   github.getNotifications.mockResolvedValue([])
   github.getRecentStars.mockResolvedValue([])
   useInboxStore.setState({
@@ -90,160 +77,6 @@ beforeEach(() => {
     checkedAt: null,
     error: null,
     notice: null
-  })
-})
-
-describe('getNotifications', () => {
-  const api = (id: string, type: string, url: string | null, reason = 'mention'): object => ({
-    id,
-    reason,
-    updated_at: '2026-11-06T19:00:00Z',
-    subject: { title: `t${id}`, type, url },
-    repository: { full_name: 'o/r', html_url: 'https://github.com/o/r' }
-  })
-
-  it('turns API addresses into pages a person can open, and leaves invitations to their own list', async () => {
-    respond(200, [
-      api('1', 'PullRequest', 'https://api.github.com/repos/o/r/pulls/5'),
-      api('2', 'Issue', 'https://api.github.com/repos/o/r/issues/6'),
-      api('3', 'Commit', 'https://api.github.com/repos/o/r/commits/abc'),
-      api('4', 'Release', 'https://api.github.com/repos/o/r/releases/9'),
-      api('5', 'Discussion', null),
-      api('6', 'CheckSuite', null),
-      api('7', 'RepositoryInvitation', null)
-    ])
-    const result = await getNotifications('github.com')
-    expect(result?.map((n) => [n.id, n.htmlUrl])).toEqual([
-      ['1', 'https://github.com/o/r/pull/5'],
-      ['2', 'https://github.com/o/r/issues/6'],
-      ['3', 'https://github.com/o/r/commit/abc'],
-      ['4', 'https://github.com/o/r/releases'],
-      ['5', 'https://github.com/o/r/discussions'],
-      ['6', 'https://github.com/o/r/actions']
-    ])
-  })
-
-  it('marks one thread, or everything up to a date, as read', async () => {
-    // GitHub answers these with 205, which has no body to parse.
-    respond(205)
-    await markNotificationRead('github.com', '42')
-    respond(205)
-    await markAllNotificationsRead('github.com', '2026-11-06T19:00:00Z')
-    const [first, second] = vi.mocked(httpFetch).mock.calls
-    expect([new URL(String(first[0])).pathname, first[1]?.method]).toEqual(['/notifications/threads/42', 'PATCH'])
-    expect([new URL(String(second[0])).pathname, second[1]?.method]).toEqual(['/notifications', 'PUT'])
-    expect(JSON.parse(String(second[1]?.body))).toEqual({ last_read_at: '2026-11-06T19:00:00Z' })
-  })
-})
-
-describe('getRecentStars', () => {
-  const answer = (edges: object[], login = 'me'): object => ({
-    data: { viewer: { login, repositories: { nodes: [{ nameWithOwner: 'me/app', stargazers: { edges } }] } } }
-  })
-  const edge = (who: string, starredAt: string): object => ({
-    starredAt,
-    node: { login: who, avatarUrl: `https://a/${who}`, url: `https://github.com/${who}` }
-  })
-
-  it('lists stars newest first, without the account itself or old ones', async () => {
-    respond(200, answer([edge('old', daysAgo(60)), edge('me', daysAgo(0)), edge('ana', daysAgo(5)), edge('bia', daysAgo(1))]))
-    const result = await getRecentStars('github.com')
-    expect(result?.map((s) => s.login)).toEqual(['bia', 'ana'])
-    expect(result?.[0]).toMatchObject({ repoFullName: 'me/app', profileUrl: 'https://github.com/bia' })
-  })
-
-  it('treats no sign-in as null', async () => {
-    vi.mocked(getSecret).mockResolvedValue(null)
-    await expect(getRecentStars('github.com')).resolves.toBeNull()
-  })
-
-  it('keeps the stars it could read when a repository node is missing', async () => {
-    respond(200, {
-      data: {
-        viewer: {
-          login: 'me',
-          repositories: {
-            nodes: [
-              null,
-              { nameWithOwner: 'me/app', stargazers: { edges: [edge('ana', daysAgo(1))] } },
-              { nameWithOwner: 'me/hidden', stargazers: null }
-            ]
-          }
-        }
-      },
-      errors: [{ message: 'Could not resolve a repository' }]
-    })
-    await expect(getRecentStars('github.com')).resolves.toMatchObject([{ login: 'ana', repoFullName: 'me/app' }])
-  })
-})
-
-describe('getReceivedInvitations', () => {
-  const api = (id: number, change: object = {}): object => ({
-    id,
-    html_url: `https://github.com/o/r${id}/invitations`,
-    permissions: 'write',
-    created_at: '2026-11-06T19:32:23Z',
-    repository: { full_name: `o/r${id}`, private: true },
-    inviter: { login: 'ana', avatar_url: 'https://a/ana' },
-    ...change
-  })
-
-  it('maps pending invitations and leaves out expired ones', async () => {
-    respond(200, [api(1), api(2, { expired: true }), api(3, { inviter: null })])
-    await expect(getReceivedInvitations('github.com')).resolves.toEqual([
-      {
-        id: 1,
-        repoFullName: 'o/r1',
-        htmlUrl: 'https://github.com/o/r1/invitations',
-        isPrivate: true,
-        inviterLogin: 'ana',
-        inviterAvatarUrl: 'https://a/ana',
-        role: 'write',
-        createdAt: '2026-11-06T19:32:23Z'
-      },
-      {
-        id: 3,
-        repoFullName: 'o/r3',
-        htmlUrl: 'https://github.com/o/r3/invitations',
-        isPrivate: true,
-        inviterLogin: null,
-        inviterAvatarUrl: null,
-        role: 'write',
-        createdAt: '2026-11-06T19:32:23Z'
-      }
-    ])
-  })
-
-  it('treats no sign-in as null without calling GitHub', async () => {
-    vi.mocked(getSecret).mockResolvedValue(null)
-    await expect(getReceivedInvitations('github.com')).resolves.toBeNull()
-    expect(httpFetch).not.toHaveBeenCalled()
-  })
-
-  it('treats a dead token as null, but reports any other failure', async () => {
-    respond(401, { message: 'Bad credentials' })
-    await expect(getReceivedInvitations('github.com')).resolves.toBeNull()
-    respond(500, { message: 'Server Error' })
-    await expect(getReceivedInvitations('github.com')).rejects.toThrow('Server Error')
-  })
-})
-
-describe('answering an invitation', () => {
-  it('uses PATCH to accept and DELETE to decline', async () => {
-    respond(204)
-    await acceptInvitation('github.com', 7)
-    respond(204)
-    await declineInvitation('github.com', 7)
-    const calls = vi.mocked(httpFetch).mock.calls.map(([url, init]) => [new URL(String(url)).pathname, init?.method])
-    expect(calls).toEqual([
-      ['/user/repository_invitations/7', 'PATCH'],
-      ['/user/repository_invitations/7', 'DELETE']
-    ])
-  })
-
-  it('explains an invitation that no longer exists', async () => {
-    respond(404, { message: 'Not Found' })
-    await expect(acceptInvitation('github.com', 7)).rejects.toThrow(tMain().github.invitationGone)
   })
 })
 

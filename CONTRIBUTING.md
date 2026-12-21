@@ -44,8 +44,8 @@ Estrutura do código e detalhes técnicos: [`GitWeb/README.md`](GitWeb/README.md
 - **A IA nunca age sozinha.** Qualquer ferramenta nova do assistente que altere
   o repositório precisa passar pela aprovação explícita do usuário — este é o
   princípio central do projeto.
-- **O token do GitHub não sai do processo main.** Chamadas autenticadas ficam no
-  `main`; o renderer nunca recebe o token. A exceção são as chaves de
+- **O token do GitHub não sai do backend em Rust.** Chamadas autenticadas ficam
+  em `GitWeb/src-tauri`; a interface nunca recebe o token. A exceção são as chaves de
   provedores de IA (prefixo `GitWeb/AI/`), que o formulário de Configurações lê
   de volta para o usuário editar.
 - Siga o estilo do código ao redor (TypeScript estrito, nomes e comentários no
@@ -55,7 +55,7 @@ Estrutura do código e detalhes técnicos: [`GitWeb/README.md`](GitWeb/README.md
 
 ## Traduções
 
-O app fala **pt-BR**, **en** e **es**. Interface, mensagens do processo main e
+O app fala **pt-BR**, **en** e **es**. Interface, mensagens do backend e
 respostas da IA usam um único idioma, escolhido em Configurações (o padrão segue
 o sistema operacional).
 
@@ -66,8 +66,10 @@ o sistema operacional).
 - **Usar no renderer:** `const t = useT().<namespace>` em componentes;
   `getT()` / `getLocale()` em stores e funções fora do React. Datas e números
   passam por `useFormatters()` / `getFmt()` — nada de `'pt-BR'` fixo.
-- **Usar no main:** `tMain()` em `GitWeb/src/main/i18n.ts`. A saída crua do
-  `git` (stderr) não é traduzida.
+- **Usar no backend (Rust):** `msg!("caminho.da.chave", args…)` nomeia uma
+  mensagem de `messages/main.ts`; `GitWeb/src/tauri/bridge.ts` a mostra no
+  idioma do usuário, e `test/rustMessages.test.ts` confere chave e argumentos.
+  A saída crua do `git` (stderr) não é traduzida.
 - **Nova chave:** adicione-a nas três traduções do namespace. Para um namespace
   novo, crie o arquivo e registre-o em `GitWeb/src/shared/i18n/index.ts`.
 - **IA:** prompts em `GitWeb/src/shared/aiPrompts.ts` (cada texto com uma

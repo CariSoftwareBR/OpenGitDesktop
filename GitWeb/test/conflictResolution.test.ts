@@ -9,6 +9,7 @@ const { attachBaseLines, findDuplicateKeys, findLostChanges, keyStyleFor, keysDu
   '../src/renderer/src/lib/conflicts'
 )
 const { findResolutionProblems, generateConflictResolution } = await import('../src/renderer/src/lib/ai/conflictResolution')
+const { proposeFileFix } = await import('../src/renderer/src/lib/ai/proposeFix')
 
 const CONFIG_CONFLICT = [
   'const config = {',
@@ -320,6 +321,17 @@ describe('generateConflictResolution', () => {
     expect(result.summary).toBe('combinei os dois lados')
   })
 
+  it('refuses an answer that would write the placeholder of masked content into the file', async () => {
+    const masked = JSON.stringify({
+      decisions: [{ id: 0, choice: 'custom', text: ['  porta: 8080,', '  token: [conteúdo sensível omitido pelo OpenGitDesktop]'] }],
+      summary: 'x'
+    })
+    sendChatRequest.mockResolvedValueOnce({ content: masked, toolCalls: [] })
+    await expect(generateConflictResolution(config, '', 'config.js', blocks)).rejects.toThrow(/#0/)
+    // No more options after requestId: every request is masked.
+    expect(sendChatRequest.mock.calls[0]).toHaveLength(5)
+  })
+
   it('keeps the first proposal, problems flagged, when the retry is unusable', async () => {
     sendChatRequest
       .mockResolvedValueOnce({ content: bothAnswer, toolCalls: [] })
@@ -392,5 +404,15 @@ describe('generateConflictResolution', () => {
     const result = await generateConflictResolution(config, '', 'config.js', blocks)
     expect(sendChatRequest).toHaveBeenCalledTimes(1)
     expect(result.problems).toEqual([])
+  })
+})
+
+describe('proposeFileFix', () => {
+  beforeEach(() => sendChatRequest.mockReset())
+
+  it('refuses a fix that would write the placeholder of masked content into the file', async () => {
+    sendChatRequest.mockResolvedValueOnce({ content: JSON.stringify({ content: 'KEY=[sensitive content omitted by OpenGitDesktop]\n' }), toolCalls: [] })
+    const input = { config, apiKey: '', language: 'en', finding: { id: 'f', path: '.env', claim: 'secret' }, fileContent: 'KEY=x\n' }
+    await expect(proposeFileFix(input as never)).rejects.toThrow(/by hand/)
   })
 })

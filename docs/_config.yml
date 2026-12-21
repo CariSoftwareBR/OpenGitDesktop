@@ -1,0 +1,17 @@
+# Landing page, published by GitHub Pages from /docs on main.
+# One layout (_layouts/landing.html) and one text file per language (_data/).
+title: OpenGitDesktop
+url: https://carisoftwarebr.github.io
+baseurl: /OpenGitDesktop
+repo: https://github.com/CariSoftwareBR/OpenGitDesktop
+raw: https://raw.githubusercontent.com/CariSoftwareBR/OpenGitDesktop/main
+languages:
+  - code: en
+    name: English
+    path: /
+  - code: pt-BR
+    name: Português
+    path: /pt-BR/
+  - code: es
+    name: Español
+    path: /es/
