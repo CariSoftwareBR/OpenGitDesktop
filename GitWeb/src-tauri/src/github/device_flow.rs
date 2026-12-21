@@ -95,7 +95,7 @@ fn js_number_of(value: Option<&Value>) -> f64 {
 /// A random version-4 UUID: the flow's id is all the UI holds.
 fn random_uuid() -> AppResult<String> {
     let mut bytes = [0u8; 16];
-    getrandom::getrandom(&mut bytes).map_err(|err| AppError::raw(err.to_string()))?;
+    getrandom::fill(&mut bytes).map_err(|err| AppError::raw(err.to_string()))?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();

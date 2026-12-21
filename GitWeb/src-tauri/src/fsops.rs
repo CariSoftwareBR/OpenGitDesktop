@@ -211,7 +211,7 @@ pub fn fs_mkdtemp(prefix: String) -> FsResult<String> {
     const CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     for _ in 0..100 {
         let mut random = [0u8; 6];
-        getrandom::getrandom(&mut random).map_err(|err| NodeError::other(err.to_string()))?;
+        getrandom::fill(&mut random).map_err(|err| NodeError::other(err.to_string()))?;
         let suffix: String = random.iter().map(|b| CHARS[*b as usize % CHARS.len()] as char).collect();
         let candidate = format!("{prefix}{suffix}");
         match fs::create_dir(&candidate) {
