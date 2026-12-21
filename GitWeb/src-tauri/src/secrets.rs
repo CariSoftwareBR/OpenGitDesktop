@@ -5,17 +5,26 @@
 //! saved logins survive the move. They are left as they are, not stored again under
 //! the new key: the Electron build keeps reading them while both are around.
 
+use aes_gcm::aead::consts::U12;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
+use keyring_core::api::CredentialStoreApi;
+
+#[cfg(target_os = "macos")]
+use apple_native_keyring_store::keychain::Store;
+#[cfg(target_os = "linux")]
+use dbus_secret_service_keyring_store::Store;
+#[cfg(windows)]
+use windows_native_keyring_store::Store;
 
 const SERVICE: &str = "OpenGitDesktop";
 const ACCOUNT: &str = "secrets-key";
 const TAG: &[u8] = b"ogd1";
 
-fn entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, ACCOUNT).map_err(|err| err.to_string())
+fn entry(service: &str, account: &str) -> keyring_core::Result<keyring_core::Entry> {
+    Store::new()?.build(service, account, None)
 }
 
 /// The key, created on first use. One call at a time: two first calls at once
@@ -24,7 +33,7 @@ fn entry() -> Result<keyring::Entry, String> {
 fn master_key() -> Result<[u8; 32], String> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let entry = entry()?;
+    let entry = entry(SERVICE, ACCOUNT).map_err(|err| err.to_string())?;
     match entry.get_secret() {
         Ok(bytes) if bytes.len() == 32 => {
             let mut key = [0u8; 32];
@@ -32,9 +41,9 @@ fn master_key() -> Result<[u8; 32], String> {
             Ok(key)
         }
         Ok(_) => Err("A chave de segredos guardada no sistema está corrompida.".to_string()),
-        Err(keyring::Error::NoEntry) => {
+        Err(keyring_core::Error::NoEntry) => {
             let mut key = [0u8; 32];
-            getrandom::getrandom(&mut key).map_err(|err| err.to_string())?;
+            getrandom::fill(&mut key).map_err(|err| err.to_string())?;
             entry.set_secret(&key).map_err(|err| err.to_string())?;
             Ok(key)
         }
@@ -50,8 +59,8 @@ pub fn available() -> bool {
 pub fn encrypt(plain: &str) -> Result<String, String> {
     let cipher = Aes256Gcm::new_from_slice(&master_key()?).map_err(|err| err.to_string())?;
     let mut nonce = [0u8; 12];
-    getrandom::getrandom(&mut nonce).map_err(|err| err.to_string())?;
-    let sealed = cipher.encrypt(Nonce::from_slice(&nonce), plain.as_bytes()).map_err(|err| err.to_string())?;
+    getrandom::fill(&mut nonce).map_err(|err| err.to_string())?;
+    let sealed = cipher.encrypt(&Nonce::from(nonce), plain.as_bytes()).map_err(|err| err.to_string())?;
     let mut blob = Vec::with_capacity(TAG.len() + nonce.len() + sealed.len());
     blob.extend_from_slice(TAG);
     blob.extend_from_slice(&nonce);
@@ -59,17 +68,20 @@ pub fn encrypt(plain: &str) -> Result<String, String> {
     Ok(B64.encode(blob))
 }
 
+fn split_nonce(bytes: &[u8]) -> Result<(Nonce<U12>, &[u8]), String> {
+    let (nonce, sealed) = bytes.split_first_chunk::<12>().ok_or("blob truncado")?;
+    Ok(((*nonce).into(), sealed))
+}
+
 /// Opens a base64 blob: one this app wrote, or one Electron wrote (Windows:
 /// key in `user_data`'s "Local State"; Linux and macOS: password in the keyring).
 pub fn decrypt(blob: &str, user_data: &std::path::Path) -> Result<String, String> {
     let bytes = B64.decode(blob).map_err(|err| err.to_string())?;
     if let Some(rest) = bytes.strip_prefix(TAG) {
-        if rest.len() < 12 {
-            return Err("blob truncado".to_string());
-        }
+        let (nonce, sealed) = split_nonce(rest)?;
         let cipher = Aes256Gcm::new_from_slice(&master_key()?).map_err(|err| err.to_string())?;
         let plain = cipher
-            .decrypt(Nonce::from_slice(&rest[..12]), &rest[12..])
+            .decrypt(&nonce, sealed)
             .map_err(|_| "a chave do sistema não abre este segredo".to_string())?;
         return Ok(String::from_utf8_lossy(&plain).into_owned());
     }
@@ -110,13 +122,11 @@ mod legacy {
 
     pub fn decrypt(bytes: &[u8], user_data: &std::path::Path) -> Result<String, String> {
         let rest = bytes.strip_prefix(b"v10").ok_or("segredo em formato desconhecido")?;
-        if rest.len() < 12 {
-            return Err("blob truncado".to_string());
-        }
+        let (nonce, sealed) = split_nonce(rest)?;
         let key = electron_key(user_data)?;
         let cipher = Aes256Gcm::new_from_slice(&key).map_err(|err| err.to_string())?;
         let plain = cipher
-            .decrypt(Nonce::from_slice(&rest[..12]), &rest[12..])
+            .decrypt(&nonce, sealed)
             .map_err(|_| "a chave antiga não abre este segredo".to_string())?;
         Ok(String::from_utf8_lossy(&plain).into_owned())
     }
@@ -129,8 +139,8 @@ mod legacy {
 mod chromium_cbc {
     use aes_gcm::aes::Aes128;
     use cbc::cipher::block_padding::Pkcs7;
-    use cbc::cipher::{BlockDecryptMut, KeyIvInit};
-    use hmac::{Hmac, Mac};
+    use cbc::cipher::{BlockModeDecrypt, KeyIvInit};
+    use hmac::{Hmac, KeyInit, Mac};
     use sha1::Sha1;
 
     /// The name Electron filed its keyring password under: package.json's name.
@@ -149,7 +159,7 @@ mod chromium_cbc {
         let mut buf = sealed.to_vec();
         let plain = cbc::Decryptor::<Aes128>::new_from_slices(&key[..16], &[b' '; 16])
             .map_err(|err| err.to_string())?
-            .decrypt_padded_mut::<Pkcs7>(&mut buf)
+            .decrypt_padded::<Pkcs7>(&mut buf)
             .map_err(|_| "a chave antiga não abre este segredo".to_string())?;
         Ok(String::from_utf8_lossy(plain).into_owned())
     }
@@ -192,10 +202,10 @@ mod legacy {
 
     pub fn decrypt(bytes: &[u8], _user_data: &std::path::Path) -> Result<String, String> {
         let sealed = bytes.strip_prefix(b"v10").ok_or("segredo em formato desconhecido")?;
-        let password = keyring::Entry::new(&format!("{ELECTRON_APP} Safe Storage"), ELECTRON_APP)
+        let password = super::entry(&format!("{ELECTRON_APP} Safe Storage"), ELECTRON_APP)
             .and_then(|entry| entry.get_secret())
             .map_err(|err| match err {
-                keyring::Error::NoEntry => "a senha da versão Electron não está no Keychain".to_string(),
+                keyring_core::Error::NoEntry => "a senha da versão Electron não está no Keychain".to_string(),
                 err => err.to_string(),
             })?;
         open(sealed, &password, 1003)

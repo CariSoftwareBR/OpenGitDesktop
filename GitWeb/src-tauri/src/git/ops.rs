@@ -848,7 +848,7 @@ pub fn suggest_base_folder(home: &str) -> String {
 // looks at the read-only flag and not at the folder's permissions.
 fn can_write(folder: &str) -> bool {
     let mut random = [0u8; 4];
-    let _ = getrandom::getrandom(&mut random);
+    let _ = getrandom::fill(&mut random);
     let hex: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
     let probe = paths::join(&[folder, &format!(".ogd-write-{hex}")]);
     if fs::write(&probe, "").is_err() {

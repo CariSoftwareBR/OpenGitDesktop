@@ -23,9 +23,12 @@ tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-aes-gcm = "0.10"
-base64 = "0.22"
-getrandom = "0.2"
+aes-gcm = "0.11"
+base64 = "0.23"
+getrandom = "0.4"
+# What keyring 4 is made of, each system's store below. Not keyring itself: it
+# connects once, and a Secret Service missing then stays missing until a restart.
+keyring-core = "1"
 trash = "5"
 tokio = { version = "1", features = ["process", "io-util", "time", "sync", "macros", "rt-multi-thread", "fs"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "charset", "stream"] }
@@ -41,30 +44,30 @@ serde_yaml_ng = "0.10"
 
 [dev-dependencies]
 # Writes the TypeScript twins of the IPC types (src/shared/generated) on `cargo test`.
-ts-rs = "11"
+ts-rs = "12"
 
 [target.'cfg(windows)'.dependencies]
-keyring = { version = "3", features = ["windows-native"] }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading"] }
+windows-native-keyring-store = "1"
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3", features = ["apple-native"] }
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 # The logins the Electron build saved (see secrets.rs): its password in the
-# Secret Service. Already under keyring.
+# Secret Service. Already under dbus-secret-service-keyring-store.
 dbus-secret-service = { version = "4", features = ["crypto-rust"] }
 
 # Chromium's AES-128-CBC, what Electron sealed logins with on Linux and macOS.
 # Already in the lockfile.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-cbc = "0.1"
-hmac = "0.12"
-sha1 = "0.10"
+cbc = "0.2"
+hmac = "0.13"
+sha1 = "0.11"
 
 [profile.release]
 codegen-units = 1

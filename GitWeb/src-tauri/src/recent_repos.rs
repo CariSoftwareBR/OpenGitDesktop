@@ -246,7 +246,7 @@ pub fn remove(dir: &Path, path: &str) -> io::Result<RecentReposData> {
 /// A random UUID v4, as crypto.randomUUID() gives.
 pub fn new_id() -> String {
     let mut bytes = [0u8; 16];
-    getrandom::getrandom(&mut bytes).expect("no OS randomness");
+    getrandom::fill(&mut bytes).expect("no OS randomness");
     bytes[6] = (bytes[6] & 0x0f) | 0x40; // UUID version 4
     bytes[8] = (bytes[8] & 0x3f) | 0x80; // RFC 4122 variant
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
