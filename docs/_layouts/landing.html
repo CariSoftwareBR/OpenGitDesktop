@@ -6,8 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ t.title }}</title>
   <meta name="description" content="{{ t.description }}">
-  <meta name="theme-color" content="#0a0a0b">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#479ffa">
   <link rel="canonical" href="{{ page.url | absolute_url }}">
   {% for l in site.languages %}
   <link rel="alternate" hreflang="{{ l.code }}" href="{{ l.path | absolute_url }}">
@@ -18,199 +17,205 @@
   <meta property="og:title" content="{{ t.title }}">
   <meta property="og:description" content="{{ t.description }}">
   <meta property="og:url" content="{{ page.url | absolute_url }}">
-  <meta property="og:image" content="{{ '/readme/showcase-' | absolute_url }}{{ page.lang }}.png">
+  <meta property="og:image" content="{{ '/assets/og-' | absolute_url }}{{ page.lang }}.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="{{ '/assets/icon.png' | relative_url }}">
-  <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ '/assets/inter-latin-600-normal.woff2' | relative_url }}">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ '/assets/inter-latin-800-normal.woff2' | relative_url }}">
   <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
   <script src="{{ '/assets/site.js' | relative_url }}" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">{{ t.skip }}</a>
 
-<header class="top">
-  <a class="brand" href="#main"><img src="{{ '/assets/icon.png' | relative_url }}" alt="" width="28" height="28">OpenGitDesktop</a>
-  <nav class="sections">
-    <a href="#client">{{ t.nav.client }}</a>
-    <a href="#assistant">{{ t.nav.assistant }}</a>
-    <a href="#install">{{ t.nav.install }}</a>
-    <a href="{{ site.repo }}">GitHub</a>
-  </nav>
-  <nav class="langs" aria-label="{{ t.languages }}">
-    {% for l in site.languages %}
-    <a href="{{ l.path | relative_url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.code == page.lang %} aria-current="page"{% endif %}>{{ l.name }}</a>
-    {% endfor %}
-  </nav>
-</header>
-
 <main id="main">
-  <section class="hero">
-    <svg class="flow" viewBox="0 0 1144 800" width="1144" height="800" aria-hidden="true">
-      <g class="drawn"><g id="branches">
-        <path class="blue" pathLength="1" d="M860-240V-60C860 180 600 360 590 560C585 700 300 690 160 700C60 707 9 730 9 800"/>
-        <path class="green" pathLength="1" d="M2600 100C1650 100 1250 867 520 752C380 730 260 700 160 700"/>
-        <path class="orange" pathLength="1" d="M720-240V-60C720 40 575 60 575 240C575 420 590 460 590 560"/>
-      </g></g>
-      <use href="#branches" class="pulse"/>
-      <circle class="orange" cx="575" cy="240" r="5"/><circle class="blue" cx="590" cy="560" r="5"/><circle class="green" cx="520" cy="752" r="5"/><circle class="blue" cx="160" cy="700" r="5"/>
-    </svg>
-    <div class="pitch">
-      <h1>{{ t.hero.title }}</h1>
-      <p class="lead">{{ t.hero.lead }}</p>
-      <p class="actions">
-        <a class="btn primary" id="cta" href="#install" data-windows="{{ t.hero.windows }}" data-macos="{{ t.hero.macos }}" data-linux="{{ t.hero.linux }}">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
-          <span>{{ t.hero.download }}</span>
-        </a>
-        <a class="btn" href="{{ site.repo }}">{{ t.hero.github }}</a>
-      </p>
-      <p class="note">{{ t.hero.note }}</p>
-    </div>
+  <!-- The branch line and Gitin: site.js runs the line through every .stop and moves Gitin along it. -->
+  <svg class="track" aria-hidden="true"><path class="ahead"/><path class="done"/><g></g></svg>
+  <div class="gitin" id="gitin" aria-hidden="true"><div class="orb"><span class="eyes"><i></i><i></i></span></div></div>
 
-    <div class="demo" id="demo" data-step="0" role="group" aria-label="{{ t.demo.label }}">
-      <p class="ask">{{ t.demo.ask }}</p>
-      <div class="card">
-        <span class="gitin" aria-hidden="true"><i></i><i></i></span>
-        <div class="say" aria-live="polite">
-          {% for s in t.demo.steps %}
-          <div data-show="{{ forloop.index0 }}"{% if forloop.index0 != 0 %} hidden{% endif %}>
-            <p class="q">{{ t.demo.question }}</p>
-            <p class="act">{{ s.title }}</p>
-            <p class="kv"><span>{{ s.key }}</span> {{ s.value }}</p>
-          </div>
-          {% endfor %}
-          <div data-show="3" hidden><p class="act">{{ t.demo.done.title }}</p><p class="kv">{{ t.demo.done.text }}</p></div>
-          <div data-show="refused" hidden><p class="act">{{ t.demo.refused.title }}</p><p class="kv">{{ t.demo.refused.text }}</p></div>
-        </div>
-        <p class="choices">
-          <button class="btn primary" type="button" data-do="approve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>{{ t.demo.approve }}</button>
-          <button class="btn" type="button" data-do="refuse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>{{ t.demo.refuse }}</button>
-          <button class="btn" type="button" data-do="again" data-done="{{ t.demo.done.again }}" data-refused="{{ t.demo.refused.again }}" hidden></button>
+  <section class="hero" data-tone="blue">
+    <header class="wrap top">
+      <a class="brand" href="#main"><img src="{{ '/assets/icon.png' | relative_url }}" alt="" width="32" height="32">OpenGitDesktop</a>
+      <nav class="sections">
+        <a href="#client">{{ t.nav.client }}</a>
+        <a href="#assistant">{{ t.nav.assistant }}</a>
+        <a href="#install">{{ t.nav.install }}</a>
+      </nav>
+      <nav class="langs" aria-label="{{ t.languages }}">
+        {% for l in site.languages %}
+        <a href="{{ l.path | relative_url }}" lang="{{ l.code }}" hreflang="{{ l.code }}"{% if l.code == page.lang %} aria-current="page"{% endif %}>{{ l.name }}</a>
+        {% endfor %}
+      </nav>
+    </header>
+    <div class="wrap pitch">
+      <div>
+        <h1>{{ t.hero.title }}</h1>
+        <p class="lead">{{ t.hero.lead }}</p>
+        <p class="actions">
+          <a class="btn primary" id="cta" href="#install" data-windows="{{ t.hero.windows }}" data-macos="{{ t.hero.macos }}" data-linux="{{ t.hero.linux }}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
+            <span>{{ t.hero.download }}</span>
+          </a>
+          <a class="btn" href="{{ site.repo }}">{{ t.hero.github }}</a>
         </p>
+        <p class="note">{{ t.hero.note }}</p>
       </div>
-      <div class="graph">
-        <svg viewBox="0 0 52 200" width="52" height="200" aria-hidden="true">
-          <path class="main" d="M12 200V100"/>
-          <path class="side" pathLength="1" d="M12 100C12 78 36 82 36 60"/>
-          <path class="open" d="M36 60C36 38 12 42 12 20"/>
-          <circle class="main" cx="12" cy="180" r="4.5"/><circle class="main" cx="12" cy="140" r="4.5"/><circle class="main" cx="12" cy="100" r="4.5"/>
-          <circle class="side" cx="36" cy="60" r="4.5"/>
-          <circle class="open" cx="12" cy="20" r="5"/>
-        </svg>
-        <ol>
-          <li data-from="3"><span class="wait">{{ t.demo.waiting }}</span><span class="row">{{ t.demo.pr }}</span></li>
-          <li data-from="2"><span class="wait">{{ t.demo.waiting }}</span><span class="row">feat: sign-in</span></li>
-          <li><span class="row">feat(changes): stage by hunk</span><code>main</code><code class="new" data-from="1">feature/login</code></li>
-          <li><span class="row">fix(diff): keep hunk headers visible</span></li>
-          <li><span class="row">feat(history): draw the branch graph</span></li>
-        </ol>
-      </div>
-      <p class="note">{{ t.demo.hint }}</p>
+      <div class="perch"><span class="stop giant"></span><span class="stop leave"></span></div>
     </div>
   </section>
 
-  <section class="lane" id="client">
-    <h2>{{ t.client.title }}</h2>
-    <p class="lead">{{ t.client.lead }}</p>
+  <section class="client" id="client" data-tone="blue">
+    <div class="wrap lane">
+      <span class="stop start"></span>
+      <h2>{{ t.client.title }}</h2>
+      <p class="lead">{{ t.client.lead }}</p>
 
-    <div class="views">
-      <div class="tabs" role="tablist" aria-label="{{ t.client.tabs }}" hidden>
+      <div class="views">
         {% for v in t.client.views %}
-        <button type="button" role="tab" id="tab-{{ v.id }}" aria-controls="view-{{ v.id }}">{{ v.name }}</button>
+        <figure>
+          <figcaption><h3>{{ v.name }}</h3><p>{{ v.text }}</p></figcaption>
+          <a href="{{ '/readme/screenshots/' | relative_url }}{{ page.lang }}/{{ v.id }}.png" title="{{ t.client.open }}"><img src="{{ '/readme/screenshots/' | relative_url }}{{ page.lang }}/{{ v.id }}.png" alt="{{ v.alt }}" width="2880" height="1800" loading="lazy"></a>
+        </figure>
         {% endfor %}
       </div>
-      <div class="stage">
-      {% for v in t.client.views %}
-      <figure id="view-{{ v.id }}">
-        <figcaption><strong>{{ v.name }}</strong> {{ v.text }}</figcaption>
-        <a href="{{ '/readme/screenshots/' | relative_url }}{{ page.lang }}/{{ v.id }}.png" title="{{ t.client.open }}"><img src="{{ '/readme/screenshots/' | relative_url }}{{ page.lang }}/{{ v.id }}.png" alt="{{ v.alt }}" width="2880" height="1800" loading="lazy"></a>
-      </figure>
-      {% endfor %}
-      </div>
-    </div>
 
-    <dl class="facts">
-      {% for f in t.client.facts %}
-      <div><dt>{{ f.name }}</dt><dd>{{ f.text }}</dd></div>
-      {% endfor %}
-    </dl>
+      <dl class="facts">
+        {% for f in t.client.facts %}
+        <div><dt>{{ f.name }}</dt><dd>{{ f.text }}</dd></div>
+        {% endfor %}
+      </dl>
+      <span class="stop end"></span>
+    </div>
   </section>
 
-  <section class="lane side" id="assistant">
-    <svg class="fork" viewBox="0 0 32 120" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0C0 60 32 60 32 120"/></svg>
-    <span class="gitin big" aria-hidden="true"><i></i><i></i></span>
-    <h2>{{ t.assistant.title }}</h2>
-    <p class="lead">{{ t.assistant.lead }}</p>
-    <div class="talk">
-      <picture>
-        <source media="(prefers-reduced-motion: reduce)" srcset="{{ '/readme/screenshots/' | relative_url }}{{ page.lang }}/ai-approval.png">
-        <img class="shot" src="{{ '/readme/demo-' | relative_url }}{{ page.lang }}.gif" alt="{{ t.assistant.demo_alt }}" width="880" height="550" loading="lazy">
-      </picture>
-      <dl>
-        {% for p in t.assistant.points %}
-        <div><dt>{{ p.name }}</dt><dd>{{ p.text }}</dd></div>
+  <section class="assistant" id="assistant" data-tone="amber">
+    <div class="wrap lane">
+      <span class="stop start"></span>
+      <h2>{{ t.assistant.title }}</h2>
+      <p class="lead">{{ t.assistant.lead }}</p>
+      <span class="stop turn"></span>
+
+      <div class="demo" id="demo" data-step="0" role="group" aria-label="{{ t.demo.label }}">
+        <div class="talk">
+          <div class="perch"><span class="stop big" data-hold></span></div>
+          <div class="card">
+            <p class="ask">{{ t.demo.ask }}</p>
+            <div class="say" aria-live="polite">
+              {% for s in t.demo.steps %}
+              <div data-show="{{ forloop.index0 }}"{% if forloop.index0 != 0 %} hidden{% endif %}>
+                <p class="q">{{ t.demo.question }}</p>
+                <p class="act">{{ s.title }}</p>
+                <p class="kv"><span>{{ s.key }}</span> {{ s.value }}</p>
+              </div>
+              {% endfor %}
+              <div data-show="3" hidden><p class="act">{{ t.demo.done.title }}</p><p class="kv">{{ t.demo.done.text }}</p></div>
+              <div data-show="refused" hidden><p class="act">{{ t.demo.refused.title }}</p><p class="kv">{{ t.demo.refused.text }}</p></div>
+            </div>
+            <p class="choices">
+              <button class="btn light" type="button" data-do="approve"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>{{ t.demo.approve }}</button>
+              <button class="btn" type="button" data-do="refuse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>{{ t.demo.refuse }}</button>
+              <button class="btn light" type="button" data-do="again" data-done="{{ t.demo.done.again }}" data-refused="{{ t.demo.refused.again }}" hidden></button>
+            </p>
+            <p class="note">{{ t.demo.hint }}</p>
+          </div>
+          <span class="stop back"></span>
+        </div>
+        <div class="graph">
+          <svg viewBox="0 0 120 420" width="120" height="420" aria-hidden="true">
+            <path class="main" d="M28 420V210"/>
+            <path class="wait" d="M28 210C28 160 88 176 88 126C88 76 28 92 28 42"/>
+            <path class="side" pathLength="1" d="M28 210C28 160 88 176 88 126"/>
+            <path class="open" pathLength="1" d="M88 126C88 76 28 92 28 42"/>
+            <circle class="main" cx="28" cy="378" r="14"/><circle class="main" cx="28" cy="294" r="14"/><circle class="main" cx="28" cy="210" r="14"/>
+            <circle class="wait" cx="88" cy="126" r="14"/><circle class="wait" cx="28" cy="42" r="14"/>
+            <circle class="side" cx="88" cy="126" r="16"/>
+            <circle class="open" cx="28" cy="42" r="19"/>
+          </svg>
+          <ol>
+            <li data-from="3"><span class="wait">{{ t.demo.waiting }}</span><span class="row">{{ t.demo.pr }}</span></li>
+            <li data-from="2"><span class="wait">{{ t.demo.waiting }}</span><span class="row">feat: sign-in</span></li>
+            <li><span class="row">feat(changes): stage by hunk</span><span class="refs"><code>main</code><code class="new" data-from="1">feature/login</code></span></li>
+            <li><span class="row">fix(diff): keep hunk headers visible</span></li>
+            <li><span class="row">feat(history): draw the branch graph</span></li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="points">
+        <dl>
+          {% for p in t.assistant.points %}
+          <div><dt>{{ p.name }}</dt><dd>{{ p.text }}</dd></div>
+          {% endfor %}
+        </dl>
+        <a href="{{ '/readme/screenshots/' | relative_url }}{{ page.lang }}/ai-approval.png" title="{{ t.client.open }}"><img src="{{ '/readme/screenshots/' | relative_url }}{{ page.lang }}/ai-approval.png" alt="{{ t.assistant.shot_alt }}" width="2880" height="1800" loading="lazy"></a>
+      </div>
+
+      <h2>{{ t.assistant.providers_title }}</h2>
+      <dl class="providers">
+        {% for p in t.assistant.providers %}
+        <div><dt>{{ p.name }}</dt><dd>{{ p.list }}</dd></div>
         {% endfor %}
       </dl>
     </div>
-    <h3>{{ t.assistant.providers_title }}</h3>
-    <dl class="rows">
-      {% for p in t.assistant.providers %}
-      <div><dt>{{ p.name }}</dt><dd>{{ p.list }}</dd></div>
-      {% endfor %}
-    </dl>
-    <svg class="merge" viewBox="0 0 32 120" preserveAspectRatio="none" aria-hidden="true"><path d="M32 0C32 60 0 60 0 120"/></svg>
   </section>
 
-  <section class="lane" id="install">
-    <h2>{{ t.install.title }}</h2>
-    <p class="lead">{{ t.install.lead }}</p>
-    <ul class="downloads">
-      {% for d in t.install.downloads %}
-      <li><a href="{{ site.repo }}/releases/latest" data-asset="{{ d.asset }}"><strong>{{ d.name }}</strong><span>{{ d.detail }}</span><code>{{ d.ext }}</code><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></a></li>
-      {% endfor %}
-    </ul>
-    <p class="note" id="version" hidden>{{ t.install.latest }} <a href="{{ site.repo }}/releases/latest"></a></p>
+  <section class="install" id="install" data-tone="green">
+    <div class="wrap lane">
+      <h2>{{ t.install.title }}</h2>
+      <p class="lead">{{ t.install.lead }}</p>
+      <ul class="downloads">
+        {% for d in t.install.downloads %}
+        <li><a href="{{ site.repo }}/releases/latest" data-asset="{{ d.asset }}"><strong>{{ d.name }}</strong><span>{{ d.detail }}</span><code>{{ d.ext }}</code><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></a></li>
+        {% endfor %}
+      </ul>
+      <p class="note" id="version" hidden>{{ t.install.latest }} <a href="{{ site.repo }}/releases/latest"></a></p>
 
-    <div class="ways">
-      <div>
-        <h3>{{ t.install.agent_title }}</h3>
-        <p>{{ t.install.agent_text }}</p>
-        <div class="cmd"><pre tabindex="0"><code>{{ t.install.agent_prompt }} {{ site.repo }}</code></pre><button class="btn" type="button" data-copy="{{ t.install.copied }}">{{ t.install.copy }}</button></div>
+      <div class="ways">
+        <div>
+          <h3>{{ t.install.agent_title }}</h3>
+          <p>{{ t.install.agent_text }}</p>
+          <div class="cmd"><pre tabindex="0"><code>{{ t.install.agent_prompt }} {{ site.repo }}</code></pre><button class="btn light" type="button" data-copy="{{ t.install.copied }}">{{ t.install.copy }}</button></div>
+        </div>
+        <div>
+          <h3>{{ t.install.terminal_title }}</h3>
+          <p>Windows (PowerShell)</p>
+          <div class="cmd"><pre tabindex="0"><code>irm {{ site.raw }}/install.ps1 | iex</code></pre><button class="btn light" type="button" data-copy="{{ t.install.copied }}">{{ t.install.copy }}</button></div>
+          <p>macOS, Linux</p>
+          <div class="cmd"><pre tabindex="0"><code>curl -fsSL {{ site.raw }}/install.sh | bash</code></pre><button class="btn light" type="button" data-copy="{{ t.install.copied }}">{{ t.install.copy }}</button></div>
+        </div>
       </div>
-      <div>
-        <h3>{{ t.install.terminal_title }}</h3>
-        <p>Windows (PowerShell)</p>
-        <div class="cmd"><pre tabindex="0"><code>irm {{ site.raw }}/install.ps1 | iex</code></pre><button class="btn" type="button" data-copy="{{ t.install.copied }}">{{ t.install.copy }}</button></div>
-        <p>macOS, Linux</p>
-        <div class="cmd"><pre tabindex="0"><code>curl -fsSL {{ site.raw }}/install.sh | bash</code></pre><button class="btn" type="button" data-copy="{{ t.install.copied }}">{{ t.install.copy }}</button></div>
-      </div>
+
+      <h3>{{ t.install.notes_title }}</h3>
+      <ul class="notes">
+        {% for n in t.install.notes %}
+        <li>{{ n }}</li>
+        {% endfor %}
+      </ul>
+      <p><a href="{{ site.repo }}/blob/main/INSTALL.md">{{ t.install.guide }}</a></p>
+      <span class="stop end"></span>
     </div>
-
-    <h3>{{ t.install.notes_title }}</h3>
-    <ul class="notes">
-      {% for n in t.install.notes %}
-      <li>{{ n }}</li>
-      {% endfor %}
-    </ul>
-    <p><a href="{{ site.repo }}/blob/main/INSTALL.md">{{ t.install.guide }}</a></p>
   </section>
 
-  <section class="lane last">
-    <h2>{{ t.close.title }}</h2>
-    <p class="actions"><a class="btn primary" href="#install">{{ t.hero.download }}</a><a class="btn" href="{{ site.repo }}">{{ t.hero.github }}</a></p>
+  <section class="close" data-tone="blue">
+    <div class="wrap">
+      <div class="perch"><span class="stop giant"></span></div>
+      <h2>{{ t.close.title }}</h2>
+      <p class="actions"><a class="btn primary" href="#install">{{ t.hero.download }}</a><a class="btn" href="{{ site.repo }}">{{ t.hero.github }}</a></p>
+    </div>
   </section>
 </main>
 
 <footer>
-  <nav>
-    <a href="{{ site.repo }}/blob/main/{{ t.footer.readme }}">{{ t.footer.links.readme }}</a>
-    <a href="{{ site.repo }}/blob/main/CONTRIBUTING.md">{{ t.footer.links.contributing }}</a>
-    <a href="{{ site.repo }}/blob/main/SECURITY.md">{{ t.footer.links.security }}</a>
-    <a href="{{ site.repo }}/blob/main/LICENSE">{{ t.footer.links.license }}</a>
-    <a href="https://buymeacoffee.com/pcarinhena">{{ t.footer.links.coffee }}</a>
-  </nav>
-  <p>{{ t.footer.made }} <a href="https://github.com/CariSoftwareBR">CariSoftwareBR</a></p>
-  <p class="note">{{ t.footer.trademarks }}</p>
+  <div class="wrap">
+    <nav>
+      <a href="{{ site.repo }}/blob/main/{{ t.footer.readme }}">{{ t.footer.links.readme }}</a>
+      <a href="{{ site.repo }}/blob/main/CONTRIBUTING.md">{{ t.footer.links.contributing }}</a>
+      <a href="{{ site.repo }}/blob/main/SECURITY.md">{{ t.footer.links.security }}</a>
+      <a href="{{ site.repo }}/blob/main/LICENSE">{{ t.footer.links.license }}</a>
+      <a href="https://buymeacoffee.com/pcarinhena">{{ t.footer.links.coffee }}</a>
+    </nav>
+    <p>{{ t.footer.made }} <a href="https://github.com/CariSoftwareBR">CariSoftwareBR</a></p>
+    <p class="note">{{ t.footer.trademarks }}</p>
+  </div>
 </footer>
 </body>
 </html>

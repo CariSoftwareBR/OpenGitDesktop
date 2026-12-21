@@ -30,7 +30,6 @@ demo:
 client:
   title: "Un cliente Git completo. IA opcional."
   lead: "Usa el Git que ya tienes instalado en tu sistema. Prepara el stage, haz commits, crea ramas, resuelve conflictos y gestiona los pull requests sin abrir la terminal, y sin tocar el asistente si lo prefieres."
-  tabs: "Pantallas de la app"
   open: "Abrir la imagen a tamaño completo"
   views:
     - { id: "changes", name: "Cambios", text: "+/− por archivo, stage por trozo y un mensaje de commit redactado por la IA cuando lo quieras.", alt: "Pantalla de Cambios con archivos dentro y fuera del stage y el diff del archivo seleccionado" }
@@ -46,7 +45,7 @@ client:
 assistant:
   title: "Pide. Aprueba. Listo."
   lead: "Gitin, el asistente, funciona como una rama lateral: prepara el trabajo, y solo lo que apruebas llega a tu repo."
-  demo_alt: "Pidiendo al asistente que cree una rama, aprobando la acción y recorriendo el historial y los pull requests"
+  shot_alt: "El asistente pidiendo aprobación antes de crear una rama, junto al diff del archivo abierto"
   points:
     - { name: "Pregunta antes de actuar", text: "Ramas, commits, PRs y tags: cada cambio espera tu OK. Leer el repo, no." }
     - { name: "Encuentra por tema", text: "Busca en el historial y en los pull requests según de qué tratan." }
