@@ -212,7 +212,7 @@ jobs:
           tauriScript: npx tauri
           releaseId: ${{ needs.prepare.outputs.release_id }}
           # latest.json comes from the release job, once every platform is in.
-          includeUpdaterJson: false
+          uploadUpdaterJson: false
           args: ${{ matrix.args }}
 
       # Users still on the Electron build (0.1.95 and earlier) update through
