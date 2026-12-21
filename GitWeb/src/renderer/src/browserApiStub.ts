@@ -150,12 +150,12 @@ let demoInvitations = [
 const hoursAgo = (h: number): string => new Date(Date.now() - h * 3600e3).toISOString()
 
 const DEMO_PRS = [
-  { number: 19, title: 'Redesenha o diálogo Clonar repositório', body: 'O clone aparece como uma **rota** do remoto até a pasta local.\n\n- Lista rica com dono, linguagem e data\n- Filtro por dono', state: 'open' as const, draft: false, merged: false, headRef: 'feature/redesenho-clonar', headSha: 'a1b2c3d', baseRef: 'feature/grafo-historico', mergeable: null, mergeableState: null, authorLogin: 'demo-dev', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/19', createdAt: hoursAgo(1) },
-  { number: 18, title: 'Grafo do histórico, cards visuais no chat, autoria, tags e nova tela inicial', body: 'Grafo, autoria por linha, tags e uma tela inicial nova.', state: 'open' as const, draft: false, merged: false, headRef: 'feature/grafo-historico', headSha: 'b2c3d4e', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'demo-dev', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/18', createdAt: hoursAgo(5) },
-  { number: 17, title: 'Corrige o tema escuro em alto contraste', body: null, state: 'open' as const, draft: false, merged: false, headRef: 'fix/alto-contraste', headSha: 'c3d4e5f', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'octocat', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/17', createdAt: hoursAgo(30) },
-  { number: 16, title: 'Experimento: atalhos de teclado configuráveis', body: null, state: 'open' as const, draft: true, merged: false, headRef: 'exp/atalhos', headSha: 'd4e5f6a', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'hubot', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/16', createdAt: hoursAgo(80) },
-  { number: 13, title: 'Bump undici from 7.29.1 to 7.30.1', body: null, state: 'closed' as const, draft: false, merged: true, headRef: 'dependabot/undici', headSha: 'e5f6a7b', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'dependabot', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/13', createdAt: hoursAgo(200) },
-  { number: 11, title: 'Tentativa de cache no grafo', body: null, state: 'closed' as const, draft: false, merged: false, headRef: 'exp/cache', headSha: 'f6a7b8c', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'octocat', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/11', createdAt: hoursAgo(400) }
+  { number: 19, title: 'Redesenha o diálogo Clonar repositório', body: 'O clone aparece como uma **rota** do remoto até a pasta local.\n\n- Lista rica com dono, linguagem e data\n- Filtro por dono', state: 'open' as const, draft: false, merged: false, headRef: 'feature/redesenho-clonar', headSha: 'a1b2c3d', headOwner: 'demo', baseRef: 'feature/grafo-historico', mergeable: null, mergeableState: null, authorLogin: 'demo-dev', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/19', createdAt: hoursAgo(1) },
+  { number: 18, title: 'Grafo do histórico, cards visuais no chat, autoria, tags e nova tela inicial', body: 'Grafo, autoria por linha, tags e uma tela inicial nova.', state: 'open' as const, draft: false, merged: false, headRef: 'feature/grafo-historico', headSha: 'b2c3d4e', headOwner: 'demo', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'demo-dev', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/18', createdAt: hoursAgo(5) },
+  { number: 17, title: 'Corrige o tema escuro em alto contraste', body: null, state: 'open' as const, draft: false, merged: false, headRef: 'fix/alto-contraste', headSha: 'c3d4e5f', headOwner: 'demo', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'octocat', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/17', createdAt: hoursAgo(30) },
+  { number: 16, title: 'Experimento: atalhos de teclado configuráveis', body: null, state: 'open' as const, draft: true, merged: false, headRef: 'exp/atalhos', headSha: 'd4e5f6a', headOwner: 'demo', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'hubot', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/16', createdAt: hoursAgo(80) },
+  { number: 13, title: 'Bump undici from 7.29.1 to 7.30.1', body: null, state: 'closed' as const, draft: false, merged: true, headRef: 'dependabot/undici', headSha: 'e5f6a7b', headOwner: 'demo', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'dependabot', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/13', createdAt: hoursAgo(200) },
+  { number: 11, title: 'Tentativa de cache no grafo', body: null, state: 'closed' as const, draft: false, merged: false, headRef: 'exp/cache', headSha: 'f6a7b8c', headOwner: 'demo', baseRef: 'main', mergeable: null, mergeableState: null, authorLogin: 'octocat', htmlUrl: 'https://github.com/demo/OpenGitDesktop/pull/11', createdAt: hoursAgo(400) }
 ]
 
 const DEMO_PR_FILES = [
@@ -176,6 +176,8 @@ const demoStatus: RepoStatus = {
   upstream: 'origin/main',
   ahead: 1,
   behind: 0,
+  mergeInProgress: false,
+  operation: null,
   entries: [
     { path: 'README.md', index: ' ', worktree: 'M' },
     { path: 'src/app.ts', index: 'A', worktree: ' ' }

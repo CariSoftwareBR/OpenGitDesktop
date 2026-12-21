@@ -1,9 +1,7 @@
-export interface RemoteInfo {
-  host: string
-  apiBase: string
-  owner: string
-  repo: string
-}
+import type { RemoteInfo } from './generated/RemoteInfo'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { RemoteInfo } from './generated/RemoteInfo'
 
 // Supports:
 //   https://github.com/owner/repo.git

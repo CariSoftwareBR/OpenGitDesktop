@@ -15,11 +15,14 @@ use serde::{Deserialize, Serialize};
 pub const MAX_SENSITIVE_FINDINGS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct SensitiveFinding {
     pub path: String,
+    #[cfg_attr(test, ts(type = "'envFile' | 'privateKeyFile' | 'sshKey' | 'keystore' | 'credentialsFile' | 'privateKey' | 'githubToken' | 'gitlabToken' | 'awsKey' | 'openaiKey' | 'anthropicKey' | 'googleKey' | 'slackToken' | 'stripeKey' | 'npmToken' | 'genericSecret'"))]
     pub kind: &'static str,
     /// 1-based line in the new file, for content findings.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub line: Option<usize>,
 }
 

@@ -1,8 +1,7 @@
-export interface ParsedRemote {
-  host: string
-  owner: string
-  name: string
-}
+import type { ParsedRemote } from './generated/ParsedRemote'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { ParsedRemote } from './generated/ParsedRemote'
 
 /**
  * The account behind a remote path. Hosts that put routing in the path get it

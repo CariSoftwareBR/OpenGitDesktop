@@ -1,4 +1,8 @@
 import type { RebaseAction, RebaseStep } from './git'
+import type { RebasePlanProblem } from './generated/RebasePlanProblem'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { RebasePlanProblem } from './generated/RebasePlanProblem'
 
 const REBASE_ACTIONS: Record<string, RebaseAction> = {
   pick: 'pick',
@@ -35,15 +39,6 @@ export function parseRebasePlan(text: string): RebaseStep[] {
   }
   return steps
 }
-
-export type RebasePlanProblem =
-  | { kind: 'unknown'; hash: string }
-  | { kind: 'ambiguous'; hash: string }
-  | { kind: 'duplicate'; hash: string }
-  | { kind: 'missing'; hashes: string[] }
-  | { kind: 'squashFirst' }
-  | { kind: 'nothingKept' }
-  | { kind: 'emptyMessage'; hash: string }
 
 /**
  * Checks a plan against the local commits (oldest first) and expands short

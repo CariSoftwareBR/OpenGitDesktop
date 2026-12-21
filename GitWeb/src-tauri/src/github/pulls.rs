@@ -59,10 +59,12 @@ struct ApiPullRequest {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequest {
     pub number: u64,
     pub title: String,
     pub body: Option<String>,
+    #[cfg_attr(test, ts(type = "'open' | 'closed'"))]
     pub state: String,
     pub draft: bool,
     pub merged: bool,
@@ -74,6 +76,7 @@ pub struct PullRequest {
     /// Only the single-PR endpoint reports these; null from lists, and from
     /// GitHub itself while it is still computing the merge.
     pub mergeable: Option<bool>,
+    /// 'clean' | 'dirty' | 'blocked' | 'behind' | 'unstable' | 'draft' | 'unknown'
     pub mergeable_state: Option<String>,
     pub author_login: String,
     pub html_url: String,
@@ -139,9 +142,11 @@ struct ApiSearchHit {
 /// A pull request as GitHub's search lists it: no branches, but its author and whether it was merged.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequestSearchHit {
     pub number: u64,
     pub title: String,
+    #[cfg_attr(test, ts(type = "'open' | 'closed'"))]
     pub state: String,
     pub merged: bool,
     pub draft: bool,
@@ -314,7 +319,9 @@ pub(super) fn latest_check_runs(runs: &[ApiCheckRun]) -> Vec<ApiCheckRun> {
 /// What a branch demands before changes land on it (rulesets + classic protection).
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchRules {
+    /// Changes may only arrive through a pull request.
     pub requires_pull_request: bool,
     /// Null when neither rulesets nor protection could be read.
     pub required_checks: Option<Vec<String>>,
@@ -438,34 +445,44 @@ pub async fn get_branch_rules(gh: &GitHub, owner: &str, repo: &str, branch: &str
 
 /// A check run or a commit status on the PR's head commit, in one shape.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequestCheck {
     pub name: String,
+    /// 'queued' | 'in_progress' | 'completed' (commit statuses: 'pending' maps to 'in_progress').
     pub status: String,
+    /// 'success' | 'failure' | 'neutral' | 'skipped' | 'cancelled' | 'timed_out' | 'error' | …; null while running.
     pub conclusion: Option<String>,
     pub url: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequestReviewSummary {
     pub author_login: String,
+    /// 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED'
     pub state: String,
 }
 
 /// What decides whether a PR can be merged right now.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequestStatus {
     pub pr: PullRequest,
     pub checks: Vec<PullRequestCheck>,
     /// Set when the checks or statuses could not be read.
+    #[cfg_attr(test, ts(as = "Option<String>"))]
     pub checks_error: Option<Value>,
     /// Latest review per reviewer.
     pub reviews: Vec<PullRequestReviewSummary>,
     /// Set when the reviews could not be read: an empty list then means "unknown".
+    #[cfg_attr(test, ts(as = "Option<String>"))]
     pub reviews_error: Option<Value>,
     /// GitHub's own verdict on reviews; null when it could not be read.
+    #[cfg_attr(test, ts(type = "'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | 'NOT_REQUIRED' | null"))]
     pub review_decision: Option<String>,
+    /// From branch protection and rulesets on the base branch; null when unreadable.
     pub required_checks: Option<Vec<String>>,
     pub required_approvals: Option<u64>,
 }
@@ -574,12 +591,14 @@ pub async fn create_pull_request(gh: &GitHub, owner: &str, repo: &str, input: &V
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequestFile {
     pub filename: String,
     pub status: String,
     pub additions: u64,
     pub deletions: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub patch: Option<String>,
 }
 

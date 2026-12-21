@@ -1,3 +1,12 @@
+import type { IdentityProfile } from './generated/IdentityProfile'
+import type { RepoIdentity } from './generated/RepoIdentity'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { GithubIdentitySuggestion } from './generated/GithubIdentitySuggestion'
+export type { IdentityOverview } from './generated/IdentityOverview'
+export type { IdentityProfile } from './generated/IdentityProfile'
+export type { RepoIdentity } from './generated/RepoIdentity'
+
 // Git identity profiles: the name and e-mail commits carry, per account.
 //
 // A profile can be tied to a folder, which the app turns into a Git
@@ -7,40 +16,13 @@
 // also name the account (the owner in the origin remote), which is what the
 // Changes view uses to warn when a repository is about to commit as someone else.
 
-export interface IdentityProfile {
-  id: string
-  /** Owner of the origin remote this identity belongs to (GitHub login, organization, group). */
-  account: string | null
-  /** Repositories under this folder use the profile, through includeIf. */
-  folder: string | null
-  name: string
-  email: string
-}
-
 export interface GitIdentityValues {
   name: string | null
   email: string | null
 }
 
 /** Where the identity a repository commits with comes from. */
-export type IdentitySource = 'local' | 'profile' | 'global' | 'other' | 'none'
-
-export interface RepoIdentity {
-  name: string | null
-  email: string | null
-  source: IdentitySource
-  /** The profile whose include file supplied the e-mail, when source is 'profile'. */
-  profileId: string | null
-  /** Owner in the origin remote, if it has one the app can read. */
-  remoteOwner: string | null
-}
-
-export interface IdentityOverview {
-  global: GitIdentityValues
-  profiles: IdentityProfile[]
-  /** Only when a repository path was given. */
-  repo: RepoIdentity | null
-}
+export type IdentitySource = RepoIdentity['source']
 
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+$/
 
@@ -82,12 +64,3 @@ export function identityProblem(repo: RepoIdentity | null, profiles: IdentityPro
   return null
 }
 
-/** What the signed-in GitHub account offers for a profile. */
-export interface GithubIdentitySuggestion {
-  login: string
-  name: string | null
-  /** The no-reply address: always available, keeps the real e-mail private. */
-  noreply: string
-  /** Verified addresses, when the token may read them (scope user:email); otherwise only the public one. */
-  emails: string[]
-}

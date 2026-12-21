@@ -1,25 +1,9 @@
-import type { CommitSummary } from './git'
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { HistorySearchHit } from './generated/HistorySearchHit'
+export type { HistorySearchResult } from './generated/HistorySearchResult'
 
 // search_history runs in the backend (src-tauri/src/git/history.rs); the UI
 // splits the terms the model sent and shows what came back.
-
-/** One commit search_history found, and why. */
-export interface HistorySearchHit {
-  commit: CommitSummary
-  /** The commit message mentions a term. */
-  byMessage: boolean
-  /** Files the commit changed under the paths the terms named. */
-  files: string[]
-}
-
-export interface HistorySearchResult {
-  terms: string[]
-  /** Folders (ending in "/") and files whose names match a term: the paths searched. */
-  paths: string[]
-  /** More paths matched than were searched. */
-  pathsCut: boolean
-  hits: HistorySearchHit[]
-}
 
 const MAX_TERMS = 10
 
@@ -31,4 +15,3 @@ export function searchTerms(text: string): string[] {
     .filter((term) => term.length >= 2)
   return [...new Set(terms)].slice(0, MAX_TERMS)
 }
-

@@ -1,39 +1,16 @@
+import type { SensitiveFinding } from './generated/SensitiveFinding'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { SensitiveFinding } from './generated/SensitiveFinding'
+export type { SensitiveScanResult } from './generated/SensitiveScanResult'
+
 // Files that should not go into a commit, by name (.env, private keys,
 // credential stores). The backend (src-tauri/src/sensitive.rs) applies the
 // same rules, scans the added lines for tokens too and enforces "block".
 // Findings never carry the secret itself — only where it is and what it looks
 // like — so nothing sensitive crosses IPC or reaches an AI prompt.
 
-export type SensitiveKind =
-  | 'envFile'
-  | 'privateKeyFile'
-  | 'sshKey'
-  | 'keystore'
-  | 'credentialsFile'
-  | 'privateKey'
-  | 'githubToken'
-  | 'gitlabToken'
-  | 'awsKey'
-  | 'openaiKey'
-  | 'anthropicKey'
-  | 'googleKey'
-  | 'slackToken'
-  | 'stripeKey'
-  | 'npmToken'
-  | 'genericSecret'
-
-export interface SensitiveFinding {
-  path: string
-  kind: SensitiveKind
-  /** 1-based line in the new file, for content findings. */
-  line?: number
-}
-
-/** `truncated`: a scan cap was hit, so some content went unread (names still count). */
-export interface SensitiveScanResult {
-  findings: SensitiveFinding[]
-  truncated: boolean
-}
+export type SensitiveKind = SensitiveFinding['kind']
 
 /** What the app does when a commit carries a finding. */
 export type SensitiveCheckMode = 'warn' | 'block'

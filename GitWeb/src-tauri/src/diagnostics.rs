@@ -25,18 +25,25 @@ const MIN_RECOMMENDED_GIT: (u32, u32) = (2, 36);
 const DIAGNOSTIC_ORDER: [&str; 8] = ["git", "identity", "safeDirectory", "longPaths", "lfs", "ssh", "credentialHelper", "github"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Fix {
+    #[cfg_attr(test, ts(type = "'enableLongPaths' | 'trustRepository'"))]
     pub id: String,
     pub command: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DiagnosticCheck {
+    #[cfg_attr(test, ts(type = "'git' | 'identity' | 'longPaths' | 'safeDirectory' | 'lfs' | 'ssh' | 'credentialHelper' | 'github'"))]
     pub id: String,
+    #[cfg_attr(test, ts(type = "'ok' | 'warn' | 'error' | 'info'"))]
     pub status: String,
+    #[cfg_attr(test, ts(type = "'ok' | 'notFound' | 'outdated' | 'missingName' | 'missingEmail' | 'missingBoth' | 'disabled' | 'dubiousOwnership' | 'usedButMissing' | 'notInstalled' | 'notConfigured' | 'notSignedIn' | 'tokenInvalid' | 'missingRepoScope' | 'unreachable'"))]
     pub reason: String,
     /// A value worth showing as-is: a version, a login, a helper name.
     pub value: Option<String>,
+    #[cfg_attr(test, ts(inline))]
     pub fix: Option<Fix>,
 }
 

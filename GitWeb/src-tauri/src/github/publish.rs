@@ -42,7 +42,9 @@ pub fn sanitize_repository_name(value: &str) -> String {
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 pub struct PublishRepositoryInput {
+    /// Account or organization login; the signed-in user's own login creates it under the account.
     pub owner: String,
     pub name: String,
     pub description: String,
@@ -51,6 +53,7 @@ pub struct PublishRepositoryInput {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PublishRepositoryResult {
     pub full_name: String,
     pub html_url: String,

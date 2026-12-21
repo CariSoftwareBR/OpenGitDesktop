@@ -1,33 +1,10 @@
-export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string
-  toolCallId?: string
-  toolName?: string
-  /** Present on assistant turns that requested native tool calls (for multi-turn replay). */
-  toolCalls?: ToolCallRequest[]
-}
+import type { ToolCallRequest } from './generated/ToolCallRequest'
 
-export interface ToolCallRequest {
-  id: string
-  name: string
-  arguments: Record<string, string>
-}
-
-export interface ChatResponse {
-  content: string
-  toolCalls: ToolCallRequest[]
-}
-
-// Never-rejecting outcome for the tool-aware chat IPC channel — the renderer
-// needs the HTTP status code to decide whether to retry with the textual
-// tool-calling fallback, and thrown-error properties don't reliably survive
-// the IPC boundary.
-export interface ChatRequestOutcome {
-  ok: boolean
-  statusCode?: number
-  response?: ChatResponse
-  errorMessage?: string
-}
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { ChatMessage } from './generated/ChatMessage'
+export type { ChatRequestOutcome } from './generated/ChatRequestOutcome'
+export type { ChatResponse } from './generated/ChatResponse'
+export type { ToolCallRequest } from './generated/ToolCallRequest'
 
 export interface ToolParameterSchema {
   type: 'object'

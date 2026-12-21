@@ -25,7 +25,9 @@ const status: RepoStatus = {
   branch: 'main',
   ahead: 0,
   behind: 0,
-  upstream: 'origin/main'
+  upstream: 'origin/main',
+  mergeInProgress: false,
+  operation: null
 }
 
 beforeEach(() => {

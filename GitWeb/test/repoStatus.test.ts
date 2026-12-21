@@ -9,7 +9,9 @@ const base: RepoStatus = {
   branch: 'main',
   ahead: 1,
   behind: 0,
-  upstream: 'origin/main'
+  upstream: 'origin/main',
+  mergeInProgress: false,
+  operation: null
 }
 
 function copy(overrides: Partial<RepoStatus> = {}): RepoStatus {

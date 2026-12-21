@@ -42,6 +42,7 @@ pub const FS: char = '\x1f';
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GitResult {
     pub stdout: String,
     pub stderr: String,

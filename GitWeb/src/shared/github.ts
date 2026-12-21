@@ -1,260 +1,71 @@
+import type { Issue } from './generated/Issue'
+import type { PullRequestStatus } from './generated/PullRequestStatus'
+import type { RepositoryCollaborator } from './generated/RepositoryCollaborator'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { ActionVersions } from './generated/ActionVersions'
+export type { AddCollaboratorResult } from './generated/AddCollaboratorResult'
+export type { BranchRules } from './generated/BranchRules'
+export type { CheckFailure } from './generated/CheckFailure'
+export type { CiFailureReport } from './generated/CiFailureReport'
+export type { CreateIssueInput } from './generated/CreateIssueInput'
+export type { ForkInput } from './generated/ForkInput'
+export type { ForkResult } from './generated/ForkResult'
+export type { ForkSource } from './generated/ForkSource'
+export type { ForkedRepository } from './generated/ForkedRepository'
+export type { GitHubNotification } from './generated/GitHubNotification'
+export type { GitHubRepoSummary } from './generated/GitHubRepoSummary'
+export type { GitHubUser } from './generated/GitHubUser'
+export type { GitHubUserSearchResult } from './generated/GitHubUserSearchResult'
+export type { GitHubUserSuggestion } from './generated/GitHubUserSuggestion'
+export type { Issue } from './generated/Issue'
+export type { IssueFilters } from './generated/IssueFilters'
+export type { IssueList } from './generated/IssueList'
+export type { PublishRepositoryInput } from './generated/PublishRepositoryInput'
+export type { PublishRepositoryResult } from './generated/PublishRepositoryResult'
+export type { PullRequest } from './generated/PullRequest'
+export type { PullRequestCheck } from './generated/PullRequestCheck'
+export type { PullRequestComment } from './generated/PullRequestComment'
+export type { PullRequestFile } from './generated/PullRequestFile'
+export type { PullRequestReviewSummary } from './generated/PullRequestReviewSummary'
+export type { PullRequestSearchHit } from './generated/PullRequestSearchHit'
+export type { PullRequestStatus } from './generated/PullRequestStatus'
+export type { ReceivedInvitation } from './generated/ReceivedInvitation'
+export type { RepositoryCollaborator } from './generated/RepositoryCollaborator'
+export type { RepositoryCollaborators } from './generated/RepositoryCollaborators'
+export type { RepositoryInvitation } from './generated/RepositoryInvitation'
+export type { RepositoryOwner } from './generated/RepositoryOwner'
+export type { RepositorySearchResult } from './generated/RepositorySearchResult'
+export type { RepositoryStar } from './generated/RepositoryStar'
+export type { UpstreamStatus } from './generated/UpstreamStatus'
+export type { UpstreamSyncResult } from './generated/UpstreamSyncResult'
+export type { Workflow } from './generated/Workflow'
+export type { WorkflowCheck } from './generated/WorkflowCheck'
+export type { WorkflowDispatchForm } from './generated/WorkflowDispatchForm'
+export type { WorkflowDispatchInput } from './generated/WorkflowDispatchInput'
+export type { WorkflowJob } from './generated/WorkflowJob'
+export type { WorkflowRun } from './generated/WorkflowRun'
+export type { WorkflowRunPage } from './generated/WorkflowRunPage'
+export type { WorkflowStep } from './generated/WorkflowStep'
+
 // Shapes returned by the GitHub REST layer. The calls themselves run in the
 // backend (src-tauri/src/github) — the renderer only ever sees these
 // already-mapped objects, never a token.
 
-export interface GitHubUser {
-  login: string
-  name: string | null
-  avatarUrl: string
-}
-
-export interface GitHubRepoSummary {
-  fullName: string
-  name: string
-  owner: string
-  cloneUrl: string
-  private: boolean
-  /** Optional enrichments — older callers and the token flow may omit them. */
-  description?: string | null
-  language?: string | null
-  /** Last push (falls back to last update), ISO 8601. */
-  updatedAt?: string | null
-  fork?: boolean
-  archived?: boolean
-}
-
 export type RepositorySearchSort = 'best-match' | 'stars' | 'forks' | 'updated'
-
-/** A GitHub-wide repository search: how many matched, and the page that came back. */
-export interface RepositorySearchResult {
-  total: number
-  items: (GitHubRepoSummary & { stars: number; forks: number; htmlUrl: string })[]
-}
 
 export type PullRequestState = 'open' | 'closed' | 'all'
 
 export type MergeMethod = 'merge' | 'squash' | 'rebase'
 
-export interface PullRequest {
-  number: number
-  title: string
-  body: string | null
-  state: 'open' | 'closed'
-  draft: boolean
-  merged: boolean
-  headRef: string
-  headSha: string
-  /** Owner of the repository the head branch lives in — differs from the base's on PRs from forks. */
-  headOwner?: string | null
-  baseRef: string
-  /** Only the single-PR endpoint reports these; null from list results, and
-   *  null from GitHub itself while it is still computing the merge. */
-  mergeable: boolean | null
-  /** 'clean' | 'dirty' | 'blocked' | 'behind' | 'unstable' | 'draft' | 'unknown' */
-  mergeableState: string | null
-  authorLogin: string
-  htmlUrl: string
-  createdAt: string
-}
-
-/** A pull request as GitHub's search lists it: no branches, but its author and whether it was merged. */
-export interface PullRequestSearchHit {
-  number: number
-  title: string
-  state: 'open' | 'closed'
-  merged: boolean
-  draft: boolean
-  authorLogin: string
-  createdAt: string
-  htmlUrl: string
-}
-
-export interface PullRequestFile {
-  filename: string
-  status: string
-  additions: number
-  deletions: number
-  patch?: string
-}
-
-export interface PullRequestComment {
-  id: number
-  authorLogin: string
-  body: string
-  createdAt: string
-}
-
-export type IssueState = 'open' | 'closed'
+export type IssueState = Issue['state']
 /** Why an issue was closed: done, or won't be. */
 export type IssueCloseReason = 'completed' | 'not_planned'
-
-export interface Issue {
-  number: number
-  title: string
-  body: string | null
-  state: IssueState
-  stateReason: string | null
-  authorLogin: string
-  labels: string[]
-  assignees: string[]
-  comments: number
-  createdAt: string
-  htmlUrl: string
-}
-
-/** A page of issues; `more` when GitHub has others past it. */
-export interface IssueList {
-  issues: Issue[]
-  more: boolean
-}
-
-export interface IssueFilters {
-  state: IssueState | 'all'
-  /** Words to find in the title or body: any of them. */
-  terms?: string[]
-  /** Comma-separated label names, all required. */
-  labels?: string
-  assignee?: string
-  author?: string
-}
-
-export interface CreateIssueInput {
-  title: string
-  body?: string
-  labels?: string[]
-}
-
-/** One failed check on a commit, with what GitHub can say about why. */
-export interface CheckFailure {
-  name: string
-  url: string | null
-  /** The run's own title and summary, or a commit status's description. */
-  summary: string | null
-  /** Names of the job's steps that failed (GitHub Actions only). */
-  failedSteps: string[]
-  /** Errors the run pinned to files ("path:line message"). */
-  annotations: string[]
-  /** Up to how many more annotations there are than those listed (not read, or past the ones shown). */
-  annotationsLeftOut: number
-  /** The part of the job's log around the error (GitHub Actions only). */
-  logExcerpt: string | null
-  /** Why the log could not be read, when it was looked for. */
-  logError: string | null
-  /** Steps, annotations and log were not fetched: only the first few failures get them. */
-  detailsSkipped: boolean
-}
-
-export interface CiFailureReport {
-  /** The commit the checks ran on. */
-  sha: string
-  /** Checks still queued or running. */
-  pending: string[]
-  failures: CheckFailure[]
-  /** Checks on the commit beyond the pages read: a report with none failed is then not the whole story. */
-  unread: number
-  /** Why the check runs could not be read; the commit statuses are still reported. */
-  checksError: string | null
-  /** Why the commit statuses could not be read; the check runs are still reported. */
-  statusesError: string | null
-}
 
 /** Which runs the Actions tab lists: all of them, the failed ones, or those queued or running. */
 export type WorkflowRunFilter = 'all' | 'failure' | 'active'
 
 export const WORKFLOW_RUNS_PER_PAGE = 20
-
-/** One run of a GitHub Actions workflow. */
-export interface WorkflowRun {
-  id: number
-  /** The workflow's name ("CI"). */
-  workflow: string
-  /** What the run is about: the commit message's first line, or the pull request's title. */
-  title: string
-  number: number
-  attempt: number
-  /** What started it: push, pull_request, schedule, workflow_dispatch… */
-  event: string
-  /** 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending'. */
-  status: string
-  /** 'success' | 'failure' | 'cancelled' | 'skipped' | 'timed_out' | 'action_required' | …; null until it finishes. */
-  conclusion: string | null
-  branch: string | null
-  sha: string
-  actor: string | null
-  createdAt: string
-  /** When this attempt started: later than createdAt after a re-run. */
-  startedAt: string
-  updatedAt: string
-  url: string
-}
-
-export interface WorkflowRunPage {
-  /** Runs matching the filter, across every page. */
-  total: number
-  runs: WorkflowRun[]
-}
-
-export interface WorkflowStep {
-  number: number
-  name: string
-  status: string
-  conclusion: string | null
-  startedAt: string | null
-  completedAt: string | null
-}
-
-/** One job of a run, with its steps. */
-export interface WorkflowJob {
-  id: number
-  name: string
-  status: string
-  conclusion: string | null
-  startedAt: string | null
-  completedAt: string | null
-  url: string | null
-  steps: WorkflowStep[]
-}
-
-/** A workflow file the repository has on GitHub. */
-export interface Workflow {
-  id: number
-  name: string
-  /** `.github/workflows/build.yml` */
-  path: string
-  /** 'active' | 'disabled_manually' | 'disabled_inactivity' | …; only 'active' runs. */
-  state: string
-  url: string
-}
-
-/** One field the workflow asks for when run by hand (`on.workflow_dispatch.inputs`). */
-export interface WorkflowDispatchInput {
-  name: string
-  description: string | null
-  required: boolean
-  /** 'string' | 'boolean' | 'choice' | 'number' | 'environment' */
-  type: string
-  default: string | null
-  options: string[]
-}
-
-/** Whether a workflow can be run by hand on a branch, and what it asks for. */
-export interface WorkflowDispatchForm {
-  dispatchable: boolean
-  inputs: WorkflowDispatchInput[]
-}
-
-/** Whether a workflow file is well formed; `line` is 1-based when known. */
-export type WorkflowCheck = { ok: true } | { ok: false; message: string; line: number | null }
-
-/** The versions of a GitHub Action (the `uses:` of a workflow step), as GitHub has them now. */
-export interface ActionVersions {
-  /** owner/repo. */
-  action: string
-  /** Tag of the latest release, or null when it has none. */
-  latest: string | null
-  /** Major tags ("v7", "v6"…), newest first. */
-  majors: string[]
-}
 
 /** "actions/checkout@v4" or "github/codeql-action/init@v3" → "actions/checkout", "github/codeql-action"; null when it is not one. */
 export function actionRepository(uses: string): string | null {
@@ -263,50 +74,8 @@ export function actionRepository(uses: string): string | null {
   return owner && repo && /^[a-z\d-]+$/i.test(owner) && /^[\w.-]+$/.test(repo) ? `${owner}/${repo}` : null
 }
 
-/** A check run or a commit status on the PR's head commit, in one shape. */
-export interface PullRequestCheck {
-  name: string
-  /** 'queued' | 'in_progress' | 'completed' (commit statuses: 'pending' maps to 'in_progress'). */
-  status: string
-  /** 'success' | 'failure' | 'neutral' | 'skipped' | 'cancelled' | 'timed_out' | 'error' | …; null while running. */
-  conclusion: string | null
-  url: string | null
-}
-
-export interface PullRequestReviewSummary {
-  authorLogin: string
-  /** 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' */
-  state: string
-}
-
-/** What a branch demands before changes land on it (rulesets + classic protection). */
-export interface BranchRules {
-  /** Changes may only arrive through a pull request. */
-  requiresPullRequest: boolean
-  /** Null when neither rulesets nor protection could be read. */
-  requiredChecks: string[] | null
-  requiredApprovals: number | null
-}
-
 /** GraphQL's reviewDecision, with its "no review rule applies" null spelled out. */
-export type ReviewDecision = 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | 'NOT_REQUIRED'
-
-/** What decides whether a PR can be merged right now. */
-export interface PullRequestStatus {
-  pr: PullRequest
-  checks: PullRequestCheck[]
-  /** Set when the checks or statuses could not be read (e.g. a token without that permission). */
-  checksError: string | null
-  /** Latest review per reviewer. */
-  reviews: PullRequestReviewSummary[]
-  /** Set when the reviews could not be read — an empty list then means "unknown", not "no approvals". */
-  reviewsError: string | null
-  /** GitHub's own verdict on reviews, readable without admin; null when it could not be read. */
-  reviewDecision: ReviewDecision | null
-  /** From branch protection and rulesets on the base branch; null when unreadable. */
-  requiredChecks: string[] | null
-  requiredApprovals: number | null
-}
+export type ReviewDecision = NonNullable<PullRequestStatus['reviewDecision']>
 
 export interface CreatePullRequestInput {
   title: string
@@ -314,27 +83,6 @@ export interface CreatePullRequestInput {
   head: string
   base: string
   draft: boolean
-}
-
-/** Where a new repository can be created: the signed-in account or one of its organizations. */
-export interface RepositoryOwner {
-  login: string
-  kind: 'user' | 'org'
-  avatarUrl: string
-}
-
-export interface PublishRepositoryInput {
-  /** Account or organization login; the signed-in user's own login creates it under the account. */
-  owner: string
-  name: string
-  description: string
-  private: boolean
-}
-
-export interface PublishRepositoryResult {
-  fullName: string
-  htmlUrl: string
-  branch: string
 }
 
 /** Valid GitHub repository name: letters, digits, '.', '-', '_' (spaces become '-'). */
@@ -350,41 +98,6 @@ export function sanitizeRepositoryName(value: string): string {
 export const REPOSITORY_ROLES = ['read', 'triage', 'write', 'maintain', 'admin'] as const
 export type RepositoryRole = (typeof REPOSITORY_ROLES)[number]
 
-export interface RepositoryCollaborator {
-  login: string
-  avatarUrl: string
-  /** A standard role, or the name of a custom role defined by the organization. */
-  role: string
-  /** False when access only comes from the organization or a team, which this repository cannot take away. */
-  direct: boolean
-}
-
-export interface RepositoryInvitation {
-  id: number
-  /** Null when the invitation went to an e-mail address with no account behind it. */
-  login: string | null
-  avatarUrl: string | null
-  role: string
-  createdAt: string
-  expired: boolean
-}
-
-export interface RepositoryCollaborators {
-  /** As GitHub reports it: the remote URL can still name the owner from before a transfer or rename. */
-  ownerLogin: string
-  ownerKind: 'user' | 'org'
-  /** GitHub only lists collaborators to accounts with write access or higher. */
-  canView: boolean
-  canAdminister: boolean
-  collaborators: RepositoryCollaborator[]
-  invitations: RepositoryInvitation[]
-  /** Set when the invitations could not be read — an empty list then means "unknown", not "none". */
-  invitationsError: string | null
-}
-
-/** 201 means GitHub sent an invitation; 204 means access changed right away. */
-export type AddCollaboratorResult = { kind: 'invited'; invitation: RepositoryInvitation } | { kind: 'added' }
-
 /**
  * The login in whatever the user typed or pasted (`@octocat`, a profile URL),
  * or null when it cannot be one, such as an e-mail address. Underscores are
@@ -398,56 +111,6 @@ export function normalizeGitHubUsername(input: string): string | null {
     .replace(/\/+$/, '')
     .replace(/^@/, '')
   return /^[a-z\d](?:[a-z\d_-]{0,37}[a-z\d_])?$/i.test(login) ? login : null
-}
-
-/** An invitation the signed-in account received to join someone's repository. */
-export interface ReceivedInvitation {
-  id: number
-  repoFullName: string
-  /** The invitation's page on GitHub. */
-  htmlUrl: string
-  isPrivate: boolean
-  /** GitHub can leave this out, for instance when the account that invited was deleted. */
-  inviterLogin: string | null
-  inviterAvatarUrl: string | null
-  role: string
-  createdAt: string
-}
-
-/** An unread item from GitHub's notifications: a pull request, an issue, a mention, and so on. */
-export interface GitHubNotification {
-  id: string
-  /** GitHub's subject type, such as PullRequest or Issue. */
-  kind: string
-  /** Why GitHub notified this account, such as review_requested or mention. */
-  reason: string
-  title: string
-  repoFullName: string
-  htmlUrl: string
-  updatedAt: string
-}
-
-/** Someone starring a repository the signed-in account owns or works on through an organization. */
-export interface RepositoryStar {
-  repoFullName: string
-  login: string
-  avatarUrl: string
-  profileUrl: string
-  starredAt: string
-}
-
-/** One account offered while typing who to invite. */
-export interface GitHubUserSuggestion {
-  login: string
-  /** The profile name, when the person set one. It is what tells two similar logins apart. */
-  name: string | null
-  avatarUrl: string
-}
-
-/** A people search: how many accounts matched, and the few best of them that came back. */
-export interface GitHubUserSearchResult {
-  total: number
-  users: GitHubUserSuggestion[]
 }
 
 /** What to look up for the text in the field: the login in a pasted `@octocat` or URL, otherwise the words as typed. */
@@ -529,73 +192,3 @@ export function parseForkTarget(input: string): ForkTarget | null {
   }
 }
 
-export interface ForkSource {
-  owner: string
-  name: string
-  fullName: string
-  description: string | null
-  htmlUrl: string
-  cloneUrl: string
-  defaultBranch: string
-  stars: number
-  forks: number
-  private: boolean
-  archived: boolean
-  /** The repository is itself a fork of this one ("owner/repo"). */
-  parentFullName: string | null
-  /** The signed-in account can push here, so a fork is optional. */
-  canPush: boolean
-  /** The account owns it: GitHub does not fork a repository into its own owner. */
-  ownedByViewer: boolean
-  /** The signed-in account's login, the default owner of the fork. */
-  viewerLogin: string
-  /** A fork of it the account already has, under the account's login. */
-  existingFork: ForkedRepository | null
-}
-
-export interface ForkInput {
-  /** An organization to fork into; omitted, the fork goes to the account. */
-  organization?: string
-  /** Copy only the default branch, as github.com suggests. */
-  defaultBranchOnly: boolean
-}
-
-export interface ForkedRepository {
-  owner: string
-  name: string
-  fullName: string
-  cloneUrl: string
-  htmlUrl: string
-}
-
-export interface ForkResult extends ForkedRepository {
-  /** Clone URL of the original, to add as the `upstream` remote. */
-  upstreamCloneUrl: string
-  /** The original's default branch, the one `upstream` follows. */
-  upstreamDefaultBranch: string
-}
-
-/** Where a fork's clone stands against its original (the `upstream` remote). */
-export interface UpstreamStatus {
-  url: string
-  /** "owner/repo" when the URL is a GitHub one. */
-  fullName: string | null
-  /** The original's main branch, and the local branch kept in step with it. */
-  branch: string
-  /** Commits on the original's branch that the local one does not have yet. */
-  behind: number
-  /** Commits on the local branch that the original does not have. */
-  ahead: number
-  /** The local branch exists (a fork's clone has it; a stray remote may not). */
-  hasLocalBranch: boolean
-}
-
-export interface UpstreamSyncResult {
-  branch: string
-  /** How many of the original's commits came in. */
-  brought: number
-  /** The fork on GitHub (origin) got them too. */
-  pushed: boolean
-  /** Why sending them to origin failed; the local branch is updated anyway. */
-  pushError?: string
-}
