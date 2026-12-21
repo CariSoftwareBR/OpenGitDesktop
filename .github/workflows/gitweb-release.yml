@@ -118,6 +118,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Test (Rust)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
       # Uploads the installers and their signatures (from
       # TAURI_SIGNING_PRIVATE_KEY) straight to the release. Actions
       # artifacts are deliberately not used: they count against a storage quota.
@@ -188,7 +191,7 @@ jobs:
             if [[ -z "${NOTES}" ]]; then
               echo "- Release ${TAG} (sem commits de produto listados desde a tag anterior)."
             else
-              echo "${NOTES}"
+              echo "${NOTES// \[skip release\]/}"
             fi
             echo ""
             echo "---"

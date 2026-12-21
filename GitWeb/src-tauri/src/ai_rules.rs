@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::ctx::Ctx;
 use crate::error::AppResult;
 use crate::git::{cwd_arg, history::read_branch_and_head, read};
-use crate::github::pull_request_base;
+use crate::github::{client::GitHub, pull_request_base};
 use crate::ipc::{blocking, Args};
 use crate::{msg, settings};
 
@@ -40,6 +40,11 @@ async fn current_branch(cwd: &Path) -> AppResult<Option<String>> {
 
 /// Refuses a call of the assistant's that would change a protected branch.
 pub async fn assert_allowed(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<()> {
+    check(ctx, channel, args, |host| GitHub::new(ctx, host)).await
+}
+
+/// `github`: the GitHub of a host, which the tests answer for.
+pub async fn check(ctx: &Ctx, channel: &str, args: &Args<'_>, github: impl FnOnce(&str) -> GitHub) -> AppResult<()> {
     let dir = ctx.user_data.clone();
     let settings = blocking(move || settings::get_settings(&dir)).await;
     let patterns = settings.get("aiProtectedBranches").map(settings::sanitize_branch_list).unwrap_or_default();
@@ -59,7 +64,7 @@ pub async fn assert_allowed(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppRes
         }
         "git:merge" | "git:revertCommit" => touched.extend(current_branch(&cwd_arg(args, 1)?).await?),
         "git:commit" => touched.extend(current_branch(&cwd_arg(args, 2)?).await?),
-        "github:mergePullRequest" => touched.push(pull_request_base(ctx, args).await?),
+        "github:mergePullRequest" => touched.push(pull_request_base(&github(&args.get::<String>(0)?), args).await?),
         "git:deleteIntegratedBranches" => {
             let mut names: Vec<String> = args.get(1)?;
             names.retain(|name| is_protected_branch(name.strip_prefix("origin/").unwrap_or(name), &patterns) || is_protected_branch(name, &patterns));

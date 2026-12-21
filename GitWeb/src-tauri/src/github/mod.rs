@@ -27,9 +27,8 @@ use crate::ipc::{json, Args};
 use client::GitHub;
 
 /// The branch the pull request of a `github:mergePullRequest` call lands on.
-pub async fn pull_request_base(ctx: &Ctx, args: &Args<'_>) -> AppResult<String> {
-    let gh = GitHub::new(ctx, &args.get::<String>(0)?);
-    Ok(pulls::get_pull_request(&gh, &args.get::<String>(1)?, &args.get::<String>(2)?, args.get(3)?).await?.base_ref)
+pub async fn pull_request_base(gh: &GitHub, args: &Args<'_>) -> AppResult<String> {
+    Ok(pulls::get_pull_request(gh, &args.get::<String>(1)?, &args.get::<String>(2)?, args.get(3)?).await?.base_ref)
 }
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Option<Value>> {
