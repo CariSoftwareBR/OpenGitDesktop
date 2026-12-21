@@ -30,7 +30,6 @@ demo:
 client:
   title: "A complete Git client. AI optional."
   lead: "It runs the Git already installed on your system. Stage, commit, branch, resolve conflicts and handle pull requests without opening the terminal, and without touching the assistant if you would rather not."
-  tabs: "App screens"
   open: "Open the full-size image"
   views:
     - { id: "changes", name: "Changes", text: "+/− per file, stage by hunk, and a commit message drafted by the AI when you want one.", alt: "Changes screen with staged and unstaged files and the diff of the selected file" }
@@ -46,7 +45,7 @@ client:
 assistant:
   title: "Ask. Approve. Done."
   lead: "Gitin, the assistant, works like a side branch: it prepares the work, and only what you approve reaches your repo."
-  demo_alt: "Asking the assistant to create a branch, approving it, then browsing the history and pull requests"
+  shot_alt: "The assistant asking for approval before creating a branch, beside the diff of the open file"
   points:
     - { name: "Asks before it acts", text: "Branches, commits, PRs and tags: every change waits for your OK. Reading the repo does not." }
     - { name: "Finds things by topic", text: "Searches the history and the pull requests by what they are about." }
