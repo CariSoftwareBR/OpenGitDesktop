@@ -1,0 +1,86 @@
+title: "OpenGitDesktop: el cliente Git que trabaja contigo"
+description: "Un cliente Git de verdad con un asistente de IA que ejecuta acciones reales en tu repo, solo después de que apruebas. Gratis y de código abierto, para Windows, macOS y Linux."
+skip: "Ir al contenido"
+languages: "Idioma"
+nav: { client: "Cliente Git", assistant: "Asistente", install: "Instalar" }
+hero:
+  title: "El cliente Git que trabaja contigo, no en tu lugar."
+  lead: "Un cliente Git de verdad con un asistente de IA que ejecuta acciones reales en tu repo, solo después de que apruebas."
+  download: "Descargar"
+  windows: "Descargar para Windows"
+  macos: "Descargar para macOS"
+  linux: "Descargar para Linux"
+  github: "Ver en GitHub"
+  note: "Gratis y de código abierto. Windows, macOS y Linux."
+demo:
+  label: "Demostración interactiva del paso de aprobación"
+  hint: "Pruébalo. Nada se ejecuta sin tu OK."
+  ask: "Crea una rama, haz el commit y abre el PR"
+  question: "¿Puedo seguir con esto? Échale un vistazo y me dices."
+  approve: "Adelante"
+  refuse: "Ahora no"
+  steps:
+    - { title: "Crear rama “feature/login”", key: "Desde", value: "(HEAD actual)" }
+    - { title: "Commit “feat: sign-in”", key: "Archivos", value: "3 en stage" }
+    - { title: "Abrir pull request", key: "Destino", value: "feature/login → main" }
+  done: { title: "Pull request abierto.", text: "Tres acciones, tres aprobaciones tuyas.", again: "Ejecutar de nuevo" }
+  refused: { title: "Vale, me detengo aquí.", text: "Este paso no se ejecutó. Tu repo sigue como estaba.", again: "Pregúntame otra vez" }
+  waiting: "esperando tu OK"
+  pr: "Pull request hacia main, listo para revisión"
+client:
+  title: "Un cliente Git completo. IA opcional."
+  lead: "Usa el Git que ya tienes instalado en tu sistema. Prepara el stage, haz commits, crea ramas, resuelve conflictos y gestiona los pull requests sin abrir la terminal, y sin tocar el asistente si lo prefieres."
+  tabs: "Pantallas de la app"
+  open: "Abrir la imagen a tamaño completo"
+  views:
+    - { id: "changes", name: "Cambios", text: "+/− por archivo, stage por trozo y un mensaje de commit redactado por la IA cuando lo quieras.", alt: "Pantalla de Cambios con archivos dentro y fuera del stage y el diff del archivo seleccionado" }
+    - { id: "history", name: "Historial", text: "Un grafo de todas las ramas, autoría línea a línea y tags de release.", alt: "Pantalla de Historial con el grafo de ramas y los detalles de un commit" }
+    - { id: "pull-requests", name: "Pull Requests", text: "El panel de merge avisa de los conflictos. Revisa, comenta y fusiona desde la app.", alt: "Pantalla de Pull Requests con un pull request listo para fusionar" }
+    - { id: "stash", name: "Stash", text: "Guarda un trabajo y recupéralo, viendo lo que contiene antes de aplicarlo.", alt: "Pantalla de Stash con tres stashes guardados y el diff del primero" }
+    - { id: "dashboard", name: "Panel", text: "Volumen de código, los archivos que más cambian y la salud de cada rama.", alt: "Pantalla del Panel con la actividad de commits, las líneas cambiadas y los archivos más modificados" }
+  facts:
+    - { name: "Tus claves se quedan contigo", text: "Los tokens de GitHub y las claves de IA se cifran con una clave guardada por el sistema operativo. Nunca se escriben en el repo." }
+    - { name: "GitHub y GitHub Enterprise", text: "Entra desde el navegador o con un token de acceso personal. El mismo inicio de sesión sirve para clone, fetch, pull y push." }
+    - { name: "Sync guiado", text: "Merge, rebase visual, fetch, pull y push, con la app indicando qué necesita tu rama a continuación." }
+    - { name: "Cómodo de mirar", text: "Temas oscuro, claro y de alto contraste que siguen a tu sistema. En español, inglés y portugués." }
+assistant:
+  title: "Pide. Aprueba. Listo."
+  lead: "Gitin, el asistente, funciona como una rama lateral: prepara el trabajo, y solo lo que apruebas llega a tu repo."
+  demo_alt: "Pidiendo al asistente que cree una rama, aprobando la acción y recorriendo el historial y los pull requests"
+  points:
+    - { name: "Pregunta antes de actuar", text: "Ramas, commits, PRs y tags: cada cambio espera tu OK. Leer el repo, no." }
+    - { name: "Encuentra por tema", text: "Busca en el historial y en los pull requests según de qué tratan." }
+    - { name: "Siempre a mano", text: "Vive en el borde de la app. Sácalo o fíjalo junto a tu trabajo." }
+  providers_title: "Usa tu IA, o ninguna"
+  providers:
+    - { name: "Con clave de API", list: "OpenAI, Claude, OpenRouter o cualquier servicio compatible con OpenAI" }
+    - { name: "En tu equipo", list: "Ollama, LM Studio" }
+    - { name: "Sin clave de API", list: "Claude Code, Codex, opencode, Cursor, GitHub Copilot o Antigravity, si ya tienes alguno instalado" }
+install:
+  title: "Instálalo"
+  lead: "Instaladores listos, nada que compilar. Solo necesitas tener Git en tu sistema."
+  latest: "Última versión:"
+  downloads:
+    - { name: "Windows 10 y 11", detail: "Instalador x64, sin permisos de administrador", asset: "_x64-setup.exe", ext: ".exe" }
+    - { name: "macOS, Apple Silicon", detail: "M1 o más nuevo", asset: "_aarch64.dmg", ext: ".dmg" }
+    - { name: "macOS, Intel", detail: "x64", asset: "_x64.dmg", ext: ".dmg" }
+    - { name: "Debian, Ubuntu, Mint", detail: "Paquete x64", asset: "_amd64.deb", ext: ".deb" }
+    - { name: "Otros Linux", detail: "x64, un solo archivo", asset: "_amd64.AppImage", ext: ".AppImage" }
+  agent_title: "O pídeselo a tu agente de código"
+  agent_text: "Pega esto en Claude Code, Codex, Cursor o cualquier otro."
+  agent_prompt: "Instala esta app:"
+  terminal_title: "O usa la terminal"
+  copy: "Copiar"
+  copied: "Copiado"
+  notes_title: "Conviene saber"
+  notes:
+    - "La app aún no tiene firma de código. Windows puede mostrar un aviso de SmartScreen: elige Más información y luego Ejecutar de todas formas."
+    - "En Windows y Linux la app se actualiza sola. En macOS, por ahora, instalas cada versión nueva a mano."
+  guide: "Guía de instalación completa"
+close:
+  title: "Abre el repo. Pide el siguiente paso. Aprueba. Envía."
+footer:
+  readme: "README.es.md"
+  links: { readme: "Documentación", contributing: "Cómo contribuir", security: "Seguridad", license: "Licencia GPLv2", coffee: "Invítame a un café" }
+  made: "Hecho por"
+  trademarks: "Los nombres de terceros aparecen solo para mostrar con qué herramientas funciona la app y pertenecen a sus respectivos dueños. OpenGitDesktop es un proyecto independiente, sin vínculo, patrocinio ni respaldo de ninguno de ellos."

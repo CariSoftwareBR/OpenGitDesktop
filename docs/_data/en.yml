@@ -1,0 +1,86 @@
+title: "OpenGitDesktop: the Git client that works with you"
+description: "A real Git client with an AI assistant that runs real actions on your repo, only after you approve. Free and open source, for Windows, macOS and Linux."
+skip: "Skip to content"
+languages: "Language"
+nav: { client: "Git client", assistant: "Assistant", install: "Install" }
+hero:
+  title: "The Git client that works with you, not instead of you."
+  lead: "A real Git client with an AI assistant that runs real actions on your repo, only after you approve."
+  download: "Download"
+  windows: "Download for Windows"
+  macos: "Download for macOS"
+  linux: "Download for Linux"
+  github: "View on GitHub"
+  note: "Free and open source. Windows, macOS and Linux."
+demo:
+  label: "Interactive demo of the approval step"
+  hint: "Try it. Nothing runs until you say so."
+  ask: "Create a branch, commit and open the PR"
+  question: "Can I go ahead with this? Take a look and tell me."
+  approve: "Go ahead"
+  refuse: "Not now"
+  steps:
+    - { title: "Create branch “feature/login”", key: "From", value: "(current HEAD)" }
+    - { title: "Commit “feat: sign-in”", key: "Files", value: "3 staged" }
+    - { title: "Open pull request", key: "Into", value: "feature/login → main" }
+  done: { title: "Pull request open.", text: "Three actions, three approvals from you.", again: "Run it again" }
+  refused: { title: "Okay, I stopped here.", text: "This step did not run. Your repo stays as it was.", again: "Ask me again" }
+  waiting: "waiting for your OK"
+  pr: "Pull request into main, ready for review"
+client:
+  title: "A complete Git client. AI optional."
+  lead: "It runs the Git already installed on your system. Stage, commit, branch, resolve conflicts and handle pull requests without opening the terminal, and without touching the assistant if you would rather not."
+  tabs: "App screens"
+  open: "Open the full-size image"
+  views:
+    - { id: "changes", name: "Changes", text: "+/− per file, stage by hunk, and a commit message drafted by the AI when you want one.", alt: "Changes screen with staged and unstaged files and the diff of the selected file" }
+    - { id: "history", name: "History", text: "A graph of every branch, line-by-line authorship and release tags.", alt: "History screen with the branch graph and the details of a commit" }
+    - { id: "pull-requests", name: "Pull Requests", text: "A merge box that flags conflicts. Review, comment and merge from the app.", alt: "Pull Requests screen with a pull request ready to merge" }
+    - { id: "stash", name: "Stash", text: "Put work aside and bring it back, seeing what is inside before you apply it.", alt: "Stash screen with three saved stashes and the diff of the first one" }
+    - { id: "dashboard", name: "Dashboard", text: "Code volume, the files that change most and the health of every branch.", alt: "Dashboard screen with commit activity, changed lines and the most changed files" }
+  facts:
+    - { name: "Your keys stay with you", text: "GitHub tokens and AI keys are encrypted with a key kept by your operating system. They are never written to the repo." }
+    - { name: "GitHub and GitHub Enterprise", text: "Sign in through the browser or with a personal access token. The same login covers clone, fetch, pull and push." }
+    - { name: "Guided sync", text: "Merge, visual rebase, fetch, pull and push, with the app telling you what your branch needs next." }
+    - { name: "Comfortable to look at", text: "Dark, light and high contrast themes that follow your system. In English, Portuguese and Spanish." }
+assistant:
+  title: "Ask. Approve. Done."
+  lead: "Gitin, the assistant, works like a side branch: it prepares the work, and only what you approve reaches your repo."
+  demo_alt: "Asking the assistant to create a branch, approving it, then browsing the history and pull requests"
+  points:
+    - { name: "Asks before it acts", text: "Branches, commits, PRs and tags: every change waits for your OK. Reading the repo does not." }
+    - { name: "Finds things by topic", text: "Searches the history and the pull requests by what they are about." }
+    - { name: "Always at hand", text: "Lives on the edge of the app. Pull it out or pin it beside your work." }
+  providers_title: "Bring your own AI, or none"
+  providers:
+    - { name: "With an API key", list: "OpenAI, Claude, OpenRouter, or any OpenAI-compatible service" }
+    - { name: "On your machine", list: "Ollama, LM Studio" }
+    - { name: "No API key", list: "Claude Code, Codex, opencode, Cursor, GitHub Copilot or Antigravity, if you already have one installed" }
+install:
+  title: "Install it"
+  lead: "Ready-made installers, nothing to compile. All you need is Git on your system."
+  latest: "Latest version:"
+  downloads:
+    - { name: "Windows 10 and 11", detail: "x64 installer, no admin rights", asset: "_x64-setup.exe", ext: ".exe" }
+    - { name: "macOS, Apple Silicon", detail: "M1 or newer", asset: "_aarch64.dmg", ext: ".dmg" }
+    - { name: "macOS, Intel", detail: "x64", asset: "_x64.dmg", ext: ".dmg" }
+    - { name: "Debian, Ubuntu, Mint", detail: "x64 package", asset: "_amd64.deb", ext: ".deb" }
+    - { name: "Other Linux", detail: "x64, a single file", asset: "_amd64.AppImage", ext: ".AppImage" }
+  agent_title: "Or ask your coding agent"
+  agent_text: "Paste this into Claude Code, Codex, Cursor or any other."
+  agent_prompt: "Install this app:"
+  terminal_title: "Or use the terminal"
+  copy: "Copy"
+  copied: "Copied"
+  notes_title: "Good to know"
+  notes:
+    - "The app is not code-signed yet. Windows may show a SmartScreen warning: choose More info, then Run anyway."
+    - "On Windows and Linux the app updates itself. On macOS, for now, you install each new version by hand."
+  guide: "Full install guide"
+close:
+  title: "Open the repo. Ask for the next step. Approve. Push."
+footer:
+  readme: "README.md"
+  links: { readme: "Documentation", contributing: "Contributing", security: "Security", license: "GPLv2 license", coffee: "Buy me a coffee" }
+  made: "Made by"
+  trademarks: "Third-party names appear only to show which tools the app works with, and belong to their respective owners. OpenGitDesktop is an independent project, not affiliated with, sponsored or endorsed by any of them."
