@@ -20,15 +20,28 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 # unsafe-headers: lets httpFetch drop the Origin header the plugin adds.
-tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
 tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 aes-gcm = "0.10"
 base64 = "0.22"
 getrandom = "0.2"
 trash = "5"
+tokio = { version = "1", features = ["process", "io-util", "time", "sync", "macros", "rt-multi-thread", "fs"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "charset", "stream"] }
+regex = "1"
+url = "2"
+futures-util = "0.3"
+tokio-util = "0.7"
+time = { version = "0.3", features = ["parsing"] }
+# NFD for the accent folding of the history search (already in the tree through url).
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
+# Workflow files (on: workflow_dispatch inputs, and the check before saving one).
+serde_yaml_ng = "0.10"
+
+[dev-dependencies]
+# Writes the TypeScript twins of the IPC types (src/shared/generated) on `cargo test`.
+ts-rs = "11"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
@@ -42,6 +55,16 @@ libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+# The logins the Electron build saved (see secrets.rs): its password in the
+# Secret Service. Already under keyring.
+dbus-secret-service = { version = "4", features = ["crypto-rust"] }
+
+# Chromium's AES-128-CBC, what Electron sealed logins with on Linux and macOS.
+# Already in the lockfile.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+cbc = "0.1"
+hmac = "0.12"
+sha1 = "0.10"
 
 [profile.release]
 codegen-units = 1

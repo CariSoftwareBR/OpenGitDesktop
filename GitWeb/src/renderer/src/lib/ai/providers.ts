@@ -1,5 +1,6 @@
 import type { ResolvedAiConfig } from '../../../../shared/ai'
-import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../../../../shared/aiChat'
+import type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../../../../shared/aiChat'
+import { allTranslations } from '../../../../shared/i18n'
 
 export type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolCallRequest, ToolDefinition } from '../../../../shared/aiChat'
 
@@ -13,22 +14,29 @@ function unwrapIpcError(err: unknown): Error {
   return stripped === err.message ? err : new Error(stripped)
 }
 
-// The actual HTTP calls run in the main process (Chromium net.fetch, no CORS)
-// — see main/aiProxy.ts and main/httpFetch.ts. This module is just the
-// IPC-calling façade the rest of the renderer already imports from.
+// The actual HTTP calls run in the backend (no CORS) — see
+// src-tauri/src/ai/proxy.rs. This module is just the IPC-calling façade the
+// rest of the renderer already imports from.
 export async function sendChatRequest(
   config: ResolvedAiConfig,
   apiKey: string,
   messages: ChatMessage[],
   tools: ToolDefinition[] = [],
-  requestId?: string,
-  options?: AiRequestOptions
+  requestId?: string
 ): Promise<ChatResponse> {
   try {
-    return await window.api.ai.sendChatRequest(config, apiKey, messages, tools, requestId, options)
+    return await window.api.ai.sendChatRequest(config, apiKey, messages, tools, requestId)
   } catch (err) {
     throw unwrapIpcError(err)
   }
+}
+
+/**
+ * Whether an answer carries the placeholder the backend put where it masked
+ * sensitive content: written into a file, it would replace the real value.
+ */
+export function hasMaskedContent(text: string): boolean {
+  return allTranslations((messages) => messages.main.ai.sensitiveOmitted).some((placeholder) => text.includes(placeholder))
 }
 
 export async function listModels(config: ResolvedAiConfig, apiKey: string): Promise<string[]> {

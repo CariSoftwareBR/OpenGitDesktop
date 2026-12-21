@@ -39,7 +39,7 @@ import type {
   WorktreeInfo
 } from '../shared/git'
 import type { AiSettings, DetectedHarness, ResolvedAiConfig } from '../shared/ai'
-import type { AiRequestOptions, ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
+import type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../shared/aiChat'
 import type { AppSettings } from '../shared/settings'
 import type { BaseFolderCheck } from '../shared/baseFolder'
 import type { HistorySearchResult } from '../shared/historySearch'
@@ -179,7 +179,8 @@ export interface Api {
     getIdentity: (cwd: string) => Promise<{ local: GitIdentity; global: GitIdentity }>
     setIdentity: (cwd: string, scope: 'local' | 'global', values: { name?: string; email?: string }) => Promise<void>
 
-    listFiles: (cwd: string, pattern?: string) => Promise<string[]>
+    /** `literal`: `pattern` is a path, not a glob (file[1].txt does not match file1.txt). */
+    listFiles: (cwd: string, pattern?: string, literal?: boolean) => Promise<string[]>
     readFileForAgent: (cwd: string, path: string) => Promise<string>
 
     fetch: (cwd: string) => Promise<void>
@@ -229,7 +230,8 @@ export interface Api {
     undoUnpublishedCommit: (cwd: string, expectedHash: string) => Promise<void>
   }
   fs: {
-    readRepoFile: (cwd: string, path: string) => Promise<string>
+    /** `maxBytes`: only the head of the file, for a preview. */
+    readRepoFile: (cwd: string, path: string, maxBytes?: number) => Promise<string>
     writeRepoFile: (cwd: string, path: string, content: string) => Promise<void>
     resolveRepoPath: (cwd: string, path: string) => Promise<string>
     pathExists: (fullPath: string) => Promise<boolean>
@@ -431,8 +433,7 @@ export interface Api {
       apiKey: string,
       messages: ChatMessage[],
       tools?: ToolDefinition[],
-      requestId?: string,
-      options?: AiRequestOptions
+      requestId?: string
     ) => Promise<ChatResponse>
     listModels: (config: ResolvedAiConfig, apiKey: string) => Promise<string[]>
     abortChatRequest: (requestId: string) => Promise<void>

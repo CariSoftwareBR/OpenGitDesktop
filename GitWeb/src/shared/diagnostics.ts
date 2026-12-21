@@ -35,27 +35,6 @@ export interface DiagnosticCheck {
   fix: { id: DiagnosticFixId; command: string } | null
 }
 
-/** Below this, the app still works, but some screens lose features (safe.directory handling, newer status fields). */
-export const MIN_RECOMMENDED_GIT: [number, number] = [2, 36]
-
-/** `git version 2.47.1.windows.1` → [2, 47, 1]. */
-export function parseGitVersion(output: string): [number, number, number] | null {
-  const match = /git version (\d+)\.(\d+)(?:\.(\d+))?/.exec(output)
-  if (!match) return null
-  return [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)]
-}
-
-export function isGitVersionAtLeast(version: [number, number, number], min: [number, number]): boolean {
-  return version[0] > min[0] || (version[0] === min[0] && version[1] >= min[1])
-}
-
-/** `git@host:…` and `ssh://…` remotes go through the ssh client; https ones do not. */
-export function isSshRemote(url: string | null): boolean {
-  if (!url) return false
-  const trimmed = url.trim()
-  return /^ssh:\/\//i.test(trimmed) || /^[^/\\:@\s]+@[^/\\:\s]+:(?!\/\/)/.test(trimmed)
-}
-
 /** Order that reads top-down: the essentials first, the optional integrations after. */
 export const DIAGNOSTIC_ORDER: DiagnosticId[] = ['git', 'identity', 'safeDirectory', 'longPaths', 'lfs', 'ssh', 'credentialHelper', 'github']
 

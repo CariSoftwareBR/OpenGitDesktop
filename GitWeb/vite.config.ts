@@ -13,16 +13,6 @@ function buildCommit(): string {
   }
 }
 
-/**
- * The backend (src/main) is Node code that now runs in the Tauri webview:
- * its Node built-ins resolve to src/tauri/node, which does the same over the
- * Rust commands in src-tauri. The tests keep running it on real Node.
- */
-const nodeShim = (name: string, file: string) => ({
-  find: new RegExp(`^(node:)?${name}$`),
-  replacement: resolve(__dirname, 'src/tauri/node', file)
-})
-
 export default defineConfig({
   root: 'src/renderer',
   base: './',
@@ -32,28 +22,17 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@renderer', replacement: resolve(__dirname, 'src/renderer/src') },
-      { find: '@backend', replacement: resolve(__dirname, 'src/tauri/bootstrap.ts') },
-      nodeShim('fs/promises', 'fs.ts'),
-      nodeShim('fs', 'fs.ts'),
-      nodeShim('path', 'path.ts'),
-      nodeShim('os', 'os.ts'),
-      nodeShim('child_process', 'childProcess.ts'),
-      nodeShim('crypto', 'crypto.ts')
+      { find: '@backend', replacement: resolve(__dirname, 'src/tauri/bootstrap.ts') }
     ]
   },
   define: {
-    // A production build replaces `process.env` with `{}`. The backend runs in
-    // this page and hands process.env to git and the AI CLIs: without the real
-    // one they started with no environment at all (no USERPROFILE, so git could
-    // not find ~/.gitconfig). runtime.ts fills it in before the backend loads.
-    'process.env': 'globalThis.process.env',
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     __BUILD_COMMIT__: JSON.stringify(buildCommit())
   },
   build: {
     outDir: resolve(__dirname, 'out/renderer'),
     emptyOutDir: true,
-    // Top-level await starts the backend before the UI (src/renderer/src/boot.ts).
+    // Top-level await installs window.api before the UI (src/renderer/src/boot.ts).
     target: 'es2022'
   },
   plugins: [react(), tailwindcss()]

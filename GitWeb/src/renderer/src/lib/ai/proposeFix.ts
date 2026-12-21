@@ -1,11 +1,12 @@
 import type { InvestigationFinding } from './commitInvestigation'
 import {
+  proposeFixMaskedContentError,
   proposeFixNoContentError,
   proposeFixPrompt,
   proposeFixUserMessage,
   type AiLanguage
 } from '../../../../shared/aiPrompts'
-import { sendChatRequest } from './providers'
+import { hasMaskedContent, sendChatRequest } from './providers'
 import { unifiedPreview } from '../../../../shared/patch'
 import type { ResolvedAiConfig } from '../../../../shared/ai'
 
@@ -28,10 +29,7 @@ export async function proposeFileFix(input: {
       }
     ],
     [],
-    input.requestId,
-    // The answer becomes the file's new content: masking would write the
-    // placeholder over a real value.
-    { keepContent: true }
+    input.requestId
   )
 
   const raw = response.content.trim().replace(/^```json\s*|```$/gim, '')
@@ -39,6 +37,11 @@ export async function proposeFileFix(input: {
   const parsed = JSON.parse(objectText) as { content?: unknown }
   if (typeof parsed.content !== 'string' || !parsed.content) {
     throw new Error(proposeFixNoContentError(input.language))
+  }
+  // Sensitive lines go to the AI masked: the answer becomes the file's new
+  // content, where the placeholder would replace the real value.
+  if (hasMaskedContent(parsed.content)) {
+    throw new Error(proposeFixMaskedContentError(input.language))
   }
   return {
     content: parsed.content,
