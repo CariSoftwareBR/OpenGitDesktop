@@ -153,6 +153,10 @@ const ptBR = {
       `A resposta de ${origin} passou de ${megabytes} MB e foi interrompida.`
   },
   ai: {
+    protectedBranchBlocked: (branch: string) =>
+      `${branch} está protegida nas regras da IA (Configurações › Ações da IA): o assistente não pode commitar, enviar, fazer merge nem reescrever commits nela. Crie outra branch e troque para ela antes.`,
+    protectedBranchDeleteBlocked: (branches: string) =>
+      `Protegida nas regras da IA (Configurações › Ações da IA), não pode ser apagada pelo assistente: ${branches}. Tire essas branches da lista.`,
     sensitiveOmitted: '[conteúdo sensível omitido pelo OpenGitDesktop]',
     localBaseUrlRequired: 'Configure a URL base para o provedor local nas configurações de IA.',
     invalidBaseUrl: (url: string) => `A URL base "${url}" é inválida: use um endereço http:// ou https:// nas configurações de IA.`,
@@ -376,6 +380,10 @@ const en: MainMessages = {
     bodyTooLarge: (origin, megabytes) => `The response from ${origin} went past ${megabytes} MB and was stopped.`
   },
   ai: {
+    protectedBranchBlocked: (branch) =>
+      `${branch} is protected in the AI rules (Settings › AI actions): the assistant cannot commit, push, merge into or rewrite commits on it. Create another branch and switch to it first.`,
+    protectedBranchDeleteBlocked: (branches) =>
+      `Protected in the AI rules (Settings › AI actions), the assistant cannot delete: ${branches}. Leave these branches out of the list.`,
     sensitiveOmitted: '[sensitive content omitted by OpenGitDesktop]',
     localBaseUrlRequired: 'Set the base URL for the local provider in the AI settings.',
     invalidBaseUrl: (url) => `The base URL "${url}" is invalid: use an http:// or https:// address in the AI settings.`,
@@ -596,6 +604,10 @@ const es: MainMessages = {
     bodyTooLarge: (origin, megabytes) => `La respuesta de ${origin} superó ${megabytes} MB y se interrumpió.`
   },
   ai: {
+    protectedBranchBlocked: (branch) =>
+      `${branch} está protegida en las reglas de la IA (Configuración › Acciones de la IA): el asistente no puede hacer commit, push, merge ni reescribir commits en ella. Crea otra rama y cambia a ella antes.`,
+    protectedBranchDeleteBlocked: (branches) =>
+      `Protegida en las reglas de la IA (Configuración › Acciones de la IA), el asistente no puede borrarla: ${branches}. Deja esas ramas fuera de la lista.`,
     sensitiveOmitted: '[contenido sensible omitido por OpenGitDesktop]',
     localBaseUrlRequired: 'Configura la URL base del proveedor local en la configuración de IA.',
     invalidBaseUrl: (url) => `La URL base "${url}" no es válida: usa una dirección http:// o https:// en la configuración de IA.`,

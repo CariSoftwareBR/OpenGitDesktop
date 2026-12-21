@@ -1,5 +1,6 @@
 mod ai;
 mod ai_action_log;
+mod ai_rules;
 mod app;
 mod app_data;
 mod credentials;

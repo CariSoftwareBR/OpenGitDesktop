@@ -1021,6 +1021,7 @@ function installBrowserApiStub(): void {
   }
 
   window.api = api
+  window.assistantApi = api
   document.documentElement.dataset.browserPreview = 'true'
   console.info('[OpenGitDesktop] Browser preview stub active — Git/AI IPC is mocked.')
 }

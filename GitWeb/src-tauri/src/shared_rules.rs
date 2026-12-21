@@ -23,12 +23,16 @@ fn expand_joins(value: &Value) -> Value {
 }
 
 fn rule(name: &str, input: &Value) -> Value {
-    use crate::{identity, remote, sensitive, settings};
+    use crate::{ai_rules, identity, remote, sensitive, settings};
     let input = &expand_joins(input);
     let text = || input.as_str().unwrap_or_default();
     match name {
         "isValidEmail" => json!(identity::is_valid_email(text())),
         "isValidName" => json!(identity::is_valid_name(text())),
+        "isProtectedBranch" => {
+            let patterns: Vec<String> = serde_json::from_value(input[1].clone()).unwrap();
+            json!(ai_rules::is_protected_branch(input[0].as_str().unwrap_or_default(), &patterns))
+        }
         "sanitizeBranchList" => json!(settings::sanitize_branch_list(input)),
         "sanitizeHexColor" => settings::sanitize_hex_color(input),
         "normalizeMaxDiffChars" => json!(settings::normalize_max_diff_chars(Some(input))),

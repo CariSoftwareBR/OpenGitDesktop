@@ -1,5 +1,15 @@
 {
   "_comment": "Rules of the backend (src-tauri, Rust): src-tauri/src/shared_rules.rs runs every case. test/sharedRules.test.ts runs the cases of the rules the UI (src/shared, TypeScript) applies too: change one of those in one language and these fail until the other matches.",
+  "isProtectedBranch": [
+    [["main", ["main"]], true],
+    [["Main", ["main"]], false],
+    [["main2", ["main"]], false],
+    [["release/1.0", ["main", "release/*"]], true],
+    [["release", ["release/*"]], false],
+    [["feature", ["*"]], true],
+    [["", ["*"]], false],
+    [["main", []], false]
+  ],
   "isValidEmail": [
     ["ana@example.com", true],
     ["  ana@example.com  ", true],
