@@ -1,39 +1,20 @@
+import type { DiagnosticCheck } from './generated/DiagnosticCheck'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { DiagnosticCheck } from './generated/DiagnosticCheck'
+
 // Environment checks shown in Settings › Diagnóstico. Main runs them and
 // returns plain data; the renderer owns every word shown for them.
 
-export type DiagnosticId = 'git' | 'identity' | 'longPaths' | 'safeDirectory' | 'lfs' | 'ssh' | 'credentialHelper' | 'github'
+export type DiagnosticId = DiagnosticCheck['id']
 
-export type DiagnosticStatus = 'ok' | 'warn' | 'error' | 'info'
+export type DiagnosticStatus = DiagnosticCheck['status']
 
 /** Fixes main knows how to run; the renderer can only name one of these, never send a command. */
-export type DiagnosticFixId = 'enableLongPaths' | 'trustRepository'
+export type DiagnosticFixId = NonNullable<DiagnosticCheck['fix']>['id']
 
 /** Why a check landed where it did, for the text the renderer picks. */
-export type DiagnosticReason =
-  | 'ok'
-  | 'notFound'
-  | 'outdated'
-  | 'missingName'
-  | 'missingEmail'
-  | 'missingBoth'
-  | 'disabled'
-  | 'dubiousOwnership'
-  | 'usedButMissing'
-  | 'notInstalled'
-  | 'notConfigured'
-  | 'notSignedIn'
-  | 'tokenInvalid'
-  | 'missingRepoScope'
-  | 'unreachable'
-
-export interface DiagnosticCheck {
-  id: DiagnosticId
-  status: DiagnosticStatus
-  reason: DiagnosticReason
-  /** A value worth showing as-is: a version, a login, a helper name. */
-  value: string | null
-  fix: { id: DiagnosticFixId; command: string } | null
-}
+export type DiagnosticReason = DiagnosticCheck['reason']
 
 /** Order that reads top-down: the essentials first, the optional integrations after. */
 export const DIAGNOSTIC_ORDER: DiagnosticId[] = ['git', 'identity', 'safeDirectory', 'longPaths', 'lfs', 'ssh', 'credentialHelper', 'github']

@@ -48,27 +48,34 @@ static NO_HISTORY_AT_HEAD: LazyLock<Regex> = LazyLock::new(|| {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchInfo {
     pub name: String,
     pub is_current: bool,
-    /// Folder of another worktree that has this branch checked out.
+    /// Folder of another worktree that has this branch checked out. Git refuses
+    /// to check out (or delete) it here, so the branch is opened there instead.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub worktree_path: Option<String>,
     /// That worktree's folder no longer exists: `git worktree prune` frees the branch.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub worktree_missing: Option<bool>,
 }
 
 /// One entry of `git worktree list`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorktreeInfo {
     pub path: String,
     /// Short branch name; None on a detached HEAD (or bare).
     pub branch: Option<String>,
     pub head: String,
+    /// The repository's original folder; the others are linked worktrees.
     pub is_main: bool,
     pub locked: bool,
+    /// Its folder is gone; `git worktree prune` removes the leftover entry.
     pub missing: bool,
     /// The folder open in the app; left false by [`parse_worktree_list`].
     pub is_current: bool,
@@ -94,6 +101,7 @@ impl SwitchBranchResult {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitSummary {
     pub hash: String,
     pub short_hash: String,
@@ -105,6 +113,7 @@ pub struct CommitSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitDetails {
     #[serde(flatten)]
     pub commit: CommitSummary,
@@ -113,10 +122,12 @@ pub struct CommitDetails {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitFile {
     pub status: String,
     /// A rename's or copy's previous name.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub old_path: Option<String>,
     /// For a rename or copy, the new name.
     pub path: String,
@@ -124,25 +135,35 @@ pub struct CommitFile {
 
 /// A ref pointing at a commit: kind is "head", "local", "remote" or "tag".
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitRef {
+    /// Short name: "main", "origin/main", "v1.2.0", or "HEAD" when detached.
     pub name: String,
+    #[cfg_attr(test, ts(type = "'head' | 'local' | 'remote' | 'tag'"))]
     pub kind: &'static str,
+    /// The local branch HEAD points at.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub current: Option<bool>,
 }
 
+/// A commit of the History graph: every branch, remote and tag, newest first.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GraphCommit {
     #[serde(flatten)]
     pub commit: CommitSummary,
     pub parents: Vec<String>,
     pub refs: Vec<CommitRef>,
-    /// Left out when the repository has no remote.
+    /// Not reachable from any remote-tracking ref: never pushed. Left out when
+    /// the repository has no remote.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub unpublished: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitStats {
     pub additions: u64,
     pub deletions: u64,
@@ -158,6 +179,7 @@ pub struct CommitSummaryWithStats {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FileTimelineEntry {
     #[serde(flatten)]
     pub commit: CommitSummary,
@@ -166,6 +188,7 @@ pub struct FileTimelineEntry {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitFileStat {
     pub path: String,
     pub status: String,
@@ -176,6 +199,7 @@ pub struct CommitFileStat {
 
 /// Commits on `head` that `base` does not have, newest first.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitRange {
     pub commits: Vec<CommitSummary>,
     /// Full count: `commits` is capped.
@@ -184,17 +208,22 @@ pub struct CommitRange {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BlameCommit {
     pub hash: String,
     pub short_hash: String,
     pub author_name: String,
+    /// ISO date of the authoring.
     pub date: String,
     pub summary: String,
+    /// Lines not committed yet (the all-zero hash git uses for the working tree).
     pub uncommitted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BlameLine {
+    /// 1-based line number in the blamed version.
     pub line: u64,
     pub content: String,
     pub hash: String,
@@ -202,14 +231,18 @@ pub struct BlameLine {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FileBlame {
     pub path: String,
+    /// The revision blamed, or null for the working tree.
     pub rev: Option<String>,
     pub lines: Vec<BlameLine>,
     /// By hash, in the order they first appear.
     #[serde(serialize_with = "by_hash")]
+    #[cfg_attr(test, ts(as = "std::collections::HashMap<String, BlameCommit>"))]
     pub commits: Vec<BlameCommit>,
     pub total_lines: usize,
+    /// Only the first lines were kept (very large files).
     pub truncated: bool,
 }
 
@@ -219,6 +252,7 @@ fn by_hash<S: Serializer>(commits: &[BlameCommit], serializer: S) -> Result<S::O
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct TagInfo {
     pub name: String,
     /// Commit the tag points at (peeled for annotated tags).
@@ -232,16 +266,21 @@ pub struct TagInfo {
 
 /// One step of a reorganization: action is pick, reword, squash, fixup or drop.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RebaseStep {
     pub hash: String,
+    #[cfg_attr(test, ts(type = "'pick' | 'reword' | 'squash' | 'fixup' | 'drop'"))]
     pub action: String,
+    /// New message for reword; optional combined message for squash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub message: Option<String>,
 }
 
 /// Why a plan does not fit the local commits.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum RebasePlanProblem {
     Unknown { hash: String },
     Ambiguous { hash: String },
@@ -254,6 +293,7 @@ pub enum RebasePlanProblem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum LocalRebaseBlock {
     Detached,
     Dirty,
@@ -281,6 +321,7 @@ impl LocalRebaseBlock {
 /// The commits the app lets the user reorganize: those of the current branch
 /// that no remote has yet, so a reorganization never rewrites shared history.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LocalRebaseInfo {
     pub branch: Option<String>,
     pub head: Option<String>,
@@ -293,16 +334,21 @@ pub struct LocalRebaseInfo {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct LocalRebaseResult {
     pub new_head: String,
+    /// Commits on the branch after the reorganization (from the base).
     pub commit_count: u64,
 }
 
+/// One local branch at a glance — when it last moved and how it sits against its upstream.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchOverview {
     pub name: String,
     pub is_current: bool,
+    /// Committer date of the tip, ISO 8601.
     pub date: String,
     pub subject: String,
     pub upstream: Option<String>,
@@ -313,6 +359,7 @@ pub struct BranchOverview {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ChurnPoint {
     pub date: String,
     pub additions: u64,
@@ -320,6 +367,7 @@ pub struct ChurnPoint {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FileHotspot {
     pub path: String,
     pub commits: u64,
@@ -327,7 +375,9 @@ pub struct FileHotspot {
     pub deletions: u64,
 }
 
+/// Line churn of a period: one point per commit plus the files touched most often.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoChurn {
     pub commits: Vec<ChurnPoint>,
     pub hotspots: Vec<FileHotspot>,
@@ -337,6 +387,7 @@ pub struct RepoChurn {
 /// One commit search_history found, and why.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct HistorySearchHit {
     pub commit: CommitSummary,
     /// The commit message mentions a term.
@@ -347,6 +398,7 @@ pub struct HistorySearchHit {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct HistorySearchResult {
     pub terms: Vec<String>,
     /// Folders (ending in "/") and files whose names match a term: the paths searched.

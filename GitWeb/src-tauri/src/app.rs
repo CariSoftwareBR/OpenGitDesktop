@@ -24,16 +24,23 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// What the About view shows, sent on `app:update-status` at every change.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "state", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum UpdateStatus {
     Idle,
-    Disabled { reason: Msg },
+    Disabled {
+        #[cfg_attr(test, ts(as = "String"))]
+        reason: Msg,
+    },
     Checking,
     Available { version: String, release_name: Option<String>, release_notes: Option<String> },
     NotAvailable { version: String },
     Downloading { percent: f64, bytes_per_second: f64, transferred: u64, total: u64, version: String, release_notes: Option<String> },
     Downloaded { version: String, release_notes: Option<String> },
     /// A translated message or the updater's own words.
-    Error { message: Value },
+    Error {
+        #[cfg_attr(test, ts(as = "String"))]
+        message: Value,
+    },
 }
 
 impl UpdateStatus {

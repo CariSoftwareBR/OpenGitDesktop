@@ -41,6 +41,7 @@ const DEVICE_FLOW_SCOPE: &str = "repo workflow";
 /// ask for and where to take the access away afterwards.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct OAuthAppInfo {
     pub client_id: String,
     pub scopes: Vec<String>,
@@ -95,7 +96,7 @@ fn js_number_of(value: Option<&Value>) -> f64 {
 /// A random version-4 UUID: the flow's id is all the UI holds.
 fn random_uuid() -> AppResult<String> {
     let mut bytes = [0u8; 16];
-    getrandom::getrandom(&mut bytes).map_err(|err| AppError::raw(err.to_string()))?;
+    getrandom::fill(&mut bytes).map_err(|err| AppError::raw(err.to_string()))?;
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
@@ -109,11 +110,13 @@ fn json_request(url: String, body: Value) -> Request {
 /// What the UI may know about a flow in progress: the code, the link, and the id.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DeviceFlowStart {
     pub flow_id: String,
     pub user_code: String,
     pub verification_uri: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub verification_uri_complete: Option<String>,
 }
 
@@ -154,11 +157,15 @@ pub async fn start_device_flow(host: &str, origin: &str) -> AppResult<DeviceFlow
 /// gets only the account.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DeviceFlowPollResult {
+    #[cfg_attr(test, ts(type = "'success' | 'expired' | 'denied' | 'cancelled' | 'error'"))]
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub user: Option<GitHubUser>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub error_message: Option<Value>,
 }
 

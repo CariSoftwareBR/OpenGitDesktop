@@ -33,15 +33,19 @@ const RENAME_RETRY: Duration = Duration::from_millis(300);
 const SCAN_DEPTH: usize = 4;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Skipped {
     pub path: String,
+    #[cfg_attr(test, ts(type = "'noRemote' | 'unknownOwner' | 'targetExists' | 'ownerFolderIsRepo' | 'hasWorktrees'"))]
     pub reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub target: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ReorganizePlan {
     pub root: String,
     /// Scanning inside a repository would move its nested folders around.
@@ -49,43 +53,58 @@ pub struct ReorganizePlan {
     /// In the order they have to run.
     pub moves: Vec<RepoMove>,
     pub already_organized: usize,
+    #[cfg_attr(test, ts(inline))]
     pub skipped: Vec<Skipped>,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Failed {
     pub from: String,
     pub to: String,
+    /// `stranded`: couldn't finish or undo the move; `detail` says where the repository is now.
+    /// `ownerFolderIsRepo`: `detail` is the repository occupying the account folder.
+    #[cfg_attr(test, ts(type = "'inUse' | 'targetExists' | 'ownerFolderIsRepo' | 'planChanged' | 'stranded' | 'other'"))]
     pub reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub detail: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Suspect {
     pub from: String,
     pub to: String,
+    /// What the check after the move found wrong in the new folder.
+    #[cfg_attr(test, ts(type = "'leftBehind' | 'notRepository' | 'headChanged' | 'remoteChanged' | 'statusFails'"))]
     pub problem: &'static str,
     /// Text, or a catalog message the UI renders.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub detail: Option<Value>,
 }
 
 #[derive(Debug, Default, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Applied {
     pub moved: Vec<RepoMove>,
+    #[cfg_attr(test, ts(inline))]
     pub failed: Vec<Failed>,
+    #[cfg_attr(test, ts(inline))]
     pub suspect: Vec<Suspect>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ReorganizeResult {
     #[serde(flatten)]
     pub applied: Applied,
     pub recent: RecentReposData,
     /// The folders moved, but the list of recents couldn't be updated.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub recent_error: Option<String>,
 }
 

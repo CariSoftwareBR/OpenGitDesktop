@@ -58,6 +58,7 @@ async fn read_job_log(gh: &GitHub, owner: &str, repo: &str, job_id: u64, token: 
 /// One failed check on a commit, with what GitHub can say about why.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CheckFailure {
     pub name: String,
     pub url: Option<String>,
@@ -72,6 +73,7 @@ pub struct CheckFailure {
     /// The part of the job's log around the error (GitHub Actions only).
     pub log_excerpt: Option<String>,
     /// Why the log could not be read, when it was looked for.
+    #[cfg_attr(test, ts(as = "Option<String>"))]
     pub log_error: Option<Value>,
     /// Steps, annotations and log were not fetched: only the first few failures get them.
     pub details_skipped: bool,
@@ -169,6 +171,7 @@ async fn describe_failed_run(gh: &GitHub, owner: &str, repo: &str, run: &ApiChec
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CiFailureReport {
     /// The commit the checks ran on.
     pub sha: String,
@@ -178,8 +181,10 @@ pub struct CiFailureReport {
     /// Checks on the commit beyond the pages read: a report with none failed is then not the whole story.
     pub unread: u64,
     /// Why the check runs could not be read; the commit statuses are still reported.
+    #[cfg_attr(test, ts(as = "Option<String>"))]
     pub checks_error: Option<Value>,
     /// Why the commit statuses could not be read; the check runs are still reported.
+    #[cfg_attr(test, ts(as = "Option<String>"))]
     pub statuses_error: Option<Value>,
 }
 
@@ -262,6 +267,7 @@ struct ApiWorkflowRun {
 /// One run of a GitHub Actions workflow.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkflowRun {
     pub id: u64,
     /// The workflow's name ("CI").
@@ -270,8 +276,11 @@ pub struct WorkflowRun {
     pub title: String,
     pub number: u64,
     pub attempt: u64,
+    /// What started it: push, pull_request, schedule, workflow_dispatch…
     pub event: String,
+    /// 'queued' | 'in_progress' | 'completed' | 'waiting' | 'requested' | 'pending'.
     pub status: String,
+    /// 'success' | 'failure' | 'cancelled' | 'skipped' | 'timed_out' | 'action_required' | …; null until it finishes.
     pub conclusion: Option<String>,
     pub branch: Option<String>,
     pub sha: String,
@@ -304,6 +313,7 @@ fn to_workflow_run(run: ApiWorkflowRun) -> WorkflowRun {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkflowRunPage {
     /// Runs matching the filter, across every page.
     pub total: u64,
@@ -374,6 +384,7 @@ pub async fn get_workflow_run(gh: &GitHub, owner: &str, repo: &str, run_id: u64)
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkflowStep {
     pub number: u64,
     pub name: String,
@@ -386,6 +397,7 @@ pub struct WorkflowStep {
 /// One job of a run, with its steps.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkflowJob {
     pub id: u64,
     pub name: String,
@@ -467,6 +479,7 @@ pub async fn cancel_workflow_run(gh: &GitHub, owner: &str, repo: &str, run_id: u
 
 /// A workflow file the repository has on GitHub.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Workflow {
     pub id: u64,
     pub name: String,
@@ -497,6 +510,7 @@ pub async fn list_workflows(gh: &GitHub, owner: &str, repo: &str) -> AppResult<V
 
 /// The versions of a GitHub Action (the `uses:` of a workflow step), as GitHub has them now.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ActionVersions {
     /// owner/repo.
     pub action: String,

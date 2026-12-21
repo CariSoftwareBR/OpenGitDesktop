@@ -155,11 +155,11 @@ interface RepoState {
   /** Keeps one path of a case collision (agents.md / AGENTS.md); `source` picks the content. */
   resolveCaseCollision: (keepPath: string, source: string) => Promise<boolean>
   /** `expected`: the commit an approval card showed; main stages its paths and commits only if nothing moved. */
-  commitChanges: (summary: string, description: string, expected?: CommitTarget) => Promise<void>
+  commitChanges: (summary: string, description: string, expected?: CommitTarget, api?: Window['api']) => Promise<void>
   /** Creates the repo on GitHub, sets origin and pushes; null (with `error` set) on failure. */
   publishRepository: (input: PublishRepositoryInput) => Promise<PublishRepositoryResult | null>
   /** With `expectedHash`, refuses unless HEAD is still that commit and unpublished. */
-  undoLastCommit: (expectedHash?: string) => Promise<void>
+  undoLastCommit: (expectedHash?: string, api?: Window['api']) => Promise<void>
   amendCommit: (summary?: string, description?: string) => Promise<void>
   applyHunk: (path: string, hunkIndex: number, action: 'stage' | 'unstage' | 'discard') => Promise<void>
   fetchRecentRepo: (path: string) => Promise<void>
@@ -202,7 +202,8 @@ interface RepoState {
   forcePush: () => Promise<void>
   dismissForcePush: () => void
   createBranch: (name: string, checkout: boolean, from?: string) => Promise<void>
-  mergeBranch: (branchName: string) => Promise<void>
+  /** `api`, here and in the actions the assistant also runs: its tools pass window.assistantApi. */
+  mergeBranch: (branchName: string, api?: Window['api']) => Promise<void>
   /** Brings origin/<base> into <head> locally (GitHub's "Update branch"), switching to <head> first. */
   integrateBaseIntoBranch: (head: string, base: string) => Promise<void>
   revertCommit: (hash: string) => Promise<void>
@@ -212,7 +213,7 @@ interface RepoState {
    * drops the commit it stopped on once resolving left it empty). git's result
    * as is: it can stop again on new conflicts. null when the call failed.
    */
-  continueOperation: (skip?: boolean) => Promise<GitResult | null>
+  continueOperation: (skip?: boolean, api?: Window['api']) => Promise<GitResult | null>
   sync: () => Promise<void>
   pushStash: (message: string) => Promise<void>
   /** hash: the stash commit the user picked; refused if ref no longer names it. */
@@ -232,7 +233,7 @@ interface RepoState {
   setRebasePlannerOpen: (open: boolean) => void
   createTag: (name: string, ref: string, message?: string) => Promise<boolean>
   pushTag: (name: string) => Promise<boolean>
-  runLocalRebase: (steps: RebaseStep[], expectedHead: string) => Promise<number | null>
+  runLocalRebase: (steps: RebaseStep[], expectedHead: string, api?: Window['api']) => Promise<number | null>
   clearError: () => void
   setError: (message: string | null) => void
 }
@@ -919,7 +920,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  commitChanges: async (summary: string, description: string, expected?: CommitTarget) => {
+  commitChanges: async (summary: string, description: string, expected?: CommitTarget, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
@@ -936,7 +937,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       }
 
       const generation = repoOpenGeneration
-      await window.api.git.commit(summary, description, currentRepoPath, expected)
+      await api.git.commit(summary, description, currentRepoPath, expected)
       set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
 
@@ -946,7 +947,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         const status = await window.api.git.status(currentRepoPath)
         if (status.branch) {
           try {
-            await window.api.git.push(currentRepoPath, status.branch, !status.upstream)
+            await api.git.push(currentRepoPath, status.branch, !status.upstream)
             set({ lastFetchedAt: Date.now() })
             await Promise.all([get().refreshStatus(), get().refreshBranches()])
           } catch (err) {
@@ -964,13 +965,13 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  undoLastCommit: async (expectedHash?: string) => {
+  undoLastCommit: async (expectedHash?: string, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
-      if (expectedHash) await window.api.git.undoUnpublishedCommit(currentRepoPath, expectedHash)
-      else await window.api.git.resetSoftHead(currentRepoPath)
+      if (expectedHash) await api.git.undoUnpublishedCommit(currentRepoPath, expectedHash)
+      else await api.git.resetSoftHead(currentRepoPath)
       set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
     } catch (err) {
@@ -1273,12 +1274,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  mergeBranch: async (branchName: string) => {
+  mergeBranch: async (branchName: string, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
-      const result = await window.api.git.merge(branchName, currentRepoPath)
+      const result = await api.git.merge(branchName, currentRepoPath)
       await Promise.all([get().refreshStatus(), get().refreshLog()])
       const hasConflicts = get().status?.entries.some(isConflicted)
       if (result.exitCode !== 0 && !hasConflicts) {
@@ -1341,12 +1342,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     set({ view: 'changes' })
   },
 
-  continueOperation: async (skip = false) => {
+  continueOperation: async (skip = false, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return null
     set({ isBusy: true, error: null })
     try {
-      const result = await window.api.git.continueOperation(currentRepoPath, skip)
+      const result = await api.git.continueOperation(currentRepoPath, skip)
       set({ selectedFile: null, diffText: '', conflictContent: null })
       await Promise.all([get().refreshStatus(), get().refreshLog(), get().refreshBranches()])
       return result
@@ -1692,12 +1693,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  runLocalRebase: async (steps, expectedHead) => {
+  runLocalRebase: async (steps, expectedHead, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return null
     set({ isBusy: true, error: null })
     try {
-      const result = await window.api.git.runLocalRebase(currentRepoPath, steps, expectedHead)
+      const result = await api.git.runLocalRebase(currentRepoPath, steps, expectedHead)
       selectCommitSeq++
       set({ selectedCommit: null, commitDiffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])

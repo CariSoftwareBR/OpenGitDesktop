@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RemoteInfo {
     pub host: String,
     pub api_base: String,
@@ -81,6 +82,7 @@ pub fn next_page_url(link: Option<&str>) -> Option<String> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ParsedRemote {
     pub host: String,
     pub owner: String,

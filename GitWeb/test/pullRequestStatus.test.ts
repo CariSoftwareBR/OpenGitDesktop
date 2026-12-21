@@ -16,6 +16,7 @@ describe('formatPullRequestStatus', () => {
       merged: false,
       headRef: 'feature',
       headSha: 'abc1234def',
+      headOwner: null,
       baseRef: 'main',
       mergeable: false,
       mergeableState: 'blocked',

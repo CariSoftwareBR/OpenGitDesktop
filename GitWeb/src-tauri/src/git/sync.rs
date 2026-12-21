@@ -46,8 +46,10 @@ fn assert_safe_clone_url(url: &str) -> AppResult<()> {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CloneProgress {
     pub destination: String,
+    #[cfg_attr(test, ts(type = "'counting' | 'compressing' | 'receiving' | 'resolving' | 'checkingOut'"))]
     pub phase: &'static str,
     pub percent: u64,
     pub objects: u64,
@@ -58,7 +60,9 @@ pub struct CloneProgress {
     pub rate: Option<String>,
 }
 
+/// Cancelling is a normal outcome, not an error — real failures still throw.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CloneOutcome {
     pub status: &'static str,
 }
@@ -258,26 +262,36 @@ pub async fn cancel_clone(destination: &str) {
 
 // --- A fork's upstream ----------------------------------------------------------
 
+/// Where a fork's clone stands against its original (the `upstream` remote).
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct UpstreamStatus {
     pub url: String,
     /// "owner/repo" when the URL is a GitHub one.
     pub full_name: Option<String>,
     /// The original's main branch, and the local branch kept in step with it.
     pub branch: String,
+    /// Commits on the original's branch that the local one does not have yet.
     pub behind: u64,
+    /// Commits on the local branch that the original does not have.
     pub ahead: u64,
+    /// The local branch exists (a fork's clone has it; a stray remote may not).
     pub has_local_branch: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct UpstreamSyncResult {
     pub branch: String,
+    /// How many of the original's commits came in.
     pub brought: u64,
+    /// The fork on GitHub (origin) got them too.
     pub pushed: bool,
+    /// Why sending them to origin failed; the local branch is updated anyway.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub push_error: Option<String>,
 }
 
@@ -643,6 +657,7 @@ async fn compare_with_default(cwd: &Path, current_branch: Option<&str>, local_re
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct LastCommit {
     pub date: String,
     pub subject: String,
@@ -662,20 +677,33 @@ async fn read_last_commit(cwd: &Path) -> AppResult<Option<LastCommit>> {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoUpdateStatus {
+    /// HEAD's subject and committer date (ISO) — the row's "last activity".
+    #[cfg_attr(test, ts(inline))]
     pub last_commit: Option<LastCommit>,
+    /// Branch currently checked out, or null when detached / no commits yet.
     pub branch: Option<String>,
+    /// Remote default branch name without the `origin/` prefix ('main', 'master', …).
     pub default_branch: Option<String>,
+    /// HEAD..origin/<default> — the headline "N commits behind main" number.
     pub behind_default: u64,
+    /// origin/<default>..HEAD
     pub ahead_of_default: u64,
     pub has_local_default: bool,
+    /// <default>..origin/<default> — what a fast-forward would actually bring in.
     pub local_default_behind: u64,
+    /// origin/<default>..<default> — non-zero means the local default diverged.
     pub local_default_ahead: u64,
+    /// Current branch vs its own upstream (kept from the previous behaviour).
     pub ahead: u64,
     pub behind: u64,
     pub local_changes: usize,
+    /// True when the local default branch can be advanced by a pure fast-forward.
     pub can_fast_forward: bool,
+    #[cfg_attr(test, ts(type = "'upToDate' | 'behind' | 'diverged' | 'noRemote' | 'noDefaultBranch' | 'failed'"))]
     pub state: &'static str,
+    #[cfg_attr(test, ts(as = "String"))]
     pub message: Value,
 }
 
@@ -763,28 +791,36 @@ pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppRe
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchIntegration {
     /// "feature/x" for a local branch, "origin/feature/x" for a remote one.
     pub name: String,
     /// A remote-tracking branch with no local branch of the same name.
     pub remote_only: bool,
     pub is_current: bool,
+    /// Upstream of a local branch ("origin/feature/x"), or null when it was never published.
     pub upstream: Option<String>,
     /// The upstream is configured but no longer exists on the remote.
     pub upstream_gone: bool,
+    /// Commits on the branch that are not reachable from the base.
     pub ahead: u64,
+    /// Commits on the base that the branch does not have.
     pub behind: u64,
+    /// Short hash of the branch tip — enough to recreate it after a delete.
     pub tip: String,
     pub last_commit_date: String,
     pub last_commit_summary: String,
+    #[cfg_attr(test, ts(type = "'merged' | 'equivalent' | 'unmerged'"))]
     pub state: &'static str,
     /// For 'equivalent': the base commit that carries the same changes.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub equivalent_commit: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchIntegrationReport {
     /// The ref everything was compared against, e.g. "origin/main" or "main".
     pub base: String,
@@ -1044,25 +1080,34 @@ const ALWAYS_PROTECTED_BRANCHES: [&str; 2] = ["main", "master"];
 const DELETE_CHECK_COMMIT_LIMIT: u32 = 10;
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MissingCommit {
     pub hash: String,
     pub date: String,
     pub summary: String,
 }
 
+/// What deleting one local branch would lose, checked against the base before asking.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchDeleteCheck {
+    /// The ref the branch was compared against, e.g. "origin/main".
     pub base: String,
     pub branch: BranchIntegration,
+    /// For 'unmerged': the commits missing from the base, newest first (capped).
+    #[cfg_attr(test, ts(inline))]
     pub missing_commits: Vec<MissingCommit>,
     /// Commits on neither the base nor the branch's upstream: what a delete
-    /// would lose. None without an upstream.
+    /// would actually lose. Null when there is no upstream (never published, or
+    /// deleted on the remote): then every missing commit lives only here.
     pub local_only: Option<i64>,
-    /// Commits only origin/<name> has. None when the branch does not track
-    /// origin/<same name>.
+    /// Commits on origin/<name> that are on neither the base nor the local
+    /// branch: what deleting the remote branch too would lose. Null when the
+    /// branch does not track origin/<same name> (or it is gone there).
     pub remote_only: Option<i64>,
-    /// The origin/<name> commit remote_only was counted at.
+    /// The origin/<name> commit remoteOnly was counted at: the remote delete
+    /// only goes ahead while origin still has it.
     pub remote_tip: Option<String>,
 }
 
@@ -1155,14 +1200,17 @@ async fn delete_branch_at_tip(cwd: &Path, name: &str, expected_tip: &str) -> App
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BranchDeletionResult {
     pub name: String,
     pub deleted: bool,
     /// Tip before the delete, for `git branch <name> <tip>` if it was a mistake.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub tip: Option<String>,
     /// Why it was refused or failed.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub reason: Option<Value>,
 }
 
@@ -1229,8 +1277,11 @@ pub async fn delete_integrated_branches(ctx: &Ctx, cwd: &Path, names: &[String],
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoUpdateResult {
+    #[cfg_attr(test, ts(type = "'updated' | 'alreadyUpToDate' | 'skippedDirty' | 'skippedDiverged' | 'skippedNoDefault' | 'failed'"))]
     pub outcome: &'static str,
+    #[cfg_attr(test, ts(as = "String"))]
     pub message: Value,
     pub commits_pulled: u64,
 }
@@ -1410,6 +1461,7 @@ fn config_env() -> HashMap<String, String> {
 }
 
 #[derive(Debug, Default, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GitIdentity {
     pub name: Option<String>,
     pub email: Option<String>,
@@ -1575,10 +1627,12 @@ async fn read_email_with_origin(cwd: &Path) -> AppResult<Option<OriginRecord>> {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoIdentity {
     pub name: Option<String>,
     pub email: Option<String>,
     /// 'local' | 'profile' | 'global' | 'other' | 'none'
+    #[cfg_attr(test, ts(type = "'local' | 'profile' | 'global' | 'other' | 'none'"))]
     pub source: &'static str,
     /// The profile whose include file supplied the e-mail, when source is 'profile'.
     pub profile_id: Option<String>,
@@ -1608,8 +1662,10 @@ pub async fn get_repo_identity(ctx: &Ctx, cwd: &Path) -> AppResult<RepoIdentity>
 }
 
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct IdentityOverview {
     pub global: GitIdentity,
+    #[cfg_attr(test, ts(as = "Vec<crate::identity::IdentityProfile>"))]
     pub profiles: Value,
     /// Only when a repository path was given.
     pub repo: Option<RepoIdentity>,

@@ -51,7 +51,12 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> Reply {
 }
 
 #[tauri::command]
-pub async fn ipc(app: AppHandle, channel: String, args: Vec<Value>) -> Reply {
+pub async fn ipc(app: AppHandle, channel: String, args: Vec<Value>, by_assistant: Option<bool>) -> Reply {
     let ctx = Ctx::new(app.clone(), crate::user_data_dir(&app).map_err(AppError::raw)?);
-    route(&ctx, &channel, &Args(&args)).await
+    let args = Args(&args);
+    // The calls of the assistant's tools (window.assistantApi).
+    if by_assistant == Some(true) {
+        crate::ai_rules::assert_allowed(&ctx, &channel, &args).await?;
+    }
+    route(&ctx, &channel, &args).await
 }

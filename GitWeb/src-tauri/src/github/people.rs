@@ -36,6 +36,7 @@ struct ApiInvitation {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepositoryInvitation {
     pub id: u64,
     /// Null when the invitation went to an e-mail address with no account behind it.
@@ -56,6 +57,7 @@ fn to_invitation(invitation: ApiInvitation) -> RepositoryInvitation {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepositoryCollaborator {
     pub login: String,
     pub avatar_url: String,
@@ -67,9 +69,11 @@ pub struct RepositoryCollaborator {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepositoryCollaborators {
     /// As GitHub reports it: the remote URL can still name the owner from before a transfer or rename.
     pub owner_login: String,
+    #[cfg_attr(test, ts(type = "'user' | 'org'"))]
     pub owner_kind: &'static str,
     /// GitHub only lists collaborators to accounts with write access or higher.
     pub can_view: bool,
@@ -77,6 +81,7 @@ pub struct RepositoryCollaborators {
     pub collaborators: Vec<RepositoryCollaborator>,
     pub invitations: Vec<RepositoryInvitation>,
     /// Set when the invitations could not be read: an empty list then means "unknown", not "none".
+    #[cfg_attr(test, ts(as = "Option<String>"))]
     pub invitations_error: Option<Value>,
 }
 
@@ -157,6 +162,7 @@ const USER_SEARCH_LIMIT: u64 = 8;
 /// One account offered while typing who to invite.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GitHubUserSuggestion {
     pub login: String,
     /// The profile name, when the person set one. It is what tells two similar logins apart.
@@ -166,6 +172,7 @@ pub struct GitHubUserSuggestion {
 
 /// A people search: how many accounts matched, and the few best of them that came back.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GitHubUserSearchResult {
     pub total: u64,
     pub users: Vec<GitHubUserSuggestion>,
@@ -240,6 +247,7 @@ pub async fn get_user(gh: &GitHub, login: &str) -> AppResult<Option<GitHubUserSu
 /// 201 means GitHub sent an invitation; 204 means access changed right away.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum AddCollaboratorResult {
     Invited { invitation: RepositoryInvitation },
     Added,

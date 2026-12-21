@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs'
+import { join } from 'path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_APP_SETTINGS } from '../src/shared/settings'
 
@@ -5,12 +7,32 @@ import { DEFAULT_APP_SETTINGS } from '../src/shared/settings'
 // protected-branch checks touch before they refuse.
 const api = {
   github: { getPullRequest: vi.fn() },
-  git: { remoteUrl: vi.fn(async () => 'https://github.com/acme/site.git'), branchIntegration: vi.fn(), branches: vi.fn(async () => []) },
+  git: { status: vi.fn(async () => ({ branch: 'feature', entries: [] })), remoteUrl: vi.fn(async () => 'https://github.com/acme/site.git'), branchIntegration: vi.fn(), branches: vi.fn(async () => []) },
   aiLog: { record: vi.fn(async () => null) }
 }
-vi.stubGlobal('window', { api })
+// What the tools call: the backend applies the same rules to these calls.
+const refused = vi.fn(async () => {
+  throw new Error('refused by the backend')
+})
+const assistantApi = {
+  ...api,
+  git: {
+    ...api.git,
+    log: vi.fn(async () => [{ hash: 'abc' }]),
+    operationInProgress: vi.fn(async () => 'rebase'),
+    commit: refused,
+    push: refused,
+    merge: refused,
+    continueOperation: refused,
+    undoUnpublishedCommit: refused,
+    runLocalRebase: refused,
+    deleteIntegratedBranches: refused
+  },
+  github: { ...api.github, mergePullRequest: refused }
+}
+vi.stubGlobal('window', { api, assistantApi })
 
-const { AiRuleBlockedError, assertAllowedByRules, prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
+const { AiRuleBlockedError, assertAllowedByRules, executeToolCall, prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
 const { useAppSettingsStore } = await import('../src/renderer/src/store/appSettingsStore')
 const { useRepoStore } = await import('../src/renderer/src/store/repoStore')
 const { usePullRequestStore } = await import('../src/renderer/src/store/pullRequestStore')
@@ -73,6 +95,28 @@ describe('protected branches for the assistant', () => {
       prepareToolCall({ id: '1', name: 'delete_merged_branches', arguments: { branch_names: 'old-feature, release/1.0' } })
     ).rejects.toThrow(/release\/1\.0/)
     expect(api.git.branchIntegration).not.toHaveBeenCalled()
+  })
+})
+
+describe('calls the backend checks', () => {
+  // `api` has none of these methods: a tool going through it would fail with another message.
+  it.each([
+    ['commit', { summary: 'x', paths: '[]' }],
+    ['push', { branch: 'feature' }],
+    ['merge_branch', { source_branch: 'other' }],
+    ['continue_operation', {}],
+    ['undo_last_commit', { hash: 'abc' }],
+    ['reorganize_local_commits', { plan: '[]', expected_head: 'abc' }],
+    ['delete_merged_branches', { branch_names: 'old' }],
+    ['merge_pull_request', { pull_request_number: '42' }]
+  ])('%s goes out as the assistant', async (name, args) => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    await expect(executeToolCall({ id: '1', name, arguments: args as Record<string, string> })).rejects.toThrow(/refused by the backend/)
+  })
+
+  it('has no tool calling the unchecked api', () => {
+    const source = readFileSync(join(__dirname, '../src/renderer/src/lib/ai/tools.ts'), 'utf8')
+    expect(source).not.toMatch(/window\.api\b/)
   })
 })
 

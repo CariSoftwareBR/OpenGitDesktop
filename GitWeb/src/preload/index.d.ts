@@ -452,5 +452,7 @@ export interface Api {
 declare global {
   interface Window {
     api: Api
+    /** `api` for the assistant's tools: the backend refuses what the user's AI rules forbid. */
+    assistantApi: Api
   }
 }

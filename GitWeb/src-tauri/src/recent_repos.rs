@@ -22,7 +22,7 @@ const FILE_NAME: &str = "recent-repos.json";
 const MAX_UNGROUPED: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "../../src/shared/generated/"))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoGroup {
     pub id: String,
     pub name: String,
@@ -31,7 +31,7 @@ pub struct RepoGroup {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "../../src/shared/generated/"))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RecentRepository {
     pub name: String,
     pub path: String,
@@ -42,7 +42,7 @@ pub struct RecentRepository {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "../../src/shared/generated/"))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RecentReposData {
     pub groups: Vec<RepoGroup>,
     pub repos: Vec<RecentRepository>,
@@ -64,7 +64,9 @@ struct StoredFile {
     repos: Vec<StoredRepo>,
 }
 
+/// Moving a repository to <root>/<account>/<folder>. Confirmation must preserve both previewed paths.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoMove {
     pub from: String,
     pub to: String,
@@ -246,7 +248,7 @@ pub fn remove(dir: &Path, path: &str) -> io::Result<RecentReposData> {
 /// A random UUID v4, as crypto.randomUUID() gives.
 pub fn new_id() -> String {
     let mut bytes = [0u8; 16];
-    getrandom::getrandom(&mut bytes).expect("no OS randomness");
+    getrandom::fill(&mut bytes).expect("no OS randomness");
     bytes[6] = (bytes[6] & 0x0f) | 0x40; // UUID version 4
     bytes[8] = (bytes[8] & 0x3f) | 0x80; // RFC 4122 variant
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();

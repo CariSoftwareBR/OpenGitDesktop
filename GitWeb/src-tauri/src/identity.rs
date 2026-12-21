@@ -8,6 +8,7 @@ use serde_json::Value;
 pub const MAX_IDENTITY_PROFILES: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct IdentityProfile {
     pub id: String,
     /// Owner of the origin remote this identity belongs to.

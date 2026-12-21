@@ -90,7 +90,9 @@ impl Harness {
 
 /// A harness found on this machine.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DetectedHarness {
+    #[cfg_attr(test, ts(type = "'claude-code' | 'codex' | 'opencode' | 'cursor' | 'copilot' | 'antigravity'"))]
     pub id: &'static str,
     pub path: String,
     pub version: String,
@@ -1012,7 +1014,7 @@ fn work_dir() -> AppResult<String> {
 /// `Math.random().toString(36).slice(2)`: a few base-36 characters.
 fn random_suffix() -> String {
     let mut bytes = [0u8; 8];
-    getrandom::getrandom(&mut bytes).expect("no OS randomness");
+    getrandom::fill(&mut bytes).expect("no OS randomness");
     let mut n = u64::from_le_bytes(bytes);
     let mut out = String::new();
     while n > 0 {

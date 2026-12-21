@@ -138,6 +138,7 @@ struct ApiNotification {
 /// An unread item from GitHub's notifications: a pull request, an issue, a mention, and so on.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GitHubNotification {
     pub id: String,
     /// GitHub's subject type, such as PullRequest or Issue.
@@ -216,6 +217,7 @@ const RECENT_STARS_LIMIT: usize = 20;
 /// Someone starring a repository the signed-in account owns or works on through an organization.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepositoryStar {
     pub repo_full_name: String,
     pub login: String,
@@ -299,6 +301,7 @@ struct ApiReceivedInvitation {
 /// An invitation the signed-in account received to join someone's repository.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ReceivedInvitation {
     pub id: u64,
     pub repo_full_name: String,

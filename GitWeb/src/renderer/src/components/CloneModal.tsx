@@ -521,7 +521,7 @@ function ForkPanel({
                     className="file-check mt-0.5"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-body text-primary-text">{t.forkDefaultOnly(source.defaultBranch)}</span>
+                    <span className="block text-body text-primary-text">{t.forkDefaultOnly(source.defaultBranch ?? '')}</span>
                     <span className="block text-caption text-tertiary-text">{t.forkDefaultOnlyHint}</span>
                   </span>
                 </label>
@@ -544,7 +544,7 @@ function ForkPanel({
                   <span className="fork-step-dot" aria-hidden>
                     3
                   </span>
-                  <span>{t.forkStepUpstream(source.fullName, source.defaultBranch)}</span>
+                  <span>{t.forkStepUpstream(source.fullName, source.defaultBranch ?? '')}</span>
                 </li>
               </ol>
             </>
@@ -907,7 +907,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
 
     setCloningPath(destination)
     try {
-      const outcome = await cloneRepository(cloneFrom, destination, { upstreamUrl, upstreamBranch })
+      const outcome = await cloneRepository(cloneFrom, destination, { upstreamUrl, upstreamBranch: upstreamBranch ?? undefined })
       if (outcome === 'ok') onClose()
     } finally {
       setCloningPath(null)
