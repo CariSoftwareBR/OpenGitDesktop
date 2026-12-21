@@ -63,7 +63,6 @@ dbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 dbus-secret-service = { version = "4", features = ["crypto-rust"] }
 
 # Chromium's AES-128-CBC, what Electron sealed logins with on Linux and macOS.
-# Already in the lockfile.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 cbc = "0.2"
 hmac = "0.13"
