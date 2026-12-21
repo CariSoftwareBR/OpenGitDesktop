@@ -1546,7 +1546,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           fork_name: forkName,
           reuse_clone_url: reuse?.cloneUrl ?? '',
           upstream_url: source.cloneUrl,
-          upstream_branch: source.defaultBranch,
+          upstream_branch: source.defaultBranch ?? '',
           destination: placed?.destination ?? ''
         }
       }
@@ -2769,7 +2769,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         })
         cloneFrom = fork.cloneUrl
         upstreamUrl = fork.upstreamCloneUrl
-        upstreamBranch = fork.upstreamDefaultBranch
+        upstreamBranch = fork.upstreamDefaultBranch ?? ''
         forkName = fork.fullName
       }
       if (!a.destination) return t.forkCreated(forkName)

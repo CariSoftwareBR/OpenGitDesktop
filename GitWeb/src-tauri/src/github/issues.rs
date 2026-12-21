@@ -54,6 +54,7 @@ struct ApiIssueComment {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequestComment {
     pub id: u64,
     pub author_login: String,
@@ -92,10 +93,12 @@ struct ApiIssue {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Issue {
     pub number: u64,
     pub title: String,
     pub body: Option<String>,
+    #[cfg_attr(test, ts(type = "'open' | 'closed'"))]
     pub state: String,
     pub state_reason: Option<String>,
     pub author_login: String,
@@ -132,13 +135,16 @@ fn to_issue(issue: ApiIssue) -> Issue {
 
 /// A page of issues; `more` when GitHub has others past it.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct IssueList {
     pub issues: Vec<Issue>,
     pub more: bool,
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 pub struct IssueFilters {
+    #[cfg_attr(test, ts(type = "'open' | 'closed' | 'all'"))]
     pub state: String,
     /// Words to find in the title or body: any of them.
     pub terms: Option<Vec<String>>,
@@ -251,6 +257,7 @@ pub async fn get_issue(gh: &GitHub, owner: &str, repo: &str, number: u64, last_c
 }
 
 #[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 pub struct CreateIssueInput {
     pub title: String,
     pub body: Option<String>,

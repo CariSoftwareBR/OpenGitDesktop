@@ -90,7 +90,9 @@ impl Harness {
 
 /// A harness found on this machine.
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DetectedHarness {
+    #[cfg_attr(test, ts(type = "'claude-code' | 'codex' | 'opencode' | 'cursor' | 'copilot' | 'antigravity'"))]
     pub id: &'static str,
     pub path: String,
     pub version: String,

@@ -22,7 +22,7 @@ const FILE_NAME: &str = "recent-repos.json";
 const MAX_UNGROUPED: usize = 20;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "../../src/shared/generated/"))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoGroup {
     pub id: String,
     pub name: String,
@@ -31,7 +31,7 @@ pub struct RepoGroup {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "../../src/shared/generated/"))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RecentRepository {
     pub name: String,
     pub path: String,
@@ -42,7 +42,7 @@ pub struct RecentRepository {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export, export_to = "../../src/shared/generated/"))]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RecentReposData {
     pub groups: Vec<RepoGroup>,
     pub repos: Vec<RecentRepository>,
@@ -64,7 +64,9 @@ struct StoredFile {
     repos: Vec<StoredRepo>,
 }
 
+/// Moving a repository to <root>/<account>/<folder>. Confirmation must preserve both previewed paths.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoMove {
     pub from: String,
     pub to: String,

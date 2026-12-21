@@ -6,6 +6,10 @@ import {
   MIN_MAX_DIFF_CHARS,
   SYSTEM_SAMPLING
 } from './generated/constants'
+import type { DetectedHarness } from './generated/DetectedHarness'
+
+// The IPC types come from the Rust backend: `cargo test` writes them.
+export type { DetectedHarness } from './generated/DetectedHarness'
 
 // Defined by the Rust backend (src-tauri/src/settings.rs), which applies them too.
 export {
@@ -20,7 +24,7 @@ export {
 export type AiProvider = 'openai' | 'claude' | 'openrouter' | 'ollama' | 'lmstudio' | 'local' | HarnessId
 
 /** Agent CLIs installed on the machine, used through their own login instead of an API key (see main/harness.ts). */
-export type HarnessId = 'claude-code' | 'codex' | 'opencode' | 'cursor' | 'copilot' | 'antigravity'
+export type HarnessId = DetectedHarness['id']
 export const HARNESS_NAMES: Record<HarnessId, string> = {
   'claude-code': 'Claude Code',
   codex: 'Codex',
@@ -34,12 +38,6 @@ export function isHarnessProvider(provider: AiProvider): provider is HarnessId {
   return (HARNESS_IDS as readonly string[]).includes(provider)
 }
 
-/** A harness found on this machine. */
-export interface DetectedHarness {
-  id: HarnessId
-  path: string
-  version: string
-}
 // Values mirror OpenAI's `reasoning_effort`; 'off' means the field is omitted.
 export const REASONING_EFFORT_LEVELS = ['off', 'low', 'medium', 'high', 'xhigh'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORT_LEVELS)[number]

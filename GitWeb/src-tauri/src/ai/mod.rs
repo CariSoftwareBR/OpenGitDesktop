@@ -21,33 +21,44 @@ use crate::js;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ChatMessage {
+    #[cfg_attr(test, ts(type = "'system' | 'user' | 'assistant' | 'tool'"))]
     pub role: String,
     #[serde(default)]
     pub content: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub tool_call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub tool_name: Option<String>,
     /// Present on assistant turns that requested native tool calls (for multi-turn replay).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub tool_calls: Option<Vec<ToolCallRequest>>,
 }
 
 /// What a provider sent is kept as it came (an id may be missing), as the
 /// TypeScript objects were.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ToolCallRequest {
+    // `optional = false`: the UI reads id and name as always there.
     #[serde(default, skip_serializing_if = "Value::is_null")]
+    #[cfg_attr(test, ts(optional = false, type = "string"))]
     pub id: Value,
     #[serde(default, skip_serializing_if = "Value::is_null")]
+    #[cfg_attr(test, ts(optional = false, type = "string"))]
     pub name: Value,
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub arguments: Value,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ChatResponse {
     pub content: String,
     pub tool_calls: Vec<ToolCallRequest>,
@@ -57,14 +68,18 @@ pub struct ChatResponse {
 /// code to decide whether to retry with the textual tool protocol.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ChatRequestOutcome {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, as = "Option<u16>"))]
     pub status_code: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub response: Option<ChatResponse>,
     /// A string, or a catalog message the UI renders.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, as = "Option<String>"))]
     pub error_message: Option<Value>,
 }
 

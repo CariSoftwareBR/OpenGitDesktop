@@ -71,7 +71,7 @@ const { usePullRequestStore } = await import('../src/renderer/src/store/pullRequ
 const { useGithubAuthStore } = await import('../src/renderer/src/store/githubAuthStore')
 
 function repoStatus(branch: string, upstream: string | null, paths: string[] = []): RepoStatus {
-  return { branch, upstream, ahead: 0, behind: 0, entries: paths.map((path) => ({ path, index: '?', worktree: '?' })) }
+  return { branch, upstream, ahead: 0, behind: 0, mergeInProgress: false, operation: null, entries: paths.map((path) => ({ path, index: '?', worktree: '?' })) }
 }
 
 beforeEach(() => {

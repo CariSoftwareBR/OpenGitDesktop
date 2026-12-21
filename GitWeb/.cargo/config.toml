@@ -1,0 +1,6 @@
+# Where and how ts-rs writes the TypeScript twins of the IPC types on `cargo
+# test`. Kept here, not in src-tauri/, so it applies from either folder.
+[env]
+TS_RS_EXPORT_DIR = { value = "src/shared/generated", relative = true }
+# IPC numbers travel as JSON: the UI never sees a bigint.
+TS_RS_LARGE_INT = "number"

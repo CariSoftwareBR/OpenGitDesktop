@@ -13,6 +13,7 @@ use crate::msg;
 
 /// One field the workflow asks for when run by hand (`on.workflow_dispatch.inputs`).
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkflowDispatchInput {
     pub name: String,
     pub description: Option<String>,
@@ -26,6 +27,7 @@ pub struct WorkflowDispatchInput {
 
 /// Whether a workflow can be run by hand on a branch, and what it asks for.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkflowDispatchForm {
     pub dispatchable: bool,
     pub inputs: Vec<WorkflowDispatchInput>,
@@ -33,10 +35,20 @@ pub struct WorkflowDispatchForm {
 
 /// Whether a workflow file is well formed; `line` is 1-based when known.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(untagged)]
 pub enum WorkflowCheck {
-    Ok { ok: bool },
-    Failed { ok: bool, message: Msg, line: Option<usize> },
+    Ok {
+        #[cfg_attr(test, ts(type = "true"))]
+        ok: bool,
+    },
+    Failed {
+        #[cfg_attr(test, ts(type = "false"))]
+        ok: bool,
+        #[cfg_attr(test, ts(as = "String"))]
+        message: Msg,
+        line: Option<usize>,
+    },
 }
 
 fn load(text: &str) -> Result<Value, serde_yaml_ng::Error> {

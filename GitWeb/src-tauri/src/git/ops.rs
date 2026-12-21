@@ -153,6 +153,7 @@ pub async fn continue_operation(cwd: &Path, skip: bool) -> AppResult<GitResult> 
 
 /// Whether each side of a conflict still has the file; false means that side deleted it.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ConflictSides {
     pub ours: bool,
     pub theirs: bool,
@@ -247,15 +248,14 @@ async fn merge_stages(cwd: &Path, dir: &str, stages: [GitResult; 3]) -> AppResul
 // --- Stashes ------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct StashEntry {
     /// stash@{n}: shifts when an older or newer stash is popped or dropped.
     #[serde(rename = "ref")]
     pub reference: String,
     /// The stash commit: what identifies this stash across those shifts.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hash: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+    pub hash: String,
+    pub message: String,
 }
 
 pub async fn list_stashes(cwd: &Path) -> AppResult<Vec<StashEntry>> {
@@ -267,7 +267,8 @@ pub async fn list_stashes(cwd: &Path) -> AppResult<Vec<StashEntry>> {
         .filter(|line| !line.is_empty())
         .map(|line| {
             let mut fields = line.split(FS).map(str::to_string);
-            StashEntry { reference: fields.next().unwrap_or_default(), hash: fields.next(), message: fields.next() }
+            let mut field = || fields.next().unwrap_or_default();
+            StashEntry { reference: field(), hash: field(), message: field() }
         })
         .collect())
 }
@@ -556,19 +557,24 @@ const UNPUBLISHED_RANGE: [&str; 3] = ["HEAD", "--not", "--remotes"];
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct LocalCommit {
     pub hash: String,
     pub short_hash: String,
     pub summary: String,
 }
 
+/// Where a file sits relative to the upstream, so the AI chat can be handed the
+/// facts instead of guessing them (e.g. "the rejected big file is only local").
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FileHistoryLocation {
     pub path: String,
     pub upstream: Option<String>,
     /// Unpublished commits that add or change the file (deletions excluded),
     /// including ones on merged branches, newest first.
+    #[cfg_attr(test, ts(inline))]
     pub local_commits: Vec<LocalCommit>,
     /// How many `reset --soft HEAD~1` it takes to get past the oldest of them.
     pub undo_count: usize,
@@ -871,6 +877,7 @@ fn can_write(folder: &str) -> bool {
 /// What the welcome screen learns about the folder chosen for repositories.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct BaseFolderCheck {
     pub path: String,
     /// false: the folder will be created (its nearest existing parent is what `writable` checks).
@@ -1336,7 +1343,7 @@ mod tests {
         // Another write holds the queue: the check must wait too, not run ahead of it.
         let turn = lock(&dir.0).await;
         let cwd = dir.0.clone();
-        let action = tokio::spawn(async move { stash_action(&cwd, "drop", &one.reference, one.hash.as_deref()).await });
+        let action = tokio::spawn(async move { stash_action(&cwd, "drop", &one.reference, Some(&one.hash)).await });
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(!action.is_finished());
         drop(turn);
@@ -1354,21 +1361,21 @@ mod tests {
             git(cwd, &["stash", "push", "-q", "-m", n]);
         }
         let last_words = |stashes: Vec<StashEntry>| -> Vec<String> {
-            stashes.into_iter().map(|s| s.message.unwrap().rsplit(": ").next().unwrap().to_string()).collect()
+            stashes.into_iter().map(|s| s.message.rsplit(": ").next().unwrap().to_string()).collect()
         };
 
         let one = list_stashes(cwd).await.unwrap().remove(1);
-        assert!(one.message.as_deref().unwrap().contains("one"));
+        assert!(one.message.contains("one"));
         // Another stash created meanwhile (a terminal, another tool): "one" is stash@{2} now.
         write_file(&dir, "a.txt", "three\n");
         git(cwd, &["stash", "push", "-q", "-m", "three"]);
 
-        let err = stash_action(cwd, "drop", &one.reference, one.hash.as_deref()).await.unwrap_err();
+        let err = stash_action(cwd, "drop", &one.reference, Some(&one.hash)).await.unwrap_err();
         assert_eq!(key(err), "git.stashMoved");
         assert_eq!(last_words(list_stashes(cwd).await.unwrap()), ["three", "two", "one"]);
 
         let fresh = list_stashes(cwd).await.unwrap().into_iter().find(|s| s.hash == one.hash).unwrap();
-        stash_action(cwd, "pop", &fresh.reference, fresh.hash.as_deref()).await.unwrap();
+        stash_action(cwd, "pop", &fresh.reference, Some(&fresh.hash)).await.unwrap();
         assert_eq!(last_words(list_stashes(cwd).await.unwrap()), ["three", "two"]);
     }
 

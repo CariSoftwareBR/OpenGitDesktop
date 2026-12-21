@@ -66,6 +66,7 @@ pub(super) struct ApiRepo {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GitHubUser {
     pub login: String,
     pub name: Option<String>,
@@ -80,6 +81,7 @@ impl From<ApiUser> for GitHubUser {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GitHubRepoSummary {
     pub full_name: String,
     pub name: String,
@@ -159,7 +161,9 @@ pub async fn get_session(gh: &GitHub) -> AppResult<Option<GitHubUser>> {
     }
 }
 
+/// What the signed-in GitHub account offers for a profile.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct GithubIdentitySuggestion {
     pub login: String,
     pub name: Option<String>,
@@ -222,6 +226,7 @@ const REPO_SEARCH_MAX: f64 = 30.0;
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RepositorySearchItem {
     #[serde(flatten)]
     pub repo: GitHubRepoSummary,
@@ -230,9 +235,12 @@ pub struct RepositorySearchItem {
     pub html_url: Option<String>,
 }
 
+/// A GitHub-wide repository search: how many matched, and the page that came back.
 #[derive(Debug, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepositorySearchResult {
     pub total: u64,
+    #[cfg_attr(test, ts(inline))]
     pub items: Vec<RepositorySearchItem>,
 }
 
@@ -272,10 +280,13 @@ pub async fn search_repositories(gh: &GitHub, query: &str, sort: &str, limit: Op
 
 // --- new repositories ---
 
+/// Where a new repository can be created: the signed-in account or one of its organizations.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepositoryOwner {
     pub login: String,
+    #[cfg_attr(test, ts(type = "'user' | 'org'"))]
     pub kind: &'static str,
     pub avatar_url: String,
 }
@@ -339,6 +350,7 @@ pub async fn create_repository(gh: &GitHub, input: &CreateRepositoryInput) -> Ap
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ForkedRepository {
     pub owner: String,
     pub name: String,
@@ -359,6 +371,7 @@ fn to_forked(repo: &ApiRepo, host: &str) -> ForkedRepository {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ForkSource {
     pub owner: String,
     pub name: String,
@@ -377,6 +390,7 @@ pub struct ForkSource {
     pub can_push: bool,
     /// The account owns it: GitHub does not fork a repository into its own owner.
     pub owned_by_viewer: bool,
+    /// The signed-in account's login, the default owner of the fork.
     pub viewer_login: String,
     /// A fork of it the account already has, under the account's login.
     pub existing_fork: Option<ForkedRepository>,
@@ -433,6 +447,7 @@ pub async fn get_fork_source(gh: &GitHub, owner: &str, repo: &str) -> AppResult<
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 pub struct ForkInput {
     /// An organization to fork into; omitted, the fork goes to the account.
     pub organization: Option<String>,
@@ -442,6 +457,7 @@ pub struct ForkInput {
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ForkResult {
     #[serde(flatten)]
     pub fork: ForkedRepository,

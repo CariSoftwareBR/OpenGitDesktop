@@ -33,33 +33,47 @@ pub const CASE_COLLISION_DISK_SOURCE: &str = ":disk";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct StatusEntry {
     pub path: String,
     pub index: String,
     pub worktree: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub renamed_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RepoStatus {
     pub entries: Vec<StatusEntry>,
     pub branch: Option<String>,
     pub ahead: u64,
     pub behind: u64,
     pub upstream: Option<String>,
+    /// A merge was started and not yet committed or aborted (MERGE_HEAD exists).
+    /// Once every conflict is resolved this can be the only thing left — even with
+    /// nothing to stage, when the resolution kept the current branch's version.
     pub merge_in_progress: bool,
+    /// The merge, rebase, cherry-pick or revert that stopped midway, if any.
+    #[cfg_attr(test, ts(type = "'merge' | 'rebase' | 'cherry-pick' | 'revert' | null"))]
     pub operation: Option<&'static str>,
+    /// Tracked paths that differ only in letter case (agents.md and AGENTS.md),
+    /// listed when one of them shows up as changed. Only on a case-insensitive
+    /// disk (core.ignorecase), where they share one file.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub case_collisions: Option<Vec<CaseCollision>>,
 }
 
 /// One of the paths in a case collision, as the index holds it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CaseCollisionVersion {
     pub path: String,
+    /// Index blob id.
     pub blob: String,
     pub mode: String,
     /// Line count of this version; null for a binary file.
@@ -73,8 +87,10 @@ pub struct CaseCollisionVersion {
 /// to one of them, and restoring that path only moves the change to the other.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CaseCollision {
     pub versions: Vec<CaseCollisionVersion>,
+    /// The name the shared file has on disk; null when it is missing.
     pub disk_path: Option<String>,
     /// The disk file matches none of the versions: it holds uncommitted edits.
     pub disk_edited: bool,
@@ -86,6 +102,7 @@ pub struct CaseCollision {
 /// HEAD ('' before the first commit) and tree it was built on, and the paths
 /// the commit stages itself (none: exactly what was already staged).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct CommitTarget {
     pub branch: String,
     pub head: String,
@@ -95,6 +112,7 @@ pub struct CommitTarget {
 
 /// Lines added/removed in one file of the working tree or the index.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct FileLineStat {
     pub path: String,
     pub additions: u64,
@@ -103,12 +121,15 @@ pub struct FileLineStat {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct WorkingTreeStats {
     pub staged: Vec<FileLineStat>,
     pub unstaged: Vec<FileLineStat>,
 }
 
+/// `truncated`: a scan cap was hit, so some content went unread (names still count).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct SensitiveScanResult {
     pub findings: Vec<SensitiveFinding>,
     pub truncated: bool,
