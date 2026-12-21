@@ -72,6 +72,20 @@ curl -fsSL https://raw.githubusercontent.com/CariSoftwareBR/OpenGitDesktop/main/
 <br>
 <br>
 
+<h3 align="center">Rust bajo el capó</h3>
+
+<div align="center">
+
+Casi todo lo que hace la app corre en **Rust**: operaciones de Git, API de GitHub, llamadas de IA, archivos y credenciales cifradas.<br>
+La interfaz es React, mostrada por [Tauri](https://tauri.app), sin Chromium incluido.
+
+<sub>Rust guarda tu token de GitHub cifrado y nunca lo devuelve a la interfaz. También comprueba las ramas que proteges de la IA. [Cómo está hecha](GitWeb/README.es.md)</sub>
+
+</div>
+
+<br>
+<br>
+
 <h3 align="center">Usa tu IA — o ninguna</h3>
 
 <img src="docs/readme/providers-es.svg" alt="Funciona con OpenAI, Claude, OpenRouter, Ollama o cualquier endpoint compatible con OpenAI, o sin clave de API con Claude Code, Codex, opencode, Cursor, GitHub Copilot o Antigravity instalado en tu equipo" width="100%">
