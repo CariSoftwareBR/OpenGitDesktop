@@ -73,7 +73,7 @@ pub struct CloneOutcome {
 // to stderr, separated by \r rather than \n.
 static CLONE_PROGRESS: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"^(?:remote:\s*)?(Counting objects|Compressing objects|Receiving objects|Resolving deltas|Updating files):\s+([0-9]+)%\s+\(([0-9]+)/([0-9]+)\)(?:,\s+([0-9.]+\s+[KMGT]?i?B))?(?:\s+\|\s+([0-9.]+\s+[KMGT]?i?B/s))?",
+        r"^(?:remote:\s*)?(Counting objects|Compressing objects|Receiving objects|Resolving deltas|Updating files|Filtering content):\s+([0-9]+)%\s+\(([0-9]+)/([0-9]+)\)(?:,\s+([0-9.]+\s+[KMGT]?i?B))?(?:\s+\|\s+([0-9.]+\s+[KMGT]?i?B/s))?",
     )
 });
 
@@ -83,7 +83,8 @@ fn clone_phase(label: &str) -> Option<&'static str> {
         "Compressing objects" => "compressing",
         "Receiving objects" => "receiving",
         "Resolving deltas" => "resolving",
-        "Updating files" => "checkingOut",
+        // Filtering content: the files Git LFS downloads during the checkout.
+        "Updating files" | "Filtering content" => "checkingOut",
         _ => return None,
     })
 }
@@ -100,6 +101,19 @@ fn parse_progress_record(record: &str, destination: &str) -> Option<CloneProgres
         transferred: captures.get(5).map(|m| m.as_str().to_string()),
         rate: captures.get(6).map(|m| m.as_str().to_string()),
     })
+}
+
+/// What git said besides the progress, so a failed clone shows its reason and
+/// not hundreds of percentages.
+fn without_progress(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr.split(['\r', '\n']).map(str::trim).filter(|line| !line.is_empty() && !CLONE_PROGRESS.is_match(line)).collect();
+    lines.join("\n")
+}
+
+/// An organization can refuse the app's OAuth token even for its public
+/// repositories. Git itself still downloads those, but Git LFS does not.
+fn oauth_app_refused(stderr: &str) -> bool {
+    stderr.contains("OAuth App access restrictions")
 }
 
 /// Splits git's stderr into complete progress records. Chunks arrive on
@@ -210,22 +224,31 @@ pub async fn clone_repository(ctx: &Ctx, url: &str, destination: &str) -> AppRes
         blocking(move || create_dir_reporting_first(&parent)).await?
     };
 
-    let spawn_key = key.clone();
-    let on_spawn = Box::new(move |pid: u32| {
-        let mut clones = locked(&CLONES);
-        // A cancel that arrived while this clone waited in the per-folder
-        // queue has no process to kill yet: honour it as soon as one exists.
-        if clones.cancelled.contains(&spawn_key) {
-            drop(clones);
-            kill_tree(pid);
-        } else {
-            clones.active.insert(spawn_key, pid);
-        }
-    });
+    let on_spawn = || {
+        let spawn_key = key.clone();
+        Box::new(move |pid: u32| {
+            let mut clones = locked(&CLONES);
+            // A cancel that arrived while this clone waited in the per-folder
+            // queue has no process to kill yet: honour it as soon as one exists.
+            if clones.cancelled.contains(&spawn_key) {
+                drop(clones);
+                kill_tree(pid);
+            } else {
+                clones.active.insert(spawn_key, pid);
+            }
+        })
+    };
+    let has_token = !env.is_empty();
     // `--progress` is required: git stays silent when stderr is a pipe rather
     // than a TTY. `--` keeps the URL and folder name from being read as options.
-    let options = GitOptions { env, stdin: None, on_stderr: Some(on_stderr), on_spawn: Some(on_spawn) };
-    let result = run(&["clone", "--progress", "--", trimmed, &folder_name], &parent, options).await;
+    let options = GitOptions { env, stdin: None, on_stderr: Some(on_stderr.clone()), on_spawn: Some(on_spawn()) };
+    let mut result = run(&["clone", "--progress", "--", trimmed, &folder_name], &parent, options).await;
+    // The history is already here when only LFS was refused (a clone that
+    // fails earlier leaves no folder): finish the checkout without the token.
+    if has_token && target.join(".git").exists() && matches!(&result, Ok(r) if !r.ok() && oauth_app_refused(&r.stderr)) {
+        let options = GitOptions { on_stderr: Some(on_stderr), on_spawn: Some(on_spawn()), ..Default::default() };
+        result = run(&["checkout", "--progress", "--force", "HEAD"], &target, options).await;
+    }
     locked(&CLONES).active.remove(&key);
     let result = match result {
         Ok(result) => result,
@@ -241,6 +264,7 @@ pub async fn clone_repository(ctx: &Ctx, url: &str, destination: &str) -> AppRes
         return Ok(CloneOutcome { status: "cancelled" });
     }
 
+    let result = GitResult { stderr: without_progress(&result.stderr), ..result };
     if let Err(err) = check(result, &["clone", trimmed]) {
         blocking(move || remove_created_folders(&parent, first_created.as_deref())).await;
         return Err(err);
@@ -2180,6 +2204,20 @@ mod tests {
                 CloneProgress { destination: "C:\\x".into(), phase: "resolving", percent: 10, objects: 1, total_objects: 10, transferred: None, rate: None },
             ]
         );
+    }
+
+    #[test]
+    fn a_failed_clone_says_why_without_the_progress() {
+        let stderr = "Cloning into 'x'...\nremote: Counting objects:   0% (1/878)\rremote: Counting objects: 100% (878/878), done.\n\
+            Receiving objects:  99% (9/10), 98.04 MiB | 15.98 MiB/s\rFiltering content:  52% (20/38)\r\
+            batch response: the `acme` organization has enabled OAuth App access restrictions\nfatal: a.png: smudge filter lfs failed\n";
+        assert_eq!(
+            without_progress(stderr),
+            "Cloning into 'x'...\nbatch response: the `acme` organization has enabled OAuth App access restrictions\nfatal: a.png: smudge filter lfs failed"
+        );
+        assert!(oauth_app_refused(stderr));
+        assert!(!oauth_app_refused("fatal: repository not found"));
+        assert_eq!(parse_progress_record("Filtering content:  52% (20/38)", "x").unwrap().phase, "checkingOut");
     }
 
     #[tokio::test]
