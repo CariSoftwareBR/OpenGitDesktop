@@ -35,7 +35,7 @@ pub mod ops;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 // checkout: Git LFS downloads its files during it.
-const NETWORK_COMMANDS: [&str; 5] = ["checkout", "clone", "fetch", "pull", "push"];
+const NETWORK_COMMANDS: [&str; 6] = ["checkout", "clone", "fetch", "lfs", "pull", "push"];
 
 /// Record and field separators for `--format` output.
 pub const RS: char = '\x1e';

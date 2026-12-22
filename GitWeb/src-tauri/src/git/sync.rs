@@ -477,11 +477,47 @@ pub async fn fetch_dry_run(ctx: &Ctx, cwd: &Path) -> AppResult<GitResult> {
     run(&["fetch", "--dry-run"], cwd, GitOptions::env(env)).await
 }
 
+/// Brings in the LFS files a pull is about to write. A pull whose LFS download
+/// is refused stops with the working tree half updated and cannot be repeated,
+/// so the refusal has to be found, and worked around, before it starts.
+/// Some(result) when they were refused without the token too.
+async fn fetch_lfs_before_pull(cwd: &Path, env: &HashMap<String, String>) -> AppResult<Option<GitResult>> {
+    // Without a token there is nothing to refuse; without the filter (or with
+    // `git lfs install --skip-smudge`) a pull downloads no LFS files.
+    let filter = read(&["config", "--get", "filter.lfs.process"], cwd).await?;
+    if env.is_empty() || !filter.ok() || filter.stdout.contains("--skip") {
+        return Ok(None);
+    }
+    // Any other failure here is left for the pull itself to report.
+    if !run(&["fetch"], cwd, GitOptions::env(env.clone())).await?.ok() {
+        return Ok(None);
+    }
+    let changed = read(&["lfs", "ls-files", "--name-only", "HEAD", "@{upstream}"], cwd).await?;
+    if !changed.ok() || changed.stdout.trim().is_empty() {
+        return Ok(None);
+    }
+    let download = ["lfs", "fetch", "origin", "@{upstream}"];
+    let with_token = run(&download, cwd, GitOptions::env(env.clone())).await?;
+    if with_token.ok() || !oauth_app_refused(&with_token.stderr) {
+        return Ok(None);
+    }
+    let without_token = run(&download, cwd, GitOptions::default()).await?;
+    Ok((!without_token.ok()).then_some(without_token))
+}
+
+/// Every pull goes through here, with the remote's `auth_env`.
+async fn run_pull(args: &[&str], cwd: &Path, env: &HashMap<String, String>) -> AppResult<GitResult> {
+    if let Some(refused) = fetch_lfs_before_pull(cwd, env).await? {
+        return Ok(refused);
+    }
+    run(args, cwd, GitOptions::env(env.clone())).await
+}
+
 /// A pull can legitimately "fail" with exit code 1 on conflicts: that is a
 /// state the UI reads from status afterwards, so the result is returned.
 pub async fn pull(ctx: &Ctx, cwd: &Path) -> AppResult<GitResult> {
     let env = origin_auth_env(ctx, cwd).await?;
-    run(&["pull"], cwd, GitOptions::env(env)).await
+    run_pull(&["pull"], cwd, &env).await
 }
 
 // --- The remote's default branch -------------------------------------------------
@@ -1345,7 +1381,7 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
         if !status.entries.is_empty() {
             return Ok(update_result("skippedDirty", json!(msg!("git.uncommittedChanges", status.entries.len())), 0));
         }
-        let result = run(&["pull", "--ff-only"], cwd, GitOptions::env(env)).await?;
+        let result = run_pull(&["pull", "--ff-only"], cwd, &env).await?;
         if !result.ok() {
             return Ok(update_result("failed", first_error_line(&result.stderr, msg!("git.pullFfOnlyFailed")), 0));
         }
@@ -1407,7 +1443,7 @@ async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>)
         // --ff overrides a user's pull.ff=only, which older git (< 2.34)
         // applies even with an explicit --no-rebase and would refuse the
         // divergent merge.
-        let merge = run(&["pull", "--no-rebase", "--ff", "--no-edit", "--autostash"], cwd, GitOptions::env(env.clone())).await?;
+        let merge = run_pull(&["pull", "--no-rebase", "--ff", "--no-edit", "--autostash"], cwd, env).await?;
         if merge.ok() {
             return Ok(());
         }
@@ -1416,7 +1452,7 @@ async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>)
         bail!(if stderr.is_empty() { AppError::from(msg!("git.divergedMergeFailed")) } else { AppError::raw(stderr) });
     }
 
-    let rebase = run(&["pull", "--rebase", "--autostash"], cwd, GitOptions::env(env.clone())).await?;
+    let rebase = run_pull(&["pull", "--rebase", "--autostash"], cwd, env).await?;
     if rebase.ok() {
         return Ok(());
     }
@@ -2274,6 +2310,97 @@ mod tests {
             assert_eq!(clone_repository(&ctx, url, s(&destination)).await.unwrap_err(), expected.into(), "{url}");
         }
         assert!(!dir.0.join("acme").exists());
+    }
+
+    /// An LFS server with one object ("hi lfs\n"). It refuses requests carrying
+    /// the token as GitHub does for a restricted organization, and all of them
+    /// when not `public`.
+    fn lfs_server(public: bool) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let base = url.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let text = String::from_utf8_lossy(&request).to_lowercase();
+                    if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                        let length = head.lines().find_map(|line| line.strip_prefix("content-length: ")).map_or(0, |n| n.trim().parse().unwrap());
+                        if body.len() >= length {
+                            break;
+                        }
+                    }
+                    match stream.read(&mut buffer) {
+                        Ok(n) if n > 0 => request.extend_from_slice(&buffer[..n]),
+                        _ => break,
+                    }
+                }
+                let request = String::from_utf8_lossy(&request).to_lowercase();
+                let (status, body) = if !public || request.contains("x-test-token") {
+                    ("403 Forbidden", json!({ "message": "the `acme` organization has enabled OAuth App access restrictions" }).to_string())
+                } else if request.starts_with("post") {
+                    let object = json!({ "oid": LFS_OID, "size": 7, "actions": { "download": { "href": format!("{base}/object") } } });
+                    ("200 OK", json!({ "transfer": "basic", "objects": [object] }).to_string())
+                } else {
+                    ("200 OK", "hi lfs\n".to_string())
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/vnd.git-lfs+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url
+    }
+
+    const LFS_OID: &str = "a1392709791c5928246bcfb9d399ee193553ece0ed1e56a2d0948441cede47dc";
+
+    /// `local` is one commit behind; that commit adds text files and an LFS one.
+    fn remotes_with_incoming_lfs(server: &str) -> (Remotes, HashMap<String, String>) {
+        let r = remotes();
+        fs::write(r.other.join(".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n").unwrap();
+        fs::write(r.other.join("a.txt"), "a\n").unwrap();
+        fs::write(r.other.join("z.bin"), format!("version https://git-lfs.github.com/spec/v1\noid sha256:{LFS_OID}\nsize 7\n")).unwrap();
+        let raw = ["-c", "filter.lfs.process=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.required=false"];
+        git(&r.other, &[&raw[..], &["add", "."]].concat());
+        git(&r.other, &[&raw[..], &["commit", "-q", "-m", "lfs"]].concat());
+        git(&r.other, &["push", "-q", "origin", "HEAD:main"]);
+        for (key, value) in [
+            ("filter.lfs.process", "git-lfs filter-process"),
+            ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+            ("filter.lfs.clean", "git-lfs clean -- %f"),
+            ("filter.lfs.required", "true"),
+            ("lfs.url", server),
+        ] {
+            git(&r.local, &["config", key, value]);
+        }
+        let env = [("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "http.extraHeader"), ("GIT_CONFIG_VALUE_0", "X-Test-Token: 1")];
+        (r, env.map(|(key, value)| (key.to_string(), value.to_string())).into())
+    }
+
+    #[tokio::test]
+    async fn a_pull_gets_the_lfs_files_an_organization_refuses_to_the_token() {
+        let (r, env) = remotes_with_incoming_lfs(&lfs_server(true));
+        let result = run_pull(&["pull", "--ff-only"], &r.local, &env).await.unwrap();
+        assert!(result.ok(), "{}", result.stderr);
+        assert_eq!(fs::read_to_string(r.local.join("z.bin")).unwrap(), "hi lfs\n");
+        assert_eq!(git(&r.local, &["status", "--porcelain"]), "");
+    }
+
+    #[tokio::test]
+    async fn a_pull_whose_lfs_files_are_refused_leaves_the_working_tree_alone() {
+        let (r, env) = remotes_with_incoming_lfs(&lfs_server(false));
+        let before = git(&r.local, &["rev-parse", "HEAD"]);
+        let result = run_pull(&["pull", "--ff-only"], &r.local, &env).await.unwrap();
+        assert!(!result.ok());
+        assert!(oauth_app_refused(&result.stderr), "{}", result.stderr);
+        assert_eq!(git(&r.local, &["rev-parse", "HEAD"]), before);
+        assert_eq!(git(&r.local, &["status", "--porcelain"]), "");
+        assert!(!r.local.join("a.txt").exists());
     }
 
     #[tokio::test]
