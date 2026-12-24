@@ -32,7 +32,7 @@ interface PullRequestStoreState {
   error: string | null
   successMessage: string | null
   /** The PR merged from this screen, for the follow-up actions (switch to base, delete branch). */
-  lastMerged: { number: number; headRef: string; baseRef: string } | null
+  lastMerged: { number: number; headRef: string; baseRef: string; headSha: string; fromFork: boolean } | null
 
   detectRemote: () => Promise<void>
   /**
@@ -53,16 +53,19 @@ interface PullRequestStoreState {
     base: string
     draft: boolean
   }) => Promise<boolean>
-  selectPullRequest: (number: number) => Promise<void>
+  /** `known`: the PR as just read from GitHub, when the list may not have it (another filter) or be behind. */
+  selectPullRequest: (number: number, known?: PullRequest) => Promise<void>
   clearPullRequestDetail: () => void
   selectPullRequestFile: (filename: string) => void
-  addComment: (body: string) => Promise<void>
+  /** False when it was not published, so the caller keeps the text. */
+  addComment: (body: string) => Promise<boolean>
   addLineComment: (path: string, line: number, body: string) => Promise<void>
+  /** False when it was not published, so the caller keeps the text. */
   submitReview: (
     event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT',
     body: string,
     comments?: { path: string; body: string; line: number }[]
-  ) => Promise<void>
+  ) => Promise<boolean>
   merge: (method: 'merge' | 'squash' | 'rebase', title?: string, message?: string) => Promise<void>
   setState: (state: 'open' | 'closed') => Promise<void>
   clearError: () => void
@@ -89,6 +92,14 @@ let syncBranchGeneration = 0
 let refreshPullRequestsSeq = 0
 
 /**
+ * Whether the PR's head branch lives outside this repository. No owner means
+ * its repository was deleted: a branch of the same name here is not the PR's.
+ */
+export function isFromFork(pr: PullRequest, owner: string): boolean {
+  return pr.headOwner?.toLowerCase() !== owner.toLowerCase()
+}
+
+/**
  * The open pull request whose head is `branch` in this repository. A PR from a
  * fork can carry the same branch name, so the head's owner has to match too
  * (when GitHub reported it).
@@ -105,11 +116,25 @@ export function pullRequestForBranch(
         pr.state === 'open' &&
         !pr.merged &&
         pr.headRef === branch &&
-        (!pr.headOwner || !owner || pr.headOwner.toLowerCase() === owner.toLowerCase())
+        (!pr.headOwner || !owner || !isFromFork(pr, owner))
     ) ?? null
   )
 }
 let selectPullRequestGeneration = 0
+
+// The screen shows the files of the head it was opened with: commits pushed
+// since would be approved or merged unseen. Loads them and lets the user look.
+async function reloadMovedHead(
+  get: () => PullRequestStoreState,
+  set: (partial: Partial<PullRequestStoreState>) => void,
+  fresh: PullRequest
+): Promise<void> {
+  const generation = detectRemoteGeneration
+  await get().refreshPullRequests()
+  if (generation !== detectRemoteGeneration) return
+  await get().selectPullRequest(fresh.number, fresh)
+  if (generation === detectRemoteGeneration) set({ error: getT().stores.prHeadMoved(fresh.number) })
+}
 
 // A failed review/merge/state change refreshes the list first and only then
 // records the error: refreshPullRequests starts by clearing `error`, so setting
@@ -147,7 +172,17 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     syncBranchGeneration++
     const repoPath = useRepoStore.getState().currentRepoPath
     // Its loads were just invalidated, so none of them will clear isBusy.
-    set({ remote: null, user: null, pullRequests: [], detail: null, error: null, isBusy: false })
+    set({
+      remote: null,
+      user: null,
+      pullRequests: [],
+      detail: null,
+      error: null,
+      isBusy: false,
+      isMerging: false,
+      successMessage: null,
+      lastMerged: null
+    })
     if (!repoPath) return
 
     try {
@@ -288,10 +323,10 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     }
   },
 
-  selectPullRequest: async (number: number) => {
+  selectPullRequest: async (number, known) => {
     const { remote, user, pullRequests } = get()
     if (!remote || !user) return
-    const pr = pullRequests.find((p) => p.number === number)
+    const pr = known ?? pullRequests.find((p) => p.number === number)
     if (!pr) return
     const generation = ++selectPullRequestGeneration
     set({ isBusy: true, error: null })
@@ -309,10 +344,18 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       if (pr.state === 'open' && !pr.merged) {
         void window.api.github
           .getPullRequest(remote.host, remote.owner, remote.repo, number)
-          .then((fresh) => {
+          .then(async (fresh) => {
+            // The list was behind: the files are read again, now that the head
+            // is known, so the ones on screen are never older than it.
+            const files =
+              fresh.headSha === pr.headSha
+                ? null
+                : await window.api.github.listPullRequestFiles(remote.host, remote.owner, remote.repo, number)
             const current = get().detail
             if (generation !== selectPullRequestGeneration || current?.pr.number !== number) return
-            set({ detail: { ...current, pr: { ...current.pr, ...fresh } } })
+            const selectedFile =
+              !files || files.some((f) => f.filename === current.selectedFile) ? current.selectedFile : (files[0]?.filename ?? null)
+            set({ detail: { ...current, pr: { ...current.pr, ...fresh }, files: files ?? current.files, selectedFile } })
           })
           .catch(() => undefined)
       }
@@ -337,7 +380,8 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
 
   addComment: async (body: string) => {
     const { remote, user, detail } = get()
-    if (!remote || !user || !detail) return
+    if (!remote || !user || !detail) return false
+    let published = false
     set({ isBusy: true, error: null })
     try {
       const created = await window.api.github.addPullRequestComment(
@@ -347,6 +391,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         detail.pr.number,
         body
       )
+      published = true
       const listed = await window.api.github.listPullRequestComments(
         remote.host,
         remote.owner,
@@ -363,6 +408,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     } finally {
       set({ isBusy: false })
     }
+    return published
   },
 
   addLineComment: async (path: string, line: number, body: string) => {
@@ -403,10 +449,15 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
 
   submitReview: async (event, body, comments = []) => {
     const { remote, user, detail } = get()
-    if (!remote || !user || !detail) return
+    if (!remote || !user || !detail) return false
+    let published = false
     set({ isBusy: true, error: null })
     try {
       const pr = await ensurePullRequestStillOpen(remote, detail.pr)
+      if (pr.headSha !== detail.pr.headSha) {
+        await reloadMovedHead(get, set, pr)
+        return false
+      }
       await window.api.github.submitPullRequestReview(
         remote.host,
         remote.owner,
@@ -417,6 +468,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         pr.headSha,
         comments
       )
+      published = true
       const nextComments = await window.api.github.listPullRequestComments(
         remote.host,
         remote.owner,
@@ -433,21 +485,20 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     } finally {
       set({ isBusy: false })
     }
+    return published
   },
 
   merge: async (method, title, message) => {
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return
     const { number, title: prTitle } = detail.pr
+    // Another repository opened meanwhile: its screen gets none of this.
+    const generation = detectRemoteGeneration
     set({ isBusy: true, isMerging: true, error: null })
     try {
       const fresh = await ensurePullRequestStillOpen(remote, detail.pr)
-      // The screen shows the files of detail.pr's head: commits pushed since
-      // would land unseen. Reload them and let the user look again.
       if (fresh.headSha !== detail.pr.headSha) {
-        await get().refreshPullRequests()
-        await get().selectPullRequest(number)
-        set({ error: getT().stores.prHeadMoved(number) })
+        if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, fresh)
         return
       }
       // And the same check on GitHub's side, for a push in the meantime.
@@ -461,16 +512,24 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         message,
         detail.pr.headSha
       )
+      if (generation !== detectRemoteGeneration) return
       await get().refreshPullRequests()
+      if (generation !== detectRemoteGeneration) return
       set({
         detail: null,
         successMessage: getT().stores.prMerged(number, prTitle),
-        lastMerged: { number, headRef: detail.pr.headRef, baseRef: detail.pr.baseRef }
+        lastMerged: {
+          number,
+          headRef: detail.pr.headRef,
+          baseRef: detail.pr.baseRef,
+          headSha: detail.pr.headSha,
+          fromFork: isFromFork(detail.pr, remote.owner)
+        }
       })
     } catch (err) {
-      await reportActionFailure(get, set, detail.pr, err)
+      if (generation === detectRemoteGeneration) await reportActionFailure(get, set, detail.pr, err)
     } finally {
-      set({ isBusy: false, isMerging: false })
+      if (generation === detectRemoteGeneration) set({ isBusy: false, isMerging: false })
     }
   },
 

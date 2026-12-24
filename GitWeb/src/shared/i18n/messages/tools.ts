@@ -284,6 +284,10 @@ const ptBR = {
 
   noConflicts: 'Não há arquivos em conflito neste repositório.',
   specifyConflict: (n: number, list: string) => `Há ${n} arquivos em conflito. Especifique qual resolver: ${list}`,
+  branchChanged: (expected: string, current: string) =>
+    `Não executado: esta ação foi preparada na branch "${expected}", e a branch atual agora é "${current}". Peça a ação outra vez.`,
+  conflictSensitive: (path: string) =>
+    `"${path}" costuma guardar segredos, então o conteúdo não é enviado à IA. Use keep com ours ou theirs, ou resolva manualmente em Alterações.`,
   notConflicted: (path: string) => `"${path}" não está em conflito no momento.`,
   binaryConflict: (path: string) =>
     `"${path}" parece ser um arquivo binário: não há blocos de texto para mesclar. Chame resolve_conflict com keep "ours" (a versão atual) ou "theirs" (a que está entrando).`,
@@ -1009,6 +1013,10 @@ const en: M = {
 
   noConflicts: 'There are no conflicted files in this repository.',
   specifyConflict: (n, list) => `There are ${n} conflicted files. Specify which one to resolve: ${list}`,
+  branchChanged: (expected, current) =>
+    `Not run: this action was prepared on branch "${expected}", and the current branch is now "${current}". Ask for it again.`,
+  conflictSensitive: (path) =>
+    `"${path}" usually holds secrets, so its content is not sent to the AI. Use keep with ours or theirs, or resolve it by hand in Changes.`,
   notConflicted: (path) => `"${path}" is not in conflict right now.`,
   binaryConflict: (path) =>
     `"${path}" looks like a binary file: there are no text blocks to merge. Call resolve_conflict with keep "ours" (the current version) or "theirs" (the incoming one).`,
@@ -1720,6 +1728,10 @@ const es: M = {
 
   noConflicts: 'No hay archivos en conflicto en este repositorio.',
   specifyConflict: (n, list) => `Hay ${n} archivos en conflicto. Indica cuál resolver: ${list}`,
+  branchChanged: (expected, current) =>
+    `No ejecutado: esta acción se preparó en la rama "${expected}", y la rama actual ahora es "${current}". Pide la acción otra vez.`,
+  conflictSensitive: (path) =>
+    `"${path}" suele guardar secretos, así que su contenido no se envía a la IA. Usa keep con ours o theirs, o resuélvelo a mano en Cambios.`,
   notConflicted: (path) => `"${path}" no está en conflicto en este momento.`,
   binaryConflict: (path) =>
     `"${path}" parece un archivo binario: no hay bloques de texto que fusionar. Llama a resolve_conflict con keep "ours" (la versión actual) o "theirs" (la que entra).`,

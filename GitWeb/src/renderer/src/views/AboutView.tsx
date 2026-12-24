@@ -364,7 +364,7 @@ function AboutView(): JSX.Element {
               // guards against the overflow shorthand quirk letting a long
               // unbroken token add a horizontal bar.
               <div className="rise-in max-h-56 overflow-y-auto overflow-x-hidden border-t border-default-border px-5 py-4 text-left text-caption text-secondary-text">
-                <Markdown text={notes} />
+                <Markdown text={notes} images />
               </div>
             )}
           </section>

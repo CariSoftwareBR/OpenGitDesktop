@@ -33,7 +33,7 @@ const deviceFlowPoll = vi.fn()
 vi.stubGlobal('window', {
   api: {
     git: {
-      isRepository: async () => true,
+      repositoryRoot: async (path: string) => path,
       status,
       branches,
       remoteBranches: async () => [],

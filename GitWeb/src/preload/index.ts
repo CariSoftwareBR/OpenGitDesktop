@@ -141,7 +141,7 @@ const createApi = (invoke: Invoke) => ({
     }
   },
   git: {
-    isRepository: (cwd: string): Promise<boolean> => invoke('git:isRepository', cwd),
+    repositoryRoot: (cwd: string): Promise<string | null> => invoke('git:repositoryRoot', cwd),
     scanForRepositories: (rootPath: string): Promise<string[]> =>
       invoke('git:scanForRepositories', rootPath),
     init: (cwd: string): Promise<void> => invoke('git:init', cwd),

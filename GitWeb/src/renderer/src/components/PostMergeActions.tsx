@@ -21,7 +21,7 @@ function PostMergeActions(): JSX.Element | null {
   const t = useT().ui
 
   if (!lastMerged) return null
-  const { headRef, baseRef, number } = lastMerged
+  const { headRef, baseRef, number, headSha, fromFork } = lastMerged
   const onBase = currentBranch === baseRef
 
   async function switchAndUpdate(): Promise<void> {
@@ -50,7 +50,7 @@ function PostMergeActions(): JSX.Element | null {
     setRunning('delete')
     try {
       try {
-        await window.api.git.deleteRemoteBranch(headRef, path)
+        await window.api.git.deleteRemoteBranch(headRef, path, headSha)
       } catch (err) {
         // GitHub's "delete branch on merge" may already have removed it.
         const message = err instanceof Error ? err.message : String(err)
@@ -59,6 +59,8 @@ function PostMergeActions(): JSX.Element | null {
           return
         }
       }
+      // Another repository opened meanwhile: its branch of the same name is not this one.
+      if (useRepoStore.getState().currentRepoPath !== path) return
       // Squash and rebase merges leave the local branch "unmerged" as far as
       // git can tell, although GitHub just merged its content — hence -D.
       if (useRepoStore.getState().branches.some((b) => b.name === headRef)) await repo.deleteBranch(headRef, true)
@@ -98,21 +100,23 @@ function PostMergeActions(): JSX.Element | null {
           {running === 'switch' && <Loader2 size={13} className="animate-spin" aria-hidden />}
           {onBase ? t.updateBase(baseRef) : t.switchAndUpdate(baseRef)}
         </button>
-        <button
-          type="button"
-          className="btn-ghost justify-center text-danger-red"
-          onClick={() => setConfirmDelete(true)}
-          disabled={running !== null || deleted || currentBranch === headRef}
-          title={currentBranch === headRef ? t.switchBeforeDelete(headRef) : undefined}
-        >
-          {running === 'delete' ? (
-            <Loader2 size={13} className="animate-spin" aria-hidden />
-          ) : (
-            <Trash2 size={13} aria-hidden />
-          )}
-          {deleted ? t.branchDeleted(headRef) : t.deleteBranch(headRef)}
-        </button>
-        {currentBranch === headRef && !deleted && (
+        {!fromFork && (
+          <button
+            type="button"
+            className="btn-ghost justify-center text-danger-red"
+            onClick={() => setConfirmDelete(true)}
+            disabled={running !== null || deleted || currentBranch === headRef}
+            title={currentBranch === headRef ? t.switchBeforeDelete(headRef) : undefined}
+          >
+            {running === 'delete' ? (
+              <Loader2 size={13} className="animate-spin" aria-hidden />
+            ) : (
+              <Trash2 size={13} aria-hidden />
+            )}
+            {deleted ? t.branchDeleted(headRef) : t.deleteBranch(headRef)}
+          </button>
+        )}
+        {currentBranch === headRef && !deleted && !fromFork && (
           <p className="text-caption text-tertiary-text">{t.goToBaseFirst(baseRef)}</p>
         )}
       </div>

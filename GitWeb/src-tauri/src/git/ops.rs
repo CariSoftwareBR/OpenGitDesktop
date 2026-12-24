@@ -7,7 +7,7 @@
 //! short names are resolved before the path is judged, so none of them leads
 //! outside the repository or into its `.git`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
@@ -18,7 +18,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri_plugin_opener::OpenerExt;
 
-use super::{literal_path, assert_not_option, check, exec, lock, read, run, GitOptions, GitResult, FS};
+use super::{literal_path, assert_not_option, check, exec, exec_on_paths, lock, read, run, GitOptions, GitResult, FS};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
 use crate::fsops::{self, NodeError};
@@ -465,6 +465,11 @@ pub fn write_repo_file(cwd: &str, relative_path: &str, content: &str) -> AppResu
     // Real path, so a symlinked file or folder in the repo cannot redirect the
     // write (a conflict resolution or an AI-proposed fix) outside of it.
     let (target, _) = resolve_real_outside_git_dir(cwd, relative_path, inside_git_dir_refusal)?;
+    // The content came from read_repo_file, which turns what is not UTF-8 into
+    // U+FFFD: writing it back would destroy every accent of a Latin-1 file.
+    if fs::read(&target).is_ok_and(|current| std::str::from_utf8(&current).is_err()) {
+        bail!(msg!("git.fileNotUtf8", relative_path));
+    }
     fsops::fs_mkdir(dirname(&target), true, None).map_err(fs_error)?;
     fs::write(&target, content).map_err(|err| io_error(&err, "open", &target))
 }
@@ -500,7 +505,14 @@ pub async fn list_repo_files(cwd: &Path, pattern: Option<&str>, literal: bool) -
 /// check-ignore consults the index by default, so a tracked file that happens
 /// to match a .gitignore pattern is correctly reported as NOT ignored.
 pub async fn is_path_ignored(cwd: &Path, relative_path: &str) -> AppResult<bool> {
-    Ok(read(&["check-ignore", "-q", "--", relative_path], cwd).await?.ok())
+    let result = read(&["check-ignore", "-q", "--", relative_path], cwd).await?;
+    // 1 is "not ignored"; anything else is no answer (a path inside a
+    // submodule), and must not read as leave to show the file.
+    if result.exit_code == Some(1) {
+        return Ok(false);
+    }
+    check(result, &["check-ignore"])?;
+    Ok(true)
 }
 
 /// A NUL byte in the head of the file is the usual "this is not text" signal.
@@ -759,9 +771,11 @@ pub async fn stop_tracking(cwd: &Path, paths: &[String]) -> AppResult<Outcome> {
         return Ok(Outcome::new(true, ""));
     }
 
-    let mut args = vec!["rm".to_string(), "--cached".into(), "-f".into(), "--".into()];
-    args.extend(distinct.iter().map(|path| literal_path(path)));
-    let result = run(&args, cwd, GitOptions::default()).await?;
+    let pathspecs: Vec<String> = distinct.iter().map(|path| literal_path(path)).collect();
+    let result = {
+        let _turn = lock(cwd).await;
+        exec_on_paths(&["rm", "--cached", "-f"], &pathspecs, cwd, HashMap::new()).await?
+    };
     if result.ok() {
         return Ok(Outcome::new(true, ""));
     }
@@ -1807,5 +1821,25 @@ mod tests {
         let root = TempDir::new("base-create");
         create_base_folder(&root.path("a/b")).unwrap();
         assert!(inspect_base_folder(&root.path("a/b")).exists);
+    }
+
+    #[test]
+    fn never_writes_over_a_file_that_is_not_utf8() {
+        let dir = TempDir::new("ops-latin1");
+        let latin1 = b"relat\xf3rio\n";
+        fs::write(dir.0.join("a.txt"), latin1).unwrap();
+        let content = read_repo_file(&dir.path(""), "a.txt", None).unwrap();
+        assert_eq!(write_repo_file(&dir.path(""), "a.txt", &content).unwrap_err(), msg!("git.fileNotUtf8", "a.txt").into());
+        assert_eq!(fs::read(dir.0.join("a.txt")).unwrap(), latin1);
+    }
+
+    #[tokio::test]
+    async fn no_answer_from_check_ignore_is_not_leave_to_read() {
+        let dir = repo("ops-ignore");
+        fs::write(dir.0.join(".gitignore"), "secret.json\n").unwrap();
+        assert!(is_path_ignored(&dir.0, "secret.json").await.unwrap());
+        assert!(!is_path_ignored(&dir.0, "a.txt").await.unwrap());
+        // What git also exits 128 for, as it does for a path inside a submodule.
+        assert!(is_path_ignored(&dir.0, "../outside.txt").await.is_err());
     }
 }

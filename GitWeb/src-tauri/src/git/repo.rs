@@ -12,11 +12,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{literal_path, assert_not_option, check, cwd_arg, exec, lock, queue_key, read, read_with, run, GitOptions, GitResult};
+use super::{literal_path, assert_not_option, check, cwd_arg, exec, exec_on_paths, lock, queue_key, read, read_with, run, GitOptions, GitResult};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult};
 use crate::ipc::{blocking, json, Args};
-use crate::msg;
+use crate::{bail, msg};
 use super::ops::assert_worktree_paths_within_repo;
 use crate::paths;
 use crate::sensitive::{finding_paths, scan_for_sensitive, ExtraFile, SensitiveFinding};
@@ -181,6 +181,21 @@ fn with_env(env: Option<&HashMap<String, String>>) -> GitOptions<'static> {
 pub async fn is_git_repository(cwd: &Path) -> AppResult<bool> {
     let result = read(&["rev-parse", "--is-inside-work-tree"], cwd).await?;
     Ok(result.ok() && result.stdout.trim() == "true")
+}
+
+/// The top folder of the repository `cwd` is in: git names files from there,
+/// so a subfolder cannot stand for the repository. `cwd` as given when it is
+/// already the top one; None outside a repository.
+pub async fn repository_root(cwd: &Path) -> AppResult<Option<String>> {
+    if !is_git_repository(cwd).await? {
+        return Ok(None);
+    }
+    let prefix = check(read(&["rev-parse", "--show-prefix"], cwd).await?, &["rev-parse"])?;
+    if prefix.stdout.trim_end_matches(['\r', '\n']).is_empty() {
+        return Ok(Some(paths::text(cwd)));
+    }
+    let top = check(read(&["rev-parse", "--show-toplevel"], cwd).await?, &["rev-parse"])?;
+    Ok(Some(paths::normalize(top.stdout.trim_end_matches(['\r', '\n']))))
 }
 
 pub async fn init_repository(cwd: &Path) -> AppResult<()> {
@@ -517,7 +532,8 @@ pub async fn stage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
     }
     let (owned_cwd, owned_paths) = (paths::text(cwd), paths.to_vec());
     blocking(move || assert_worktree_paths_within_repo(&owned_cwd, &owned_paths)).await?;
-    check(run(&argv(&["add", "--"], &literal_paths(paths)), cwd, GitOptions::default()).await?, &["add"])?;
+    let _turn = lock(cwd).await;
+    check(exec_on_paths(&["add"], &literal_paths(paths), cwd, HashMap::new()).await?, &["add"])?;
     Ok(())
 }
 
@@ -539,20 +555,33 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
         .collect();
     // Before the first commit there is no HEAD to restore from: everything staged is new.
     let has_head = read(&["rev-parse", "--verify", "--quiet", "HEAD"], cwd).await?.ok();
-    let args = if has_head { argv(&["restore", "--staged", "--"], &all) } else { argv(&["rm", "--cached", "-f", "-q", "--"], &all) };
-    check(run(&args, cwd, GitOptions::default()).await?, &args[..2])?;
+    let args = if has_head { &["restore", "--staged"][..] } else { &["rm", "--cached", "-f", "-q"][..] };
+    let _turn = lock(cwd).await;
+    check(exec_on_paths(args, &all, cwd, HashMap::new()).await?, &args[..2])?;
     Ok(())
 }
 
 pub async fn discard_files(paths: &[String], cwd: &Path, status_by_path: &HashMap<String, StatusEntry>) -> AppResult<()> {
     let (owned_cwd, owned_paths) = (paths::text(cwd), paths.to_vec());
     blocking(move || assert_worktree_paths_within_repo(&owned_cwd, &owned_paths)).await?;
-    let (untracked, tracked): (Vec<String>, Vec<String>) = paths.iter().cloned().partition(|path| {
-        status_by_path.get(path).is_some_and(|entry| entry.worktree == "?" && entry.index == "?")
-    });
+    let marked = |path: &String, index: &str, worktree: &str| {
+        status_by_path.get(path).is_some_and(|entry| entry.index == index && entry.worktree == worktree)
+    };
+    // `git add -N`: only the name is in the index, and restoring it would
+    // empty the file. Its content is as unsaved as an untracked file's.
+    let intent_to_add: Vec<String> = paths.iter().filter(|path| marked(path, " ", "A")).cloned().collect();
+    let (untracked, tracked): (Vec<String>, Vec<String>) =
+        paths.iter().cloned().partition(|path| marked(path, "?", "?") || intent_to_add.contains(path));
 
-    if !tracked.is_empty() {
-        check(run(&argv(&["restore", "--worktree", "--"], &literal_paths(&tracked)), cwd, GitOptions::default()).await?, &["restore"])?;
+    {
+        let _turn = lock(cwd).await;
+        if !tracked.is_empty() {
+            check(exec_on_paths(&["restore", "--worktree"], &literal_paths(&tracked), cwd, HashMap::new()).await?, &["restore"])?;
+        }
+        if !intent_to_add.is_empty() {
+            let args = ["rm", "--cached", "-f", "-q"];
+            check(exec_on_paths(&args, &literal_paths(&intent_to_add), cwd, HashMap::new()).await?, &args[..2])?;
+        }
     }
     for relative_path in untracked {
         let target = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), &relative_path)?);
@@ -577,23 +606,23 @@ async fn read_checked(args: &[&str], cwd: &Path, label: &[&str]) -> AppResult<St
 
 pub async fn get_diff(path: &str, cwd: &Path, staged: bool) -> AppResult<String> {
     let literal = literal_path(path);
-    let args: Vec<&str> = if staged { vec!["diff", "--cached", "-U3", "--", &literal] } else { vec!["diff", "-U3", "--", &literal] };
+    let args: Vec<&str> = if staged { vec!["diff", "--cached", "--no-ext-diff", "-U3", "--", &literal] } else { vec!["diff", "--no-ext-diff", "-U3", "--", &literal] };
     read_checked(&args, cwd, &args).await
 }
 
 pub async fn get_staged_diff_all(cwd: &Path) -> AppResult<String> {
-    read_checked(&["diff", "--cached", "-U3"], cwd, &["diff", "--cached"]).await
+    read_checked(&["diff", "--cached", "--no-ext-diff", "-U3"], cwd, &["diff", "--cached"]).await
 }
 
 pub async fn get_unstaged_diff_all(cwd: &Path) -> AppResult<String> {
-    read_checked(&["diff", "-U3"], cwd, &["diff"]).await
+    read_checked(&["diff", "--no-ext-diff", "-U3"], cwd, &["diff"]).await
 }
 
 pub async fn get_branch_diff(cwd: &Path, base: &str, head: &str) -> AppResult<String> {
     assert_not_option(base, msg!("git.optionLabel.baseBranch"))?;
     assert_not_option(head, msg!("git.optionLabel.sourceBranch"))?;
     let range = format!("{base}...{head}");
-    read_checked(&["diff", &range, "-U3"], cwd, &["diff", &range]).await
+    read_checked(&["diff", "--no-ext-diff", &range, "-U3"], cwd, &["diff", &range]).await
 }
 
 /// The commit `paths` would make, built in a private copy of the index: the
@@ -620,7 +649,7 @@ impl CommitIndex {
                 _ => {}
             }
             if !paths.is_empty() {
-                check(exec(&argv(&["add", "--"], &literal_paths(paths)), cwd, GitOptions::env(env.clone())).await?, &["add"])?;
+                check(exec_on_paths(&["add"], &literal_paths(paths), cwd, env.clone()).await?, &["add"])?;
             }
             let tree = check(exec(&["write-tree"], cwd, GitOptions::env(env.clone())).await?, &["write-tree"])?;
             let (branch, head) = super::history::read_branch_and_head(cwd).await?;
@@ -678,7 +707,7 @@ where
         built.dispose().await?;
         outcome?;
         if !expected.paths.is_empty() {
-            check(exec(&argv(&["add", "--"], &literal_paths(&expected.paths)), cwd, GitOptions::default()).await?, &["add"])?;
+            check(exec_on_paths(&["add"], &literal_paths(&expected.paths), cwd, HashMap::new()).await?, &["add"])?;
         }
     } else {
         guard(HashMap::new()).await?;
@@ -704,6 +733,13 @@ pub async fn apply_patch(cwd: &Path, patch: &str, cached: bool, reverse: bool) -
     // patch's own whitespace into the result, leaving a phantom whitespace
     // change right after staging/discarding a hunk. Every caller changes the
     // index or the worktree, so the apply must be byte-exact.
+    // In a file that is not UTF-8, accents became U+FFFD when git's output was
+    // read. Git itself refuses them in the lines it compares, not in the ones
+    // it writes.
+    let written = if reverse { '-' } else { '+' };
+    if patch.lines().any(|line| line.starts_with(written) && line.contains(char::REPLACEMENT_CHARACTER)) {
+        bail!(msg!("git.patchNotUtf8"));
+    }
     let mut args = vec!["apply", "--whitespace=nowarn"];
     if cached {
         args.push("--cached");
@@ -713,7 +749,11 @@ pub async fn apply_patch(cwd: &Path, patch: &str, cached: bool, reverse: bool) -
     }
     args.push("-");
     let stdin = if patch.ends_with('\n') { patch.to_string() } else { format!("{patch}\n") };
-    check(run(&args, cwd, GitOptions::stdin(stdin)).await?, &args)?;
+    let result = run(&args, cwd, GitOptions::stdin(stdin)).await?;
+    if !result.ok() && patch.contains(char::REPLACEMENT_CHARACTER) {
+        bail!(msg!("git.patchNotUtf8"));
+    }
+    check(result, &args)?;
     Ok(())
 }
 
@@ -766,7 +806,7 @@ pub async fn commit_amend(cwd: &Path, summary: Option<&str>, description: Option
         // typed: reuse the current subject and rewrite the message with the
         // new description.
         if let Some(description) = description {
-            let subject = check(run(&["log", "-1", "--pretty=%s"], cwd, GitOptions::default()).await?, &["log", "-1"])?;
+            let subject = check(run(&["log", "-1", "--no-show-signature", "--pretty=%s"], cwd, GitOptions::default()).await?, &["log", "-1"])?;
             let args = ["commit", "--amend", "-m", subject.stdout.trim(), "-m", description];
             check(run(&args, cwd, GitOptions::default()).await?, &["commit", "--amend"])?;
             return Ok(());
@@ -1036,7 +1076,7 @@ pub async fn scan_history(cwd: &Path) -> AppResult<SensitiveScanResult> {
 
 pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Option<Value>> {
     let value = match channel {
-        "git:isRepository" => json(is_git_repository(&cwd_arg(args, 0)?).await?)?,
+        "git:repositoryRoot" => json(repository_root(&cwd_arg(args, 0)?).await?)?,
         "git:init" => json(init_repository(&cwd_arg(args, 0)?).await?)?,
         "git:initialCommit" => {
             // The commit message is catalog text the Rust side cannot render:
@@ -1874,5 +1914,82 @@ mod tests {
         git(&dir.0, &["add", ".env"]);
         fs::write(dir.0.join(".git").join("MERGE_HEAD"), format!("{}\n", git(&dir.0, &["rev-parse", "HEAD"]))).unwrap();
         assert_no_blocked_sensitive(&ctx, &dir.0, None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn stages_unstages_and_discards_more_files_than_a_command_line_holds() {
+        let dir = repo("repo-many");
+        commit_file(&dir.0, "base.txt", "a\n", "base");
+        let names: Vec<String> = (0..700).map(|i| format!("a-rather-long-name-so-the-list-is-past-32k-characters-{i:04}.txt")).collect();
+        for name in &names {
+            fs::write(dir.0.join(name), "x\n").unwrap();
+        }
+        let staged = || git(&dir.0, &["diff", "--cached", "--name-only"]).lines().count();
+        stage_files(&names, &dir.0).await.unwrap();
+        assert_eq!(staged(), 700);
+        unstage_files(&names, &dir.0).await.unwrap();
+        assert_eq!(staged(), 0);
+        assert_eq!(read_commit_target(&dir.0, &names).await.unwrap().paths.len(), 700);
+        assert_eq!(staged(), 0);
+    }
+
+    #[tokio::test]
+    async fn refuses_a_patch_whose_accents_were_lost() {
+        let dir = repo("repo-latin1");
+        commit_file(&dir.0, "a.txt", "um\n", "base");
+        fs::write(dir.0.join("a.txt"), b"um\nrelat\xf3rio\n").unwrap();
+        let patch = get_diff("a.txt", &dir.0, false).await.unwrap();
+        assert_eq!(apply_patch(&dir.0, &patch, true, false).await.unwrap_err(), msg!("git.patchNotUtf8").into());
+        // The accent only near the change: git compares it and refuses.
+        fs::write(dir.0.join("b.txt"), b"relat\xf3rio\num\n").unwrap();
+        git(&dir.0, &["add", "b.txt"]);
+        fs::write(dir.0.join("b.txt"), b"relat\xf3rio\ndois\n").unwrap();
+        let patch = get_diff("b.txt", &dir.0, false).await.unwrap();
+        assert_eq!(apply_patch(&dir.0, &patch, true, false).await.unwrap_err(), msg!("git.patchNotUtf8").into());
+        assert_eq!(git(&dir.0, &["show", ":b.txt"]).lines().last(), Some("um"));
+
+        // A file that really holds that character is fine.
+        commit_file(&dir.0, "c.txt", "a \u{FFFD}\num\n", "c");
+        fs::write(dir.0.join("c.txt"), "a \u{FFFD}\ndois\n").unwrap();
+        let patch = get_diff("c.txt", &dir.0, false).await.unwrap();
+        apply_patch(&dir.0, &patch, true, false).await.unwrap();
+        assert_eq!(git(&dir.0, &["show", ":c.txt"]), "a \u{FFFD}\ndois");
+    }
+
+    #[tokio::test]
+    async fn discarding_an_intent_to_add_file_never_leaves_it_empty() {
+        let dir = repo("repo-ita");
+        commit_file(&dir.0, "base.txt", "a\n", "base");
+        fs::write(dir.0.join("ogd-ita.txt"), "precious\n").unwrap();
+        git(&dir.0, &["add", "-N", "ogd-ita.txt"]);
+        let status = get_status(&dir.0).await.unwrap();
+        let by_path: HashMap<String, StatusEntry> = status.entries.into_iter().map(|e| (e.path.clone(), e)).collect();
+        discard_files(&["ogd-ita.txt".to_string()], &dir.0, &by_path).await.unwrap();
+        // In the trash, like any file git never had, not emptied in place.
+        assert!(!dir.0.join("ogd-ita.txt").exists());
+        assert_eq!(git(&dir.0, &["status", "--porcelain"]), "");
+    }
+
+    #[tokio::test]
+    async fn a_diff_applies_whatever_the_user_set_for_showing_diffs() {
+        let dir = repo("repo-diff-config");
+        commit_file(&dir.0, "a.txt", "a\n", "base");
+        fs::write(dir.0.join("a.txt"), "b\n").unwrap();
+        for (key, value) in [("diff.noprefix", "true"), ("color.ui", "always"), ("color.diff", "always"), ("diff.external", "echo")] {
+            git(&dir.0, &["config", key, value]);
+        }
+        let patch = get_diff("a.txt", &dir.0, false).await.unwrap();
+        assert!(patch.starts_with("diff --git a/a.txt b/a.txt\n"), "{patch}");
+        apply_patch(&dir.0, &patch, true, false).await.unwrap();
+        assert_eq!(git(&dir.0, &["show", ":a.txt"]), "b");
+    }
+
+    #[tokio::test]
+    async fn a_subfolder_stands_for_its_repository() {
+        let dir = repo("repo-root");
+        let sub = PathBuf::from(dir.dir("sub/inner"));
+        assert_eq!(repository_root(&sub).await.unwrap(), Some(paths::text(&dir.0)));
+        assert_eq!(repository_root(&dir.0).await.unwrap(), Some(paths::text(&dir.0)));
+        assert_eq!(repository_root(&TempDir::new("repo-root-none").0).await.unwrap(), None);
     }
 }

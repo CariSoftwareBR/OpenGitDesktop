@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
 use crate::js;
-use crate::credentials::{delete_secret, get_secret, save_secret, Cipher, OsCipher};
+use crate::credentials::{delete_secret, delete_secret_if, get_secret, save_secret, Cipher, OsCipher};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
 use crate::http::{self, is_same_origin, Options, Request};
@@ -137,6 +137,13 @@ impl GitHub {
     pub async fn delete_token(&self) -> AppResult<()> {
         let (dir, key) = (self.user_data.clone(), credential_key(&self.host)?);
         blocking(move || delete_secret(&dir, &key)).await
+    }
+
+    /// Deletes `token` if it is still the stored one: the user may have saved
+    /// another while the answer that condemned this one was on its way.
+    pub async fn delete_dead_token(&self, token: &str) -> AppResult<()> {
+        let (dir, cipher, key, token) = (self.user_data.clone(), self.cipher, credential_key(&self.host)?, token.to_string());
+        blocking(move || delete_secret_if(&dir, cipher, &key, &token)).await
     }
 
     /// One call; a refusal carries GitHub's own reason when it gave one.

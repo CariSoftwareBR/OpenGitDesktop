@@ -467,7 +467,18 @@ pub async fn fetch_remote(ctx: &Ctx, cwd: &Path) -> AppResult<()> {
     let env = origin_auth_env(ctx, cwd).await?;
     // --prune drops origin/* refs of branches deleted on the remote (by a
     // merged PR, a teammate), which otherwise linger in the branch menu forever.
-    check(run(&["fetch", "--prune"], cwd, GitOptions::env(env)).await?, &["fetch"])?;
+    check(run(&["fetch", "--prune"], cwd, GitOptions::env(env.clone())).await?, &["fetch"])?;
+    // That was the current branch's own remote. What the app compares with is
+    // origin/<default>, so origin is fetched too when it is another one.
+    if let (Some(branch), _) = super::history::read_branch_and_head(cwd).await? {
+        let remote = read(&["config", "--get", &format!("branch.{branch}.remote")], cwd).await?;
+        let remote = remote.stdout.trim();
+        if !remote.is_empty() && remote != "origin" && get_remote_url(cwd, "origin", false).await?.is_some() {
+            // Best effort: an origin that is gone (a deleted fork) must not
+            // turn the fetch that just worked into a failure.
+            run(&["fetch", "--prune", "origin"], cwd, GitOptions::env(env)).await?;
+        }
+    }
     Ok(())
 }
 
@@ -534,6 +545,11 @@ async fn read_origin_head(cwd: &Path) -> AppResult<Option<String>> {
         return Ok(None);
     }
     let value = result.stdout.trim(); // "origin/main"
+    // The remote renamed its default branch: after a --prune this still names
+    // the old one, which is gone.
+    if !ref_exists(cwd, &format!("refs/remotes/{value}")).await? {
+        return Ok(None);
+    }
     Ok(Some(value.strip_prefix("origin/").unwrap_or(value).to_string()).filter(|name| !name.is_empty()))
 }
 
@@ -543,8 +559,11 @@ async fn read_origin_head(cwd: &Path) -> AppResult<Option<String>> {
 /// asking the remote, then to probing the conventional names.
 pub async fn resolve_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<Option<String>> {
     let key = queue_key(cwd);
-    if let Some(cached) = locked(&DEFAULT_BRANCHES).get(&key) {
-        return Ok(Some(cached.clone()));
+    let cached = locked(&DEFAULT_BRANCHES).get(&key).cloned();
+    if let Some(cached) = cached {
+        if ref_exists(cwd, &format!("refs/remotes/origin/{cached}")).await? {
+            return Ok(Some(cached));
+        }
     }
 
     let mut name = read_origin_head(cwd).await?;
@@ -1012,6 +1031,12 @@ async fn find_equivalent(cwd: &Path, base_ref: &str, scans: &BaseScans, referenc
     if ahead > EQUIVALENCE_SCAN_LIMIT {
         return Ok(None);
     }
+    // A merge can carry work of its own (a conflict resolution) that the
+    // comparison below, commit by commit, would not see.
+    let merges = read(&["rev-list", "--merges", "-n", "1", &format!("{base_ref}..{reference}")], cwd).await?;
+    if !merges.ok() || !merges.stdout.trim().is_empty() {
+        return Ok(None);
+    }
     let own = read(&["log", "-p", "--no-merges", "--no-color", "--no-ext-diff", &format!("{base_ref}..{reference}")], cwd).await?;
     let own_ids = patch_ids(cwd, &own.stdout).await?.order;
     if !own_ids.is_empty() && own_ids.iter().all(|id| on_base.commits.contains_key(id)) {
@@ -1428,6 +1453,12 @@ async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>)
     }
     if !behind.stdout.trim().parse::<f64>().is_ok_and(|count| count.is_finite() && count > 0.0) {
         return Ok(());
+    }
+
+    // The pull below is undone with --abort when it fails, which would throw
+    // away a merge the user is in the middle of, resolved conflicts included.
+    if super::ops::get_operation_in_progress(cwd).await?.is_some() {
+        bail!(msg!("git.operationBlocksSync"));
     }
 
     if upstream_was_local_tip(cwd).await? {
@@ -3212,5 +3243,75 @@ mod tests {
         git(&elsewhere, &["remote", "add", "origin", "https://gitlab.com/o/r.git"]);
         let paths = vec![s(&plain).to_string(), s(&elsewhere).to_string(), s(&gone).to_string()];
         assert_eq!(repos_needing_fetch(&ctx, &paths).await, [s(&elsewhere).to_string(), s(&gone).to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_push_never_aborts_the_merge_the_user_is_resolving() {
+        let r = remotes();
+        git(&r.local, &["checkout", "-q", "-b", "feature"]);
+        commit_file(&r.local, "f.txt", "theirs\n", "feature work");
+        git(&r.local, &["checkout", "-q", "main"]);
+        commit_file(&r.local, "main.txt", "m\n", "main work");
+        git(&r.local, &["merge", "-q", "--no-ff", "--no-edit", "feature"]);
+        git(&r.local, &["checkout", "-q", "feature"]);
+        commit_file(&r.local, "f.txt", "changed\n", "change f");
+        git(&r.local, &["checkout", "-q", "main"]);
+        commit_file(&r.local, "f.txt", "mine\n", "mine");
+        assert!(git_fails(&r.local, &["merge", "-q", "feature"]));
+        fs::write(r.local.join("f.txt"), "HAND RESOLVED\n").unwrap();
+        git(&r.local, &["add", "f.txt"]);
+        commit_file(&r.other, "other.txt", "o\n", "teammate work");
+        git(&r.other, &["push", "-q"]);
+
+        let err = push_branch(&test_ctx(&r.root), &r.local, "main", false).await.unwrap_err();
+        assert_eq!(err, msg!("git.operationBlocksSync").into());
+        assert!(r.local.join(".git").join("MERGE_HEAD").exists());
+        assert_eq!(fs::read_to_string(r.local.join("f.txt")).unwrap().trim(), "HAND RESOLVED");
+    }
+
+    #[tokio::test]
+    async fn a_fetch_updates_origin_too_when_the_branch_tracks_another_remote() {
+        let r = remotes();
+        git(&r.local, &["remote", "add", "upstream", s(&r.remote)]);
+        git(&r.local, &["fetch", "-q", "upstream"]);
+        git(&r.local, &["branch", "-q", "--set-upstream-to=upstream/main"]);
+        commit_file(&r.other, "other.txt", "o\n", "teammate work");
+        git(&r.other, &["push", "-q"]);
+        fetch_remote(&test_ctx(&r.root), &r.local).await.unwrap();
+        let newest = git(&r.remote, &["rev-parse", "main"]);
+        for remote in ["origin/main", "upstream/main"] {
+            assert_eq!(git(&r.local, &["rev-parse", remote]), newest, "{remote}");
+        }
+        git(&r.local, &["remote", "set-url", "origin", s(&r.root.0.join("gone.git"))]);
+        fetch_remote(&test_ctx(&r.root), &r.local).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn follows_the_remote_when_it_renames_its_default_branch() {
+        let r = remotes();
+        let ctx = test_ctx(&r.root);
+        git(&r.local, &["remote", "set-head", "origin", "main"]);
+        assert_eq!(resolve_default_branch(&ctx, &r.local).await.unwrap().as_deref(), Some("main"));
+        git(&r.remote, &["branch", "-m", "main", "trunk"]);
+        git(&r.local, &["fetch", "-q", "--prune", "origin"]);
+        assert_eq!(resolve_default_branch(&ctx, &r.local).await.unwrap().as_deref(), Some("trunk"));
+    }
+
+    #[tokio::test]
+    async fn a_merge_with_work_of_its_own_keeps_a_branch_unmerged() {
+        let dir = repo("sync-evil-merge");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "a\n", "base");
+        git(cwd, &["checkout", "-q", "-b", "feature"]);
+        commit_file(cwd, "f.txt", "f\n", "feature work");
+        let work = git(cwd, &["rev-parse", "HEAD"]);
+        git(cwd, &["checkout", "-q", "main"]);
+        commit_file(cwd, "z.txt", "z\n", "main work");
+        git(cwd, &["checkout", "-q", "feature"]);
+        git(cwd, &["merge", "-q", "--no-commit", "--no-ff", "main"]);
+        commit_file(cwd, "extra.txt", "only in the merge\n", "merge main");
+        git(cwd, &["checkout", "-q", "main"]);
+        git(cwd, &["cherry-pick", &work]);
+        assert_eq!(find_equivalent(cwd, "main", &BaseScans::default(), "feature", 2).await.unwrap(), None);
     }
 }

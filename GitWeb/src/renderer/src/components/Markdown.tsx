@@ -112,9 +112,24 @@ function splitFindingCards(text: string): { intro: string; cards: string[] } | n
 function markdownComponents(
   isInvestigationResult: boolean,
   enableDescriptionHelp: boolean,
-  descriptionHeading: string
+  descriptionHeading: string,
+  images: boolean
 ): Components {
   return {
+    // Loading an image tells its server about it: text the AI wrote (or was
+    // talked into writing) could carry the repository's content out in the URL.
+    ...(images
+      ? {}
+      : {
+          img: ({ src, alt }) =>
+            typeof src === 'string' && isSafeHref(src) ? (
+              <a href={src} target="_blank" rel="noreferrer" className="break-words text-command-blue underline hover:opacity-80">
+                {alt || src}
+              </a>
+            ) : (
+              <span>{alt}</span>
+            )
+        }),
     p: ({ children }) => {
       const finding = isInvestigationResult && isFindingHeading(children)
       const description = enableDescriptionHelp && isDescriptionHeading(children, descriptionHeading)
@@ -197,27 +212,32 @@ function MarkdownBlock({
   text,
   isInvestigationResult = false,
   enableDescriptionHelp = false,
-  icons = false
+  icons = false,
+  images = false
 }: {
   text: string
   isInvestigationResult?: boolean
   enableDescriptionHelp?: boolean
   icons?: boolean
+  images?: boolean
 }): JSX.Element {
   const ui = useAiUi()
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       rehypePlugins={icons ? [rehypeRaw, rehypeSanitize, rehypeGitinIcons] : [rehypeRaw, rehypeSanitize]}
-      components={markdownComponents(isInvestigationResult, enableDescriptionHelp, ui.bugDescriptionHeading)}
+      components={markdownComponents(isInvestigationResult, enableDescriptionHelp, ui.bugDescriptionHeading, images)}
     >
       {text}
     </ReactMarkdown>
   )
 }
 
-/** icons: draw Gitin's icon codes and emojis (lib/gitinIcons) — only in its own replies, not in text others wrote. */
-function Markdown({ text, icons = false }: { text: string; icons?: boolean }): JSX.Element {
+/**
+ * icons: draw Gitin's icon codes and emojis (lib/gitinIcons) — only in its own replies, not in text others wrote.
+ * images: load the images it points at — only for text already published on GitHub, never for the AI's.
+ */
+function Markdown({ text, icons = false, images = false }: { text: string; icons?: boolean; images?: boolean }): JSX.Element {
   const ui = useAiUi()
   const isInvestigationResult = isInvestigationMarkdown(text)
   const findingCards = isInvestigationResult ? splitFindingCards(text) : null
@@ -246,7 +266,7 @@ function Markdown({ text, icons = false }: { text: string; icons?: boolean }): J
     )
   }
 
-  return <MarkdownBlock text={text} isInvestigationResult={isInvestigationResult} icons={icons} />
+  return <MarkdownBlock text={text} isInvestigationResult={isInvestigationResult} icons={icons} images={images} />
 }
 
 export default Markdown

@@ -247,7 +247,9 @@ function diffLines(a: string[], b: string[]): LineEdit[] {
 
   if (midA.length === 0) return [...prefix, ...midB.map((text) => ({ kind: 'add' as const, text })), ...suffix]
   if (midB.length === 0) return [...prefix, ...midA.map((text) => ({ kind: 'del' as const, text })), ...suffix]
-  if (midA.length * midB.length > 250_000) {
+  // Myers keeps a copy of its table per edit: the sum bounds that memory, which
+  // a product alone does not (one line against 250,000).
+  if (midA.length * midB.length > 250_000 || midA.length + midB.length > 2_000) {
     return [
       ...prefix,
       ...midA.map((text) => ({ kind: 'del' as const, text })),

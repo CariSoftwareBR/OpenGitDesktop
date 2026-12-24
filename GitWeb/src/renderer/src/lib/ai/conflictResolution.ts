@@ -1,6 +1,6 @@
 import type { ResolvedAiConfig } from '../../../../shared/ai'
 import { conflictSummaryLanguageInstruction } from '../../../../shared/aiPrompts'
-import { hasMaskedContent, sendChatRequest, type ChatMessage } from './providers'
+import { hasMaskedContent, sendChatRequest, wholeContent, type ChatMessage } from './providers'
 import {
   findDuplicateKeys,
   findLostChanges,
@@ -294,7 +294,7 @@ export async function generateConflictResolution(
     { role: 'user', content: buildPrompt(path, blocks, getLocale(), instructions) }
   ]
 
-  const ask = (): Promise<string> => sendChatRequest(config, apiKey, messages).then((r) => r.content)
+  const ask = (): Promise<string> => sendChatRequest(config, apiKey, messages).then(wholeContent)
 
   const firstContent = await ask()
   const first = readAnswer(firstContent, conflictBlocks)

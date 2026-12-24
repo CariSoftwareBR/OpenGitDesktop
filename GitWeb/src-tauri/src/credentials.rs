@@ -75,14 +75,15 @@ pub fn save_secret(dir: &Path, cipher: &dyn Cipher, key: &str, value: &str) -> A
 }
 
 pub fn get_secret(dir: &Path, cipher: &dyn Cipher, key: &str) -> AppResult<Option<String>> {
-    with_lock(&store_path(dir), || {
-        let store = read_store(dir)?;
-        let Some(blob) = store.get(key).and_then(Value::as_str).filter(|b| !b.is_empty()) else {
-            return Ok(None);
-        };
-        require_encryption(cipher)?;
-        cipher.decrypt(blob, dir).map(Some).map_err(|reason| msg!("secrets.decryptFailed", key, reason).into())
-    })
+    with_lock(&store_path(dir), || open_secret(&read_store(dir)?, dir, cipher, key))
+}
+
+fn open_secret(store: &Map<String, Value>, dir: &Path, cipher: &dyn Cipher, key: &str) -> AppResult<Option<String>> {
+    let Some(blob) = store.get(key).and_then(Value::as_str).filter(|b| !b.is_empty()) else {
+        return Ok(None);
+    };
+    require_encryption(cipher)?;
+    cipher.decrypt(blob, dir).map(Some).map_err(|reason| msg!("secrets.decryptFailed", key, reason).into())
 }
 
 pub fn delete_secret(dir: &Path, key: &str) -> AppResult<()> {
@@ -90,6 +91,18 @@ pub fn delete_secret(dir: &Path, key: &str) -> AppResult<()> {
         let mut store = read_store(dir)?;
         store.remove(key);
         Ok(write_json(&store_path(dir), &store)?)
+    })
+}
+
+/// Deletes `key` only while it still holds `value`.
+pub fn delete_secret_if(dir: &Path, cipher: &dyn Cipher, key: &str, value: &str) -> AppResult<()> {
+    with_lock(&store_path(dir), || {
+        let mut store = read_store(dir)?;
+        if open_secret(&store, dir, cipher, key)?.as_deref() == Some(value) {
+            store.remove(key);
+            write_json(&store_path(dir), &store)?;
+        }
+        Ok(())
     })
 }
 
@@ -157,6 +170,16 @@ pub mod tests {
         delete_secret(&dir.0, "github.com").unwrap();
         assert_eq!(get_secret(&dir.0, &FakeCipher, "github.com").unwrap(), None);
         assert_eq!(get_secret(&dir.0, &FakeCipher, "GitWeb/AI/openai").unwrap().as_deref(), Some("sk"));
+    }
+
+    #[test]
+    fn deletes_a_dead_secret_but_not_the_one_saved_since() {
+        let dir = TempDir::new("secrets-dead");
+        save_secret(&dir.0, &FakeCipher, "github.com", "new").unwrap();
+        delete_secret_if(&dir.0, &FakeCipher, "github.com", "old").unwrap();
+        assert_eq!(get_secret(&dir.0, &FakeCipher, "github.com").unwrap().as_deref(), Some("new"));
+        delete_secret_if(&dir.0, &FakeCipher, "github.com", "new").unwrap();
+        assert_eq!(get_secret(&dir.0, &FakeCipher, "github.com").unwrap(), None);
     }
 
     #[test]

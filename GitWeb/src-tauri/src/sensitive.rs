@@ -147,7 +147,8 @@ pub fn sensitive_line_kind(line: &str) -> Option<&'static str> {
     }
     VALUE_RULES
         .iter()
-        .filter_map(|rule| rule.captures(line).and_then(|c| c.get(1)).map(|m| m.as_str()))
+        // Every match: a placeholder early in a minified line must not hide a real value after it.
+        .flat_map(|rule| rule.captures_iter(line).filter_map(|c| c.get(1)).map(|m| m.as_str()))
         .any(looks_like_real_secret)
         .then_some("genericSecret")
 }
@@ -181,6 +182,40 @@ fn diff_target_path(header: &str) -> Option<String> {
     Some(raw.strip_prefix("b/").map(str::to_string).unwrap_or(raw))
 }
 
+/// What is left of the hunk being read, from its `@@ -a,b +c,d @@`. Inside it
+/// `--- x` is a removed line `-- x` (an SQL comment), not a file header.
+#[derive(Default)]
+struct HunkLines {
+    old: usize,
+    new: usize,
+}
+
+impl HunkLines {
+    fn start(header: &str) -> Self {
+        static COUNTS: LazyLock<Regex> = LazyLock::new(|| regex(r"^@@ -[0-9]+(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@"));
+        let Some(captures) = COUNTS.captures(header) else { return Self::default() };
+        let count = |index: usize| captures.get(index).map_or(1, |m| m.as_str().parse().unwrap_or(0));
+        HunkLines { old: count(1), new: count(2) }
+    }
+
+    /// Whether `line` is one of the hunk's lines, counting it.
+    fn take(&mut self, line: &str) -> bool {
+        let (old, new) = match line.as_bytes().first() {
+            Some(b'-') => (1, 0),
+            Some(b'+') => (0, 1),
+            // An editor or a trim may have dropped the lone space of an empty line.
+            Some(b' ') | None => (1, 1),
+            _ => return false,
+        };
+        if self.old < old || self.new < new {
+            return false;
+        }
+        self.old -= old;
+        self.new -= new;
+        true
+    }
+}
+
 /// Scans a commit's contents: the paths it adds or changes (deletions don't
 /// count: removing a .env is the fix) and the unified diff of those changes.
 /// Only added lines are read, so a secret being removed is not flagged.
@@ -197,16 +232,20 @@ pub fn scan_for_sensitive(paths: &[String], diff: &str, extra_files: &[ExtraFile
 
     let mut current: Option<String> = None;
     let mut line_no = 0usize;
+    let mut hunk = HunkLines::default();
     for line in diff.split('\n') {
-        if line.starts_with("+++ ") {
+        let in_hunk = hunk.take(line);
+        if !in_hunk && line.starts_with("+++ ") {
             current = diff_target_path(line);
             continue;
         }
         if line.starts_with("diff --git ") {
+            hunk = HunkLines::default();
             current = None;
             continue;
         }
         if line.starts_with("@@") {
+            hunk = HunkLines::start(line);
             line_no = HUNK.captures(line).and_then(|c| c[1].parse().ok()).unwrap_or(0);
             continue;
         }
@@ -247,16 +286,23 @@ pub fn finding_paths(findings: &[SensitiveFinding]) -> Vec<String> {
 pub fn redact_sensitive_text(text: &str, placeholder: &str) -> (String, usize) {
     static DIFF_TARGET: LazyLock<Regex> = LazyLock::new(|| regex(r#"^diff --git (?:"?a/.*?"?) "?b/(.+?)"?$"#));
     static INDENT: LazyLock<Regex> = LazyLock::new(|| regex(r"^[+\- ]?\s*"));
+    // After the ranges git repeats an earlier line of the file, whatever it holds.
+    static HUNK_HEADING: LazyLock<Regex> = LazyLock::new(|| regex(r"^(@@+ [-+0-9, ]+ @@+)(.*)$"));
+    // `12 | ` in front of each line, as the assistant's read tools show a file.
+    static LINE_NUMBER: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s*[0-9]+ \| "));
     let mut redacted = 0;
     let mut in_sensitive_file = false;
     let mut last_was_placeholder = false;
     // Inside a PEM private key: its body and END line carry no marker the
     // line rules see, so everything up to the END line goes with BEGIN.
     let mut in_private_key = false;
+    let mut hunk = HunkLines::default();
     let mut out: Vec<String> = Vec::new();
 
     for line in text.split('\n') {
+        let in_hunk = hunk.take(line);
         if line.starts_with("diff --git ") {
+            hunk = HunkLines::default();
             in_sensitive_file = DIFF_TARGET.captures(line).is_some_and(|c| sensitive_file_kind(&c[1]).is_some());
             in_private_key = false;
             last_was_placeholder = false;
@@ -266,14 +312,24 @@ pub fn redact_sensitive_text(text: &str, placeholder: &str) -> (String, usize) {
         if line.starts_with("+++ ") || line.starts_with("--- ") {
             let header = if line.starts_with("+++ ") { line.to_string() } else { format!("+++ {}", &line[4..]) };
             if diff_target_path(&header).is_some_and(|path| sensitive_file_kind(&path).is_some()) {
+                // Even inside a hunk: a patch cut short may go straight to the next file.
                 in_sensitive_file = true;
             }
-            out.push(line.to_string());
-            continue;
+            if !in_hunk {
+                out.push(line.to_string());
+                continue;
+            }
         }
         if line.starts_with("@@") {
             last_was_placeholder = false;
-            out.push(line.to_string());
+            hunk = HunkLines::start(line);
+            let (ranges, heading) = HUNK_HEADING.captures(line).map_or(("@@", line), |c| (c.get(1).unwrap().as_str(), c.get(2).unwrap().as_str()));
+            if !heading.trim().is_empty() && (in_sensitive_file || sensitive_line_kind(heading).is_some()) {
+                redacted += 1;
+                out.push(ranges.to_string());
+            } else {
+                out.push(line.to_string());
+            }
             continue;
         }
         let marker = line.chars().next().filter(|c| matches!(c, '+' | '-' | ' ')).map(String::from).unwrap_or_default();
@@ -288,10 +344,11 @@ pub fn redact_sensitive_text(text: &str, placeholder: &str) -> (String, usize) {
             continue;
         }
         last_was_placeholder = false;
-        if sensitive_line_kind(line).is_some() {
+        let (number, content) = line.split_at(LINE_NUMBER.find(line).map_or(0, |m| m.end()));
+        if sensitive_line_kind(content).is_some() {
             redacted += 1;
-            let indent = INDENT.find(line).map_or("", |m| m.as_str());
-            out.push(format!("{indent}{placeholder}"));
+            let indent = INDENT.find(content).map_or("", |m| m.as_str());
+            out.push(format!("{number}{indent}{placeholder}"));
             continue;
         }
         out.push(line.to_string());

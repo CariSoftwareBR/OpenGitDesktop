@@ -38,6 +38,23 @@ async fn current_branch(cwd: &Path) -> AppResult<Option<String>> {
     Ok(None)
 }
 
+/// The branches a plain `git push` made now would change on the remote. With
+/// the user's push.default it need not be the one named like the current one.
+async fn pushed_branches(cwd: &Path) -> AppResult<Vec<String>> {
+    let mut branches: Vec<String> = current_branch(cwd).await?.into_iter().collect();
+    let target = read(&["rev-parse", "--symbolic-full-name", "@{push}"], cwd).await?;
+    if target.ok() {
+        // refs/remotes/<remote>/<branch>
+        branches.extend(target.stdout.trim().strip_prefix("refs/remotes/").and_then(|name| name.split_once('/')).map(|(_, branch)| branch.to_string()));
+    }
+    // "matching" pushes every local branch the remote also has.
+    if read(&["config", "--get", "push.default"], cwd).await?.stdout.trim() == "matching" {
+        let local = read(&["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], cwd).await?;
+        branches.extend(local.stdout.lines().map(String::from));
+    }
+    Ok(branches)
+}
+
 /// Refuses a call of the assistant's that would change a protected branch.
 pub async fn assert_allowed(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<()> {
     check(ctx, channel, args, |host| GitHub::new(ctx, host)).await
@@ -55,11 +72,12 @@ pub async fn check(ctx: &Ctx, channel: &str, args: &Args<'_>, github: impl FnOnc
     let mut touched: Vec<String> = Vec::new();
     match channel {
         // They add commits to, rewrite or publish the current branch.
-        "git:commitAmend" | "git:resetSoftHead" | "git:undoUnpublishedCommit" | "git:continueOperation" | "git:runLocalRebase" | "git:forcePush" => {
+        "git:commitAmend" | "git:resetSoftHead" | "git:undoUnpublishedCommit" | "git:continueOperation" | "git:runLocalRebase" => {
             touched.extend(current_branch(&cwd_arg(args, 0)?).await?);
         }
+        "git:forcePush" => touched.extend(pushed_branches(&cwd_arg(args, 0)?).await?),
         "git:push" => {
-            touched.extend(current_branch(&cwd_arg(args, 0)?).await?);
+            touched.extend(pushed_branches(&cwd_arg(args, 0)?).await?);
             touched.extend(args.get::<Option<String>>(1)?);
         }
         "git:merge" | "git:revertCommit" => touched.extend(current_branch(&cwd_arg(args, 1)?).await?),
@@ -161,5 +179,22 @@ mod tests {
             ask(json!(["old", "release/1.0", "origin/main"])).await,
             Err(msg!("ai.protectedBranchDeleteBlocked", "release/1.0, origin/main").into())
         );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_push_that_would_land_on_a_protected_branch_under_another_name() {
+        let data = protecting(json!(["main"]));
+        let dir = repo("ai-rules-push");
+        commit_file(&dir.0, "a.txt", "a\n", "one");
+        git(&dir.0, &["remote", "add", "origin", "."]);
+        git(&dir.0, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(&dir.0, &["checkout", "-q", "-b", "feature", "origin/main"]);
+        let cwd = dir.0.to_string_lossy().into_owned();
+        for (mode, expected) in [("simple", Ok(())), ("upstream", blocked("main")), ("matching", blocked("main"))] {
+            git(&dir.0, &["config", "push.default", mode]);
+            for channel in ["git:push", "git:forcePush"] {
+                assert_eq!(ask(&data, channel, json!([cwd])).await, expected, "{mode} {channel}");
+            }
+        }
     }
 }

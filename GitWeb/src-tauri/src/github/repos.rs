@@ -154,7 +154,7 @@ pub async fn get_session(gh: &GitHub) -> AppResult<Option<GitHubUser>> {
     match fetch_user(gh, &token).await {
         Ok(user) => Ok(Some(user)),
         Err(err) if err.is(401) => {
-            gh.delete_token().await?;
+            gh.delete_dead_token(&token).await?;
             Ok(None)
         }
         Err(err) => Err(err.into()),

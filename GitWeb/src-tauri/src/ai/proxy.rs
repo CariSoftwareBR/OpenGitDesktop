@@ -373,6 +373,7 @@ async fn send_openai_compatible(
     Ok(ChatResponse {
         content: strip_think_tags(content),
         tool_calls,
+        truncated: json.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length"),
     })
 }
 
@@ -495,6 +496,7 @@ async fn send_claude(
     Ok(ChatResponse {
         content: strip_think_tags(&content),
         tool_calls,
+        truncated: json.get("stop_reason").and_then(Value::as_str) == Some("max_tokens"),
     })
 }
 
@@ -518,6 +520,7 @@ async fn send_harness(
         harness::HarnessOutcome::Ok(content) => Ok(ChatResponse {
             content: strip_think_tags(&content),
             tool_calls: Vec::new(),
+            truncated: false,
         }),
         harness::HarnessOutcome::Failed {
             status_code: Some(status),

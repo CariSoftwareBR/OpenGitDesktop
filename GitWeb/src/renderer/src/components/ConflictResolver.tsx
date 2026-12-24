@@ -86,7 +86,7 @@ function WholeFileConflict({ path, text }: { path: string; text: string | null }
       {rebasing && <p className="max-w-prose text-body text-secondary-text">{t.rebaseSidesHint}</p>}
       <div className="flex flex-wrap gap-2">
         {text !== null && sides?.ours && sides.theirs && (
-          <button type="button" onClick={() => void resolveConflict(path, text)} disabled={isBusy} className="btn-primary">
+          <button type="button" onClick={() => void resolveConflict(path, text, text)} disabled={isBusy} className="btn-primary">
             {t.saveResolved}
           </button>
         )}
@@ -113,7 +113,7 @@ function ConflictResolver({ path, content }: ConflictResolverProps): JSX.Element
 
   async function handleSave(): Promise<void> {
     const resolved = renderResolved(blocks, resolutions)
-    await resolveConflict(path, resolved)
+    await resolveConflict(path, resolved, content)
   }
 
   // NUL bytes: the same heuristic git uses to call a file binary.

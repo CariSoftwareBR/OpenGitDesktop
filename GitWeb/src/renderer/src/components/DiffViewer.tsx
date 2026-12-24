@@ -7,6 +7,8 @@ import EmptyState from './EmptyState'
 
 interface DiffViewerProps {
   diffText: string
+  /** The text of a file, not a diff: a line starting with "-" is just that line. */
+  raw?: boolean
   hunkMode?: 'stage' | 'unstage' | 'none'
   /** Blocks hunk actions while a previous apply is still in flight. */
   hunkActionsDisabled?: boolean
@@ -201,6 +203,7 @@ function VirtualizedDiff({
 
 function DiffViewer({
   diffText,
+  raw = false,
   hunkMode = 'none',
   hunkActionsDisabled = false,
   onStageHunk,
@@ -242,10 +245,12 @@ function DiffViewer({
     () =>
       hunkRows
         ? []
-        : annotateDiff(diffText)
+        : raw
+          ? diffText.split('\n').map((text) => ({ kind: 'line' as const, line: { text: text.replace(/\r$/, ''), kind: 'context' as const } }))
+          : annotateDiff(diffText)
             .filter((line) => !isNoise(line))
             .map((line) => ({ kind: 'line' as const, line })),
-    [hunkRows, diffText]
+    [hunkRows, diffText, raw]
   )
 
   if (!diffText) {

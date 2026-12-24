@@ -1,4 +1,4 @@
-import { sendChatRequest } from './providers'
+import { sendChatRequest, wholeContent } from './providers'
 import { stripCodeFence } from './commitMessage'
 import { getActiveAiConfig } from '../../store/aiStore'
 import { getLocale } from '../i18n'
@@ -30,5 +30,5 @@ Files and folders at the repository root:
 ${rootFiles.join('\n')}`
     }
   ])
-  return `${stripCodeFence(response.content.trim()).trim()}\n`
+  return `${stripCodeFence(wholeContent(response).trim()).trim()}\n`
 }

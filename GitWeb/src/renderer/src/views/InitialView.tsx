@@ -444,8 +444,7 @@ function InitialView(): JSX.Element {
     const path = await window.api.dialogs.openDirectory()
     if (!path) return
 
-    const isRepo = await window.api.git.isRepository(path)
-    if (isRepo) {
+    if (await window.api.git.repositoryRoot(path)) {
       await openRepository(path)
       return
     }

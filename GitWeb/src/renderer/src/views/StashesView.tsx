@@ -59,8 +59,7 @@ function StashesView(): JSX.Element {
   const aiReady = isAiConfigured(aiSettings, apiKey)
 
   async function handlePush(): Promise<void> {
-    await pushStash(message.trim())
-    setMessage('')
+    if (await pushStash(message.trim())) setMessage('')
   }
 
   async function askAiAboutStash(topic = t.aiTopic): Promise<void> {
