@@ -5,7 +5,7 @@
 #
 # Linux:  Debian / Ubuntu / Mint get the .deb (apt, also installs Git);
 #         any other distro gets the AppImage in ~/.local/bin.
-# macOS:  the ready-made .dmg for this Mac's CPU, copied to /Applications.
+# macOS:  Apple Silicon only: the ready-made .dmg, copied to /Applications.
 #         To build from source instead, see INSTALL.md.
 # Set OPENGITDESKTOP_NO_LAUNCH=1 to install without opening the app.
 
@@ -72,14 +72,15 @@ main() {
       ;;
 
     Darwin)
+      # Asked of the CPU: under Rosetta, uname says x86_64 on Apple Silicon too.
+      [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || fail "only Apple Silicon Macs (M1 or newer) have a ready-made build. To build from source, see INSTALL.md."
+
       if ! git --version >/dev/null 2>&1; then
         say "Git is required: opening the Command Line Tools installer. Finish it, then open the app."
         xcode-select --install 2>/dev/null || true
       fi
 
-      local arch=x64
-      [ "$(uname -m)" = arm64 ] && arch=aarch64
-      download "$(asset_url "_$arch\\.dmg")" "$tmp/OpenGitDesktop.dmg"
+      download "$(asset_url '_aarch64\.dmg')" "$tmp/OpenGitDesktop.dmg"
 
       say "Installing to /Applications..."
       local mnt="$tmp/mnt" dest=/Applications/OpenGitDesktop.app

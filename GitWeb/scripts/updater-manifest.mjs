@@ -16,7 +16,6 @@ const REPO = 'CariSoftwareBR/OpenGitDesktop'
 const PLATFORMS = [
   [/-setup\.exe$/, ['windows-x86_64', 'windows-x86_64-nsis']],
   [/_aarch64\.app\.tar\.gz$/, ['darwin-aarch64', 'darwin-aarch64-app']],
-  [/_(x64|x86_64)\.app\.tar\.gz$/, ['darwin-x86_64', 'darwin-x86_64-app']],
   [/\.AppImage$/, ['linux-x86_64', 'linux-x86_64-appimage']],
   [/\.deb$/, ['linux-x86_64-deb']]
 ]
