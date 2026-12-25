@@ -11,7 +11,6 @@ OpenGitDesktop ships as ready-made installers on [GitHub Releases](https://githu
 | Debian / Ubuntu / Mint (x64) | `opengitdesktop_<version>_amd64.deb` | `apt` package |
 | Other Linux (x64) | `OpenGitDesktop_<version>_amd64.AppImage` | Single executable file |
 | macOS — Apple Silicon | `OpenGitDesktop_<version>_aarch64.dmg` | Drag to Applications |
-| macOS — Intel | `OpenGitDesktop_<version>_x64.dmg` | Drag to Applications |
 
 The app updates itself after that (on macOS, for now, install the new `.dmg` by hand — see *Good to know*).
 It needs **Git** installed (it uses the Git on your system). On macOS you can also build it from source instead.
@@ -123,12 +122,15 @@ api=https://api.github.com/repos/$repo/releases/latest
 # 1. Git is required — the Command Line Tools provide it
 git --version >/dev/null 2>&1 || xcode-select --install
 
-# 2. Pick the .dmg for this Mac's CPU (file names end in _aarch64.dmg or _x64.dmg)
-case "$(uname -m)" in arm64) arch=aarch64 ;; *) arch=x64 ;; esac
-url=$(curl -fsSL "$api" | grep -o '"browser_download_url": *"[^"]*_'"$arch"'\.dmg"' | head -n1 | cut -d'"' -f4)
+# 2. The .dmg is for Apple Silicon only (on an Intel Mac, use Option B)
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then
+  echo "Only Apple Silicon Macs have a ready-made installer."
+  exit 1
+fi
+url=$(curl -fsSL "$api" | grep -o '"browser_download_url": *"[^"]*_aarch64\.dmg"' | head -n1 | cut -d'"' -f4)
 
 if [ -z "$url" ]; then
-  echo "This release has no macOS installer for $arch."
+  echo "This release has no macOS installer."
   exit 1
 fi
 
@@ -143,9 +145,9 @@ xattr -dr com.apple.quarantine /Applications/OpenGitDesktop.app
 open -a OpenGitDesktop
 ```
 
-Private-repo fallback for step 2: `gh release download --repo $repo --pattern "*_$arch.dmg" --dir /tmp --clobber`.
+Private-repo fallback for step 2: `gh release download --repo $repo --pattern '*_aarch64.dmg' --dir /tmp --clobber`.
 
-> **Note for agents:** if step 2 prints *“This release has no macOS installer”*, tell the user and offer Option B.
+> **Note for agents:** if step 2 stops for either reason (not Apple Silicon, or no macOS installer in the release), tell the user and offer Option B.
 
 #### Option B — Build from the source code
 
@@ -207,7 +209,7 @@ Your settings live in the system's app-data folder and survive an uninstall.
 ## Good to know
 
 - **Not code-signed yet.** Windows may show SmartScreen on a manual install (*More info → Run anyway*). The auto-updater still checks the signature published with each release before installing it.
-- **x64 only** for Windows and Linux at the moment. macOS has separate Apple Silicon (`arm64`) and Intel (`x64`) builds.
+- **x64 only** for Windows and Linux at the moment. macOS installers are **Apple Silicon only** (M1 or newer); on an Intel Mac, build from source (Option B).
 - **macOS updates are manual for now.** Without Apple's code signature, the in-app updater cannot replace the app;
   install the newer `.dmg` from Releases (Option A) or rerun Option B.
 - Prefer to build it yourself? See [`GitWeb/README.en.md`](GitWeb/README.en.md).

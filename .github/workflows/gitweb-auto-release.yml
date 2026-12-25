@@ -67,7 +67,7 @@ jobs:
         name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
 
       - &cache-rust
         name: Cache Rust build
@@ -171,8 +171,7 @@ jobs:
         # cobram minutos, então os três sistemas entram em toda execução.
         # Se o repositório voltar a ser privado, o macOS custa 10x minutos e
         # foi ~75% da fatura da última vez: tire o macOS daqui.
-        # macOS sai em duas builds, Apple Silicon e Intel; o nome do .dmg leva
-        # a arquitetura (aarch64/x64), que o install.sh escolhe.
+        # macOS sai só para Apple Silicon.
         # ubuntu-22.04: o AppImage roda nas distros dessa idade para frente.
         include:
           - os: windows-latest
@@ -181,8 +180,6 @@ jobs:
             args: ''
           - os: macos-latest
             args: '--target aarch64-apple-darwin'
-          - os: macos-latest
-            args: '--target x86_64-apple-darwin'
     runs-on: ${{ matrix.os }}
     defaults:
       run:

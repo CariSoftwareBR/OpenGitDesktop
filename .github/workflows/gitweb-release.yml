@@ -56,7 +56,7 @@ jobs:
       matrix:
         # Repositório público: os runners padrão do GitHub (macOS incluso) não
         # cobram minutos, então os três sistemas entram em toda execução.
-        # macOS sai em duas builds, Apple Silicon e Intel.
+        # macOS sai só para Apple Silicon.
         include:
           - os: windows-latest
             args: ''
@@ -64,8 +64,6 @@ jobs:
             args: ''
           - os: macos-latest
             args: '--target aarch64-apple-darwin'
-          - os: macos-latest
-            args: '--target x86_64-apple-darwin'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -85,7 +83,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
 
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2

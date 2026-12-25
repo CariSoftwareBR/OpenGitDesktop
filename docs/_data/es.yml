@@ -62,7 +62,6 @@ install:
   downloads:
     - { name: "Windows 10 y 11", detail: "Instalador x64, sin permisos de administrador", asset: "_x64-setup.exe", ext: ".exe" }
     - { name: "macOS, Apple Silicon", detail: "M1 o más nuevo", asset: "_aarch64.dmg", ext: ".dmg" }
-    - { name: "macOS, Intel", detail: "x64", asset: "_x64.dmg", ext: ".dmg" }
     - { name: "Debian, Ubuntu, Mint", detail: "Paquete x64", asset: "_amd64.deb", ext: ".deb" }
     - { name: "Otros Linux", detail: "x64, un solo archivo", asset: "_amd64.AppImage", ext: ".AppImage" }
   agent_title: "O pídeselo a tu agente de código"
