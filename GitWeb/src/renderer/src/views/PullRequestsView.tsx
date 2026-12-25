@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import Github from '../components/icons/Github'
 import PostMergeActions from '../components/PostMergeActions'
-import { pullRequestForBranch, usePullRequestStore } from '../store/pullRequestStore'
+import { isFromFork, pullRequestForBranch, usePullRequestStore } from '../store/pullRequestStore'
 import { useRepoStore } from '../store/repoStore'
 import { getActiveAiConfig, isAiConfigured, useAiStore } from '../store/aiStore'
 import { generateCommitMessage } from '../lib/ai/commitMessage'
@@ -655,6 +655,8 @@ function NewPullRequestWizard({
     if (!currentRepoPath || preparing || !canGoNext) return
     setPreparing(true)
     setPrepareError(null)
+    // Every step acts on the open repository: another one opened meanwhile ends it here.
+    const left = (): boolean => useRepoStore.getState().currentRepoPath !== currentRepoPath
     try {
       // Each step reports failure only through repoStore.error, so clear it
       // before every step — otherwise an unrelated earlier error blocks the wizard.
@@ -662,17 +664,20 @@ function NewPullRequestWizard({
       if (currentStatus && currentStatus.entries.length > 0) {
         useRepoStore.setState({ error: null })
         await stagePaths(currentStatus.entries.map((e) => e.path))
+        if (left()) return
         const stageErr = useRepoStore.getState().error
         if (stageErr) throw new Error(stageErr)
 
         useRepoStore.setState({ error: null })
         await commitChanges(title.trim() || t.defaultCommitMessage, body.trim())
+        if (left()) return
         const commitErr = useRepoStore.getState().error
         if (commitErr) throw new Error(commitErr)
       }
 
       useRepoStore.setState({ error: null })
       await syncBranch()
+      if (left()) return
       const syncErr = useRepoStore.getState().error
       if (syncErr) throw new Error(syncErr)
       // A rewritten history stops at the force-push question, with no error:
@@ -1283,6 +1288,7 @@ function PullRequestDetail(): JSX.Element | null {
   const isMerging = usePullRequestStore((s) => s.isMerging)
   const selectPullRequestFile = usePullRequestStore((s) => s.selectPullRequestFile)
   const addComment = usePullRequestStore((s) => s.addComment)
+  const remote = usePullRequestStore((s) => s.remote)
   const merge = usePullRequestStore((s) => s.merge)
   const setState = usePullRequestStore((s) => s.setState)
   const submitReview = usePullRequestStore((s) => s.submitReview)
@@ -1293,6 +1299,8 @@ function PullRequestDetail(): JSX.Element | null {
   const [comment, setComment] = useState('')
   const [mergeMethod, setMergeMethod] = useState<'merge' | 'squash' | 'rebase'>('merge')
   const [confirmAction, setConfirmAction] = useState<null | 'merge' | 'close' | 'approve' | 'changes'>(null)
+  /** What was typed in a review that was not published, offered again on the same PR. */
+  const [unsentReview, setUnsentReview] = useState<{ number: number; body: string } | null>(null)
   const [lineComment, setLineComment] = useState<{ line: number; path: string } | null>(null)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
   const t = useT().pullRequests
@@ -1457,8 +1465,7 @@ function PullRequestDetail(): JSX.Element | null {
 
   async function handleComment(): Promise<void> {
     if (!comment.trim()) return
-    await addComment(comment.trim())
-    setComment('')
+    if (await addComment(comment.trim())) setComment('')
   }
 
   return (
@@ -1526,7 +1533,7 @@ function PullRequestDetail(): JSX.Element | null {
         </p>
         {detail.pr.body && (
           <div className="pr-body mt-3 max-h-24 overflow-y-auto text-body text-secondary-text">
-            <Markdown text={detail.pr.body} />
+            <Markdown text={detail.pr.body} images />
           </div>
         )}
 
@@ -1550,7 +1557,7 @@ function PullRequestDetail(): JSX.Element | null {
             <div className="min-w-[12rem] flex-1" role="status">
               <p className="text-body font-semibold text-primary-text">{mergeTitle}</p>
               {mergeHint && <p className="mt-0.5 text-caption text-secondary-text">{mergeHint}</p>}
-              {isOpen && detail.pr.mergeable === false && detail.pr.mergeableState === 'dirty' && (
+              {isOpen && detail.pr.mergeable === false && detail.pr.mergeableState === 'dirty' && remote && !isFromFork(detail.pr, remote.owner) && (
                 <button
                   type="button"
                   className="btn-secondary mt-2.5 h-8 text-caption"
@@ -1738,7 +1745,7 @@ function PullRequestDetail(): JSX.Element | null {
                   </time>
                 </div>
                 <div className="mt-0.5 text-body text-secondary-text">
-                  <Markdown text={c.body} />
+                  <Markdown text={c.body} images />
                 </div>
               </div>
             </div>
@@ -1806,11 +1813,13 @@ function PullRequestDetail(): JSX.Element | null {
         message={t.changesDialogMessage(detail.pr.number)}
         label={t.changesLabel}
         placeholder={t.changesPlaceholder}
+        initialValue={unsentReview?.number === detail.pr.number ? unsentReview.body : ''}
         confirmLabel={t.requestChanges}
         onCancel={() => setConfirmAction(null)}
         onConfirm={(body) => {
           setConfirmAction(null)
-          void submitReview('REQUEST_CHANGES', body)
+          const { number } = detail.pr
+          void submitReview('REQUEST_CHANGES', body).then((published) => setUnsentReview(published ? null : { number, body }))
         }}
       />
       <PromptDialog
@@ -2068,11 +2077,10 @@ function PullRequestsView(): JSX.Element {
     <div className="flex h-full flex-col">
       <h1 className="sr-only">Pull Requests</h1>
 
-      {narrow ? (
-        <div className="min-h-0 flex-1 overflow-hidden">{detail || showNewForm ? detailPane : listPane}</div>
-      ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {listPane}
+      {/* The same slots in both layouts: crossing the width must not remount a pane and lose what was typed. */}
+      <div className={narrow ? 'min-h-0 flex-1 overflow-hidden' : 'flex min-h-0 flex-1 overflow-hidden'}>
+        {!(narrow && (detail || showNewForm)) && listPane}
+        {!narrow && (
           <div
             role="separator"
             aria-orientation="vertical"
@@ -2094,9 +2102,9 @@ function PullRequestsView(): JSX.Element {
             }}
             className="touch-none w-1 shrink-0 cursor-col-resize border-r border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
           />
-          {detailPane}
-        </div>
-      )}
+        )}
+        {(!narrow || detail || showNewForm) && detailPane}
+      </div>
     </div>
   )
 }

@@ -158,6 +158,17 @@ pub struct RunOptions<'a> {
 // giving up on it (a helper that outlives the kill can hold the pipes).
 const KILL_GRACE: Duration = Duration::from_secs(10);
 
+/// How many bytes at the end of `bytes` start a character that is not all
+/// there yet. Looked for at the end alone: an invalid byte earlier on (a
+/// Latin-1 file in a diff) says nothing about it.
+fn split_character_len(bytes: &[u8]) -> usize {
+    (1..=bytes.len().min(3))
+        .find(|&len| {
+            std::str::from_utf8(&bytes[bytes.len() - len..]).is_err_and(|err| err.valid_up_to() == 0 && err.error_len().is_none())
+        })
+        .unwrap_or(0)
+}
+
 /// Reads a pipe to the end as UTF-8, holding back a character split between
 /// two reads so it is not turned into two replacement characters.
 async fn pump(mut source: impl AsyncRead + Unpin, on_chunk: Option<ChunkFn>) -> String {
@@ -170,11 +181,7 @@ async fn pump(mut source: impl AsyncRead + Unpin, on_chunk: Option<ChunkFn>) -> 
             Ok(n) => n,
         };
         pending.extend_from_slice(&buffer[..read]);
-        let complete = match std::str::from_utf8(&pending) {
-            Ok(_) => pending.len(),
-            Err(err) if err.error_len().is_none() => err.valid_up_to(),
-            Err(_) => pending.len(),
-        };
+        let complete = pending.len() - split_character_len(&pending);
         if complete > 0 {
             let rest = pending.split_off(complete);
             let chunk = String::from_utf8_lossy(&pending).into_owned();
@@ -284,6 +291,16 @@ mod tests {
         assert_eq!(output.stdout.trim(), "out");
         assert_eq!(output.stderr.trim(), "err");
         assert_eq!(output.exit_code, Some(3));
+    }
+
+    #[test]
+    fn holds_back_a_split_character_even_after_an_invalid_byte() {
+        let text = "ação".as_bytes();
+        assert_eq!(split_character_len(text), 0);
+        assert_eq!(split_character_len(&text[..2]), 1);
+        assert_eq!(split_character_len(&[b"\xe9 ", &"😀".as_bytes()[..3]].concat()), 3);
+        assert_eq!(split_character_len(b"caf\xff"), 0);
+        assert_eq!(split_character_len(b""), 0);
     }
 
     #[tokio::test]

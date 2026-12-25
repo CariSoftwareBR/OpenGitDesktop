@@ -441,13 +441,14 @@ function ChangesView(): JSX.Element {
   // For an untracked file `diffText` holds the file's raw content, so a checked-in
   // .patch/.diff would look like a real diff and offer hunk actions that would then
   // apply unrelated content. Decide from the status entry, not from the text.
+  const selectedEntry = selectedFile ? status?.entries.find((item) => item.path === selectedFile.path) : undefined
+  const selectedIsUntracked = selectedEntry?.index === '?' && selectedEntry.worktree === '?'
   const hunkMode = useMemo<'stage' | 'unstage' | 'none'>(() => {
     if (!selectedFile || selectedFile.conflicted) return 'none'
-    const entry = status?.entries.find((item) => item.path === selectedFile.path)
-    if (!entry || (entry.index === '?' && entry.worktree === '?')) return 'none'
+    if (!selectedEntry || selectedIsUntracked) return 'none'
     if (!diffText.startsWith('diff ')) return 'none'
     return selectedFile.staged ? 'unstage' : 'stage'
-  }, [selectedFile, status, diffText])
+  }, [selectedFile, selectedEntry, selectedIsUntracked, diffText])
 
   const summary = useRepoStore((s) => s.commitSummary)
   const description = useRepoStore((s) => s.commitDescription)
@@ -607,7 +608,6 @@ function ChangesView(): JSX.Element {
     }
     return { additions, deletions }
   }, [lineStats])
-  const selectedEntry = selectedFile ? status?.entries.find((item) => item.path === selectedFile.path) : undefined
   const selectedStat = selectedFile ? (selectedFile.staged ? lineStats?.staged : lineStats?.unstaged)?.get(selectedFile.path) : undefined
   const currentBranch = branches.find((b) => b.isCurrent)?.name ?? status?.branch ?? 'main'
 
@@ -767,6 +767,9 @@ function ChangesView(): JSX.Element {
         scan ? window.api.git.scanSensitive(currentRepoPath, 'staged').then((r) => r.findings, () => []) : [],
         rect ? captureDust(rect, { mount: false }).catch(() => null) : null
       ])
+      // Another repository opened during the checks: this message is not for it.
+      const left = (): boolean => useRepoStore.getState().currentRepoPath !== currentRepoPath
+      if (left()) return
       commitDustRef.current = dust && { dust, paths: new Set(staged.map((e) => e.path)), left: false }
       if (block) {
         setProtectedBlock(block)
@@ -777,9 +780,11 @@ function ChangesView(): JSX.Element {
         return
       }
       await commitChanges(summary.trim(), description.trim())
-      if (useRepoStore.getState().error) return
-      setSummary('')
-      setDescription('')
+      const after = useRepoStore.getState()
+      if (left() || after.error) return
+      // Only what was committed: the next message may already be typed.
+      if (after.commitSummary === summary) setSummary('')
+      if (after.commitDescription === description) setDescription('')
       setJustCommitted(true)
       const success = commitAndPush ? t.committedAndPushed(currentBranch) : t.committed(currentBranch)
       setLiveMessage(success)
@@ -816,6 +821,7 @@ function ChangesView(): JSX.Element {
       const diff = await window.api.git.diffStagedAll(currentRepoPath)
       const statusText = staged.map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
       const generated = await generateCommitMessage(settings, apiKey, currentBranch, statusText, diff)
+      if (useRepoStore.getState().currentRepoPath !== currentRepoPath) return
       setSummary(generated.summary)
       setDescription(generated.description)
       setLiveMessage(t.aiSummaryGenerated)
@@ -1664,6 +1670,7 @@ function ChangesView(): JSX.Element {
           ) : (
             <DiffViewer
               diffText={diffText}
+              raw={selectedIsUntracked}
               hunkMode={hunkMode}
               hunkActionsDisabled={isHunkBusy}
               onStageHunk={(index) => selectedFile && void applyHunk(selectedFile.path, index, 'stage')}

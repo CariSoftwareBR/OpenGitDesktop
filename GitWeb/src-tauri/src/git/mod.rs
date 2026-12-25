@@ -113,7 +113,39 @@ pub async fn read<S: AsRef<str>>(args: &[S], cwd: &Path) -> AppResult<GitResult>
 
 pub async fn read_with<S: AsRef<str>>(args: &[S], cwd: &Path, mut options: GitOptions<'_>) -> AppResult<GitResult> {
     options.env.entry("GIT_OPTIONAL_LOCKS".into()).or_insert_with(|| "0".into());
+    with_parseable_output(&mut options.env);
     exec(args, cwd, options).await
+}
+
+/// The user's display settings that change the output the app parses (colors,
+/// `a/` and `b/` missing from a patch, signatures in the log), switched off for
+/// this one call. diff.external has no "off" value: patches pass --no-ext-diff.
+fn with_parseable_output(env: &mut HashMap<String, String>) {
+    const PLAIN: [(&str, &str); 7] = [
+        ("color.ui", "false"),
+        ("color.diff", "false"),
+        ("diff.noprefix", "false"),
+        ("diff.mnemonicPrefix", "false"),
+        ("diff.srcPrefix", "a/"),
+        ("diff.dstPrefix", "b/"),
+        ("log.showSignature", "false"),
+    ];
+    // After any the app itself was started with.
+    let inherited = std::env::var("GIT_CONFIG_COUNT").ok();
+    let first: usize = env.get("GIT_CONFIG_COUNT").or(inherited.as_ref()).and_then(|count| count.parse().ok()).unwrap_or(0);
+    for (index, (key, value)) in PLAIN.iter().enumerate() {
+        env.insert(format!("GIT_CONFIG_KEY_{}", first + index), key.to_string());
+        env.insert(format!("GIT_CONFIG_VALUE_{}", first + index), value.to_string());
+    }
+    env.insert("GIT_CONFIG_COUNT".into(), (first + PLAIN.len()).to_string());
+}
+
+/// Runs `args` on `pathspecs`, given on stdin: a long list ("stage all") does
+/// not fit in a Windows command line (32K characters). The caller holds the
+/// repository's queue.
+pub async fn exec_on_paths(args: &[&str], pathspecs: &[String], cwd: &Path, env: HashMap<String, String>) -> AppResult<GitResult> {
+    let args = [args, &["--pathspec-from-file=-", "--pathspec-file-nul"]].concat();
+    exec(&args, cwd, GitOptions { env, ..GitOptions::stdin(pathspecs.join("\0")) }).await
 }
 
 /// Runs git now, outside the queue: for reads, and for a caller that already

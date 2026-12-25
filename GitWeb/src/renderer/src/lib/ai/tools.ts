@@ -204,6 +204,12 @@ function parsePathList(raw: string): string[] {
   return [...new Set(paths)]
 }
 
+/** Refuses when the branch checked out is no longer the one the approval card showed. */
+async function assertSameBranch(repoPath: string, expected: string): Promise<void> {
+  const current = (await window.assistantApi.git.status(repoPath)).branch ?? '?'
+  if (current !== expected) throw new Error(getT().tools.branchChanged(expected, current))
+}
+
 /** The theme set_theme was asked for; anything else is refused. */
 function themeArg(raw: string | undefined): ColorSchemePreference {
   if (raw === 'dark' || raw === 'light' || raw === 'system') return raw
@@ -916,7 +922,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
           warning: localChanges > 0 ? t.mergeDirtyWarning(localChanges) : t.mergeConflictWarning,
           ...(incoming ? { visual: { kind: 'flow' as const, source, target: current, commits: incoming.commits, total: incoming.total } } : {})
         },
-        resolvedArgs: a
+        resolvedArgs: { ...a, expected_branch: current }
       }
     }
 
@@ -1249,9 +1255,10 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
             ],
             warning: t.resolveAsIsWarning
           },
-          resolvedArgs: { path, resolved_content: content }
+          resolvedArgs: { path, resolved_content: content, original_content: content }
         }
       }
+      if (withheldForAi(path, content) !== content) throw new Error(t.conflictSensitive(path))
       // The merge base tells the model which side actually changed each value.
       // Optional: without it (add/add, an older git) the proposal still works.
       const diff3 = await window.assistantApi.git.conflictDiff3(repoPath, path).catch(() => null)
@@ -1293,7 +1300,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
                 : t.resolveInvalidJson
           )
         },
-        resolvedArgs: { path, resolved_content: resolvedContent, summary: suggestion.summary }
+        resolvedArgs: { path, resolved_content: resolvedContent, original_content: content, summary: suggestion.summary }
       }
     }
 
@@ -1897,7 +1904,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
       return {
         preview: { headline: t.pullHeadline(branch), fields: [{ label: t.status, value: info }], warning },
-        resolvedArgs: a
+        resolvedArgs: { ...a, expected_branch: branch }
       }
     }
 
@@ -2274,7 +2281,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         const shown = files.slice(0, includeDiffs ? 15 : 40)
         for (const f of shown) {
           lines.push(`- ${f.status} ${f.filename} (+${f.additions}/-${f.deletions})`)
-          if (includeDiffs && f.patch) lines.push('```diff\n' + truncate(f.patch, 3000) + '\n```')
+          if (includeDiffs && f.patch) lines.push('```diff\n' + truncate(withheldForAi(f.filename, f.patch), 3000) + '\n```')
         }
         if (files.length > shown.length) lines.push(t.moreFilesSentence(files.length - shown.length))
       }
@@ -2421,6 +2428,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'merge_branch': {
+      await assertSameBranch(await requireCurrentRepo(), a.expected_branch)
       await repo.mergeBranch(a.source_branch, window.assistantApi)
       const mergeError = useRepoStore.getState().error
       // Conflicts are a result the model works from; anything else is a refusal.
@@ -2498,7 +2506,8 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'ignore_files': {
       const patterns = parsePathList(a.patterns ?? '')
-      const untrack = parsePathList(a.untrack ?? '')
+      // Already resolved to real paths, one per line: a comma belongs to the name.
+      const untrack = (a.untrack ?? '').split('\n').filter(Boolean)
       await repo.ignorePatterns(patterns, untrack, untrack.length > 0)
       if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.ignoreFailed)
       // After an undo the stage is rarely empty, and `commit` then takes only
@@ -2516,12 +2525,15 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'resolve_conflict': {
+      // Resolved while the card waited: writing now would undo that work.
+      const { entries } = await window.assistantApi.git.status(await requireCurrentRepo())
+      if (!entries.some((e) => e.path === a.path && isConflicted(e))) throw new Error(t.notConflicted(a.path))
       if (a.keep === 'ours' || a.keep === 'theirs') {
         await repo.resolveConflictWithSide(a.path, a.keep)
         if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.resolveFailed)
         return t.conflictResolvedKeeping(a.path, a.keep === 'ours' ? t.keepOurs : t.keepTheirs)
       }
-      await repo.resolveConflict(a.path, a.resolved_content)
+      await repo.resolveConflict(a.path, a.resolved_content, a.original_content)
       if (useRepoStore.getState().error) throw new Error(useRepoStore.getState().error ?? t.resolveFailed)
       return t.conflictResolved(a.path)
     }
@@ -2530,6 +2542,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const repoPath = await requireCurrentRepo()
       const result = await window.assistantApi.git.fetchDryRun(repoPath)
       const output = (result.stderr + result.stdout).trim()
+      if (result.exitCode !== 0) throw new Error(output)
       return output ? output : t.noIncoming
     }
 
@@ -3077,6 +3090,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         try {
           const dry = await window.assistantApi.git.fetchDryRun(r.path)
           const output = (dry.stderr + dry.stdout).trim()
+          if (dry.exitCode !== 0) throw new Error(output)
           const status = await window.assistantApi.git.status(r.path)
           cards.push({
             name: r.name,
@@ -3152,6 +3166,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'pull': {
       const repoPath = await requireCurrentRepo()
+      await assertSameBranch(repoPath, a.expected_branch)
       const result = await window.assistantApi.git.pull(repoPath)
       await Promise.all([repo.refreshStatus(), repo.refreshLog()])
       if (result.exitCode !== 0) {
@@ -3230,7 +3245,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         if (!entry) throw new Error(g.lineOutOfRange(line, blame.totalLines))
         lineText = entry.content
         lineCommit = blame.commits[entry.hash]
-        lines.push(g.lineHeader(line, entry.content.trim()))
+        lines.push(g.lineHeader(line, withheldForAi(path, entry.content.trim())))
         if (lineCommit?.uncommitted) lines.push(g.uncommittedLine)
         else if (lineCommit) {
           lines.push(g.lastChange(lineCommit.shortHash, lineCommit.summary, lineCommit.authorName, lineCommit.date))

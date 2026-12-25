@@ -110,7 +110,8 @@ export interface Api {
     onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void
   }
   git: {
-    isRepository: (cwd: string) => Promise<boolean>
+    /** The top folder of the repository `cwd` is in (`cwd` itself, or a parent); null outside one. */
+    repositoryRoot: (cwd: string) => Promise<string | null>
     scanForRepositories: (rootPath: string) => Promise<string[]>
     init: (cwd: string) => Promise<void>
     /** First commit of a new repo: its files, or a README.md if the folder is empty. No-op once HEAD exists. */

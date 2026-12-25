@@ -1,6 +1,7 @@
 import type { ResolvedAiConfig } from '../../../../shared/ai'
 import type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolDefinition } from '../../../../shared/aiChat'
 import { allTranslations } from '../../../../shared/i18n'
+import { getT } from '../i18n'
 
 export type { ChatMessage, ChatRequestOutcome, ChatResponse, ToolCallRequest, ToolDefinition } from '../../../../shared/aiChat'
 
@@ -29,6 +30,15 @@ export async function sendChatRequest(
   } catch (err) {
     throw unwrapIpcError(err)
   }
+}
+
+/**
+ * The text of an answer that is only good whole (a file, a JSON object, a
+ * workflow): one cut at the output limit would be applied as if it were complete.
+ */
+export function wholeContent(response: ChatResponse): string {
+  if (response.truncated) throw new Error(getT().stores.aiAnswerCut)
+  return response.content
 }
 
 /**

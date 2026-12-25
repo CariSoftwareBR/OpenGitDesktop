@@ -99,6 +99,7 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
   const repoPath = useRepoStore((s) => s.currentRepoPath)
   const recentRepos = useRepoStore((s) => s.recentRepos)
   const openRepository = useRepoStore((s) => s.openRepository)
+  const leaveView = useRepoStore((s) => s.leaveView)
   const t = useT().topBar
   const [repoFilter, setRepoFilter] = useState('')
   const [open, setOpen] = useState(false)
@@ -176,7 +177,7 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
                     disabled={repo.missing}
                     onClick={() => {
                       setOpen(false)
-                      if (!isCurrent) openRepository(repo.path)
+                      if (!isCurrent) leaveView(() => void openRepository(repo.path))
                     }}
                   >
                     <span className={`truncate ${isCurrent ? 'font-semibold' : ''} ${repo.missing ? 'opacity-50' : ''}`}>{repo.name}</span>
@@ -838,6 +839,7 @@ function TopBar(): JSX.Element {
   const view = useRepoStore((s) => s.view)
   const setView = useRepoStore((s) => s.setView)
   const closeRepository = useRepoStore((s) => s.closeRepository)
+  const leaveView = useRepoStore((s) => s.leaveView)
   const t = useT().topBar
   const messagesLabel = useT().inbox.title
   const pendingMessages = useInboxStore(pendingMessageCount)
@@ -872,7 +874,7 @@ function TopBar(): JSX.Element {
           <button
             type="button"
             className="flex w-[46px] shrink-0 items-center justify-center text-secondary-text transition-[background-color,color] duration-100 hover:bg-hover-overlay hover:text-primary-text active:bg-primary-text/15 [&>svg]:transition-transform [&>svg]:duration-200 hover:[&>svg]:-translate-x-0.5"
-            onClick={closeRepository}
+            onClick={() => leaveView(closeRepository)}
             title={t.backToRecents}
             aria-label={t.backToRecents}
           >

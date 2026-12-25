@@ -69,6 +69,10 @@ const ptBR = {
     divergedRebaseFailed: 'A branch local divergiu do remoto e o rebase falhou. Resolva os conflitos e tente de novo.',
     historyRewritten:
       'Você reescreveu commits que já estavam no remoto (desfazer ou alterar o último commit). Para publicar, é preciso forçar o push — ele substitui no remoto os commits que você reescreveu.',
+    patchNotUtf8: 'Este trecho está em um arquivo que não é UTF-8, e aplicá-lo assim corromperia os acentos. Prepare ou descarte o arquivo inteiro.',
+    fileNotUtf8: (path: string) => `"${path}" não está em UTF-8: gravá-lo por aqui corromperia os acentos. Edite-o em outro programa ou, em um conflito, escolha um dos lados inteiro.`,
+    operationBlocksSync: 'Há uma operação em andamento (merge, rebase, cherry-pick ou revert) e o remoto tem commits novos. Conclua ou aborte a operação antes de sincronizar.',
+    rebaseWouldOverwrite: (path: string) => `"${path}" existe na sua pasta sem ser rastreado, mas faz parte dos commits a reorganizar: ele seria sobrescrito e apagado. Mova-o para fora do repositório e tente de novo.`,
     noCommitsYet: 'Este repositório ainda não tem commits.',
     lastCommitChanged: 'O último commit mudou desde a aprovação. Peça de novo para ver o commit atual.',
     commitTargetChanged: 'O repositório mudou desde que o cartão foi montado (outra branch, pull, novo commit ou arquivo alterado). Nada foi commitado nem preparado: peça o commit de novo para ver o estado atual.',
@@ -299,6 +303,10 @@ const en: MainMessages = {
       'The local branch diverged from the remote and the rebase failed. Resolve the conflicts and try again.',
     historyRewritten:
       'You rewrote commits that were already on the remote (undo or amend the last commit). To publish, you need to force push — it replaces the commits you rewrote on the remote.',
+    patchNotUtf8: 'This hunk is in a file that is not UTF-8, and applying it would corrupt its accented characters. Stage or discard the whole file instead.',
+    fileNotUtf8: (path) => `"${path}" is not UTF-8: writing it from here would corrupt its accented characters. Edit it in another program or, in a conflict, keep one whole side.`,
+    operationBlocksSync: 'An operation is in progress (merge, rebase, cherry-pick or revert) and the remote has new commits. Conclude or abort it before syncing.',
+    rebaseWouldOverwrite: (path) => `"${path}" is in your folder untracked, but it is part of the commits to reorganize: it would be overwritten and deleted. Move it out of the repository and try again.`,
     noCommitsYet: 'This repository has no commits yet.',
     lastCommitChanged: 'The last commit changed since it was approved. Ask again to see the current commit.',
     commitTargetChanged: 'The repository changed since the card was built (another branch, a pull, a new commit or an edited file). Nothing was committed or staged: ask for the commit again to see the current state.',
@@ -523,6 +531,10 @@ const es: MainMessages = {
       'La rama local divergió del remoto y el rebase falló. Resuelve los conflictos e inténtalo de nuevo.',
     historyRewritten:
       'Reescribiste commits que ya estaban en el remoto (deshacer o modificar el último commit). Para publicar, hay que forzar el push — reemplaza en el remoto los commits que reescribiste.',
+    patchNotUtf8: 'Este fragmento está en un archivo que no es UTF-8, y aplicarlo así dañaría los acentos. Prepara o descarta el archivo entero.',
+    fileNotUtf8: (path) => `"${path}" no está en UTF-8: guardarlo desde aquí dañaría los acentos. Edítalo en otro programa o, en un conflicto, elige uno de los lados entero.`,
+    operationBlocksSync: 'Hay una operación en curso (merge, rebase, cherry-pick o revert) y el remoto tiene commits nuevos. Termínala o abórtala antes de sincronizar.',
+    rebaseWouldOverwrite: (path) => `"${path}" existe en tu carpeta sin rastrear, pero forma parte de los commits a reorganizar: se sobrescribiría y se borraría. Muévelo fuera del repositorio e inténtalo de nuevo.`,
     noCommitsYet: 'Este repositorio todavía no tiene commits.',
     lastCommitChanged: 'El último commit cambió desde la aprobación. Pídelo de nuevo para ver el commit actual.',
     commitTargetChanged: 'El repositorio cambió desde que se armó la tarjeta (otra rama, un pull, un commit nuevo o un archivo modificado). No se hizo commit ni se preparó nada: pide el commit de nuevo para ver el estado actual.',

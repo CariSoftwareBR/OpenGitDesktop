@@ -35,6 +35,7 @@ function RebasePlannerDialog(): JSX.Element | null {
   const open = useRepoStore((s) => s.rebasePlannerOpen)
   const setOpen = useRepoStore((s) => s.setRebasePlannerOpen)
   const repoPath = useRepoStore((s) => s.currentRepoPath)
+  const setError = useRepoStore((s) => s.setError)
   const runLocalRebase = useRepoStore((s) => s.runLocalRebase)
   const t = useT().graph
   const reasons = useT().main.git.rebaseBlockReason
@@ -65,11 +66,15 @@ function RebasePlannerDialog(): JSX.Element | null {
       setRows(
         [...result.commits].reverse().map((c) => ({ hash: c.hash, shortHash: c.shortHash, summary: c.summary, action: 'pick', message: '' }))
       )
+    }).catch((err: unknown) => {
+      if (cancelled) return
+      setError(err instanceof Error ? err.message : String(err))
+      setOpen(false)
     })
     return () => {
       cancelled = true
     }
-  }, [open, repoPath])
+  }, [open, repoPath, setError, setOpen])
 
   const steps: RebaseStep[] = useMemo(
     () =>

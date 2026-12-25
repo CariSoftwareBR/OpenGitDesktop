@@ -986,7 +986,11 @@ pub async fn create_branch(name: &str, cwd: &Path, checkout: bool, from: Option<
         assert_not_option(from, msg!("git.optionLabel.sourceBranch"))?;
     }
     let mut args = if checkout { vec!["checkout", "-b", name] } else { vec!["branch", name] };
-    args.extend(from);
+    if let Some(from) = from {
+        // From origin/main git would make that the new branch's upstream, and
+        // its push would be refused (or land on main).
+        args.extend(["--no-track", from]);
+    }
     check(super::run(&args, cwd, GitOptions::default()).await?, &args)?;
     Ok(())
 }
@@ -1213,7 +1217,8 @@ pub async fn get_commit_details(cwd: &Path, reference: &str) -> AppResult<Option
     // approval step, and `git show --output=<file>` writes an arbitrary file.
     assert_not_option(reference, msg!("git.labels.commitRef"))?;
     let pretty = format!("--pretty=format:{}{RS}", log_format(&["%P"]));
-    let result = super::read(&["show", "-s", pretty.as_str(), reference], cwd).await?;
+    // ^{commit}: an annotated tag would print its own message first.
+    let result = super::read(&["show", "-s", pretty.as_str(), &format!("{reference}^{{commit}}")], cwd).await?;
     if !result.ok() && NO_SUCH_REF.is_match(&result.stderr) {
         return Ok(None);
     }
@@ -1246,7 +1251,7 @@ pub async fn get_commit_files(hash: &str, cwd: &Path) -> AppResult<Vec<CommitFil
     assert_not_option(hash, msg!("git.labels.commitRef"))?;
     // -z: names come raw (no "a\303\247..." quoting of non-ASCII) and a rename
     // is three records (status, old, new) instead of one tab-joined line.
-    let result = check(run_show_with_merge_diff(&["--name-status", "-z", "--pretty=format:", hash], cwd).await?, &["show"])?;
+    let result = check(run_show_with_merge_diff(&["--name-status", "-z", "--pretty=format:", &format!("{hash}^{{commit}}")], cwd).await?, &["show"])?;
     let parts: Vec<&str> = result.stdout.split('\0').collect();
     let part = |i: usize| parts.get(i).copied().unwrap_or("").to_string();
     let mut files = Vec::new();
@@ -1268,7 +1273,7 @@ pub async fn get_commit_files(hash: &str, cwd: &Path) -> AppResult<Vec<CommitFil
 
 pub async fn get_commit_patch(cwd: &Path, reference: &str) -> AppResult<String> {
     assert_not_option(reference, msg!("git.labels.commitRef"))?;
-    let result = run_show_with_merge_diff(&["-U3", "--pretty=format:", reference], cwd).await?;
+    let result = run_show_with_merge_diff(&["-U3", "--pretty=format:", &format!("{reference}^{{commit}}")], cwd).await?;
     Ok(check(result, &["show"])?.stdout)
 }
 
@@ -1349,7 +1354,8 @@ pub async fn get_log_with_stats(cwd: &Path, limit: i64) -> AppResult<Vec<CommitS
 /// Per-file +/− of one commit (merges diffed against their first parent).
 pub async fn get_commit_file_stats(cwd: &Path, reference: &str) -> AppResult<Vec<CommitFileStat>> {
     assert_not_option(reference, msg!("git.labels.commitRef"))?;
-    let numstat_args = ["--numstat", "--pretty=format:", reference];
+    let commit = format!("{reference}^{{commit}}");
+    let numstat_args = ["--numstat", "--pretty=format:", &commit];
     let (numstat, files) = tokio::join!(run_show_with_merge_diff(&numstat_args, cwd), get_commit_files(reference, cwd));
     let (numstat, files) = (numstat?, files?);
     let numstat = check(numstat, &["show", "--numstat"])?;
@@ -1627,6 +1633,26 @@ async fn step_failed(cwd: &Path, branch: &str, label: &str, result: &GitResult) 
     msg!("git.rebaseStepFailed", label, detail).into()
 }
 
+/// A file on disk that HEAD does not track but a commit being replayed does
+/// ("ignore and stop tracking" leaves one). Git overwrites an ignored file
+/// without a word, and the replay would then delete it.
+async fn file_the_replay_would_overwrite(cwd: &Path, base: &str) -> AppResult<Option<String>> {
+    let range = format!("{base}..HEAD");
+    let changed_args = ["log", "--name-only", "--no-renames", "-z", "--format=", &range];
+    let tree_args = ["ls-tree", "-r", "--name-only", "-z", "HEAD"];
+    let (changed, tree) = tokio::join!(super::read(&changed_args, cwd), super::read(&tree_args, cwd));
+    let (changed, tree) = (check(changed?, &changed_args)?.stdout, check(tree?, &tree_args)?.stdout);
+    // Without case: after a rename that only changes it, the old name still
+    // finds the tracked file where the disk ignores case.
+    let tracked: HashSet<String> = tree.split('\0').map(str::to_lowercase).collect();
+    Ok(changed
+        .split('\0')
+        .map(|path| path.trim_start_matches('\n'))
+        .filter(|path| !path.is_empty() && !tracked.contains(&path.to_lowercase()))
+        .find(|path| std::fs::symlink_metadata(cwd.join(path)).is_ok_and(|meta| !meta.is_dir()))
+        .map(String::from))
+}
+
 /// Replays the local commits on their base in the planned order, on a detached
 /// HEAD. The branch itself only moves at the very end, with a compare-and-swap
 /// against the head the plan was built from, so a failure at any step leaves
@@ -1650,7 +1676,11 @@ pub async fn run_local_rebase(cwd: &Path, steps: &[RebaseStep], expected_head: O
     let head = info.head.clone().unwrap_or_default();
     let by_hash: HashMap<&str, &CommitSummary> = info.commits.iter().map(|commit| (commit.hash.as_str(), commit)).collect();
 
-    let detach = rebase_git(cwd, &["checkout", "-q", "--detach", &base]).await?;
+    if let Some(path) = file_the_replay_would_overwrite(cwd, &base).await? {
+        bail!(msg!("git.rebaseWouldOverwrite", path));
+    }
+
+    let detach = rebase_git(cwd, &["checkout", "-q", "--no-overwrite-ignore", "--detach", &base]).await?;
     if !detach.ok() {
         rebase_git(cwd, &["checkout", "-q", &branch]).await?;
         check(detach, &["checkout", "--detach"])?;
@@ -1679,7 +1709,7 @@ pub async fn run_local_rebase(cwd: &Path, steps: &[RebaseStep], expected_head: O
         }
 
         // squash / fixup: fold this commit's changes into the one just made.
-        let previous = rebase_git(cwd, &["log", "-1", "--format=%B"]).await?;
+        let previous = rebase_git(cwd, &["log", "-1", "--no-show-signature", "--format=%B"]).await?;
         let pick = rebase_git(cwd, &["cherry-pick", "--no-commit", &step.hash]).await?;
         if !pick.ok() {
             return Err(step_failed(cwd, &branch, &label, &pick).await);
@@ -2679,5 +2709,49 @@ mod tests {
     #[test]
     fn blame_dates_are_iso_in_utc_with_milliseconds() {
         assert_eq!(iso_from_unix_seconds("1700000000").unwrap(), "2023-11-14T22:13:20.000Z");
+    }
+
+    #[tokio::test]
+    async fn reads_the_commit_behind_an_annotated_tag() {
+        let dir = repo("history-tag");
+        commit_file(&dir.0, "a.txt", "a\n", "one");
+        git(&dir.0, &["tag", "-a", "v1", "-m", "release one"]);
+        let head = git(&dir.0, &["rev-parse", "HEAD"]);
+        assert_eq!(get_commit_details(&dir.0, "v1").await.unwrap().unwrap().commit.hash, head);
+        assert_eq!(get_commit_files("v1", &dir.0).await.unwrap()[0].path, "a.txt");
+        assert!(get_commit_details(&dir.0, "missing").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_branch_created_from_a_remote_one_does_not_track_it() {
+        let dir = repo("history-no-track");
+        commit_file(&dir.0, "a.txt", "a\n", "one");
+        git(&dir.0, &["remote", "add", "origin", "."]);
+        git(&dir.0, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        for (name, checkout) in [("a", false), ("b", true)] {
+            create_branch(name, &dir.0, checkout, Some("origin/main")).await.unwrap();
+            assert_eq!(git(&dir.0, &["for-each-ref", "--format=%(upstream)", &format!("refs/heads/{name}")]), "");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_reorganization_never_touches_a_file_that_stopped_being_tracked() {
+        let dir = repo("history-ignored");
+        let repo = &dir.0;
+        commit_file(repo, "config.local", "default\n", "base");
+        git(repo, &["remote", "add", "origin", "."]);
+        git(repo, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        git(repo, &["rm", "-q", "--cached", "config.local"]);
+        commit_file(repo, ".gitignore", "config.local\n", "stop tracking");
+        commit_file(repo, "b.txt", "b\n", "work");
+        fs::write(repo.join("config.local"), "PRIVATE\n").unwrap();
+
+        let info = get_local_rebase_info(repo).await.unwrap();
+        assert_eq!(info.blocked, None);
+        let plan: Vec<RebaseStep> = info.commits.iter().map(|commit| step(&commit.hash, "pick")).collect();
+        let err = run_local_rebase(repo, &plan, info.head.as_deref()).await.unwrap_err();
+        assert_eq!(err, msg!("git.rebaseWouldOverwrite", "config.local").into());
+        assert_eq!(fs::read_to_string(repo.join("config.local")).unwrap(), "PRIVATE\n");
+        assert_eq!(git(repo, &["symbolic-ref", "--short", "HEAD"]), "main");
     }
 }

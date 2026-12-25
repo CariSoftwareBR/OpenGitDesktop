@@ -33,6 +33,7 @@ import {
   investigationFailedMessage,
   languageInstruction,
   openRepoBeforeFixMessage,
+  proposeFixMaskedContentError,
   proposeFixMissingFileError,
   proposeFixStaleFileError,
   reasoningInstruction,
@@ -168,6 +169,8 @@ export interface ChatUiMessage {
   modelInstruction?: string
   /** Live per-file progress for the specialized commit bug investigation. */
   investigation?: {
+    /** Where the findings were made: their paths mean nothing in another repository. */
+    repoPath: string
     completed: number
     total: number
     active: number
@@ -310,7 +313,7 @@ function logAiAction(uiCall: UiToolCall, decision: AiActionDecision, outcome: Ai
   if (severity === 'read') return
   void window.api.aiLog
     .record({
-      repoPath: useRepoStore.getState().currentRepoPath,
+      repoPath: uiCall.repoPath,
       tool: uiCall.call.name,
       headline: uiCall.preview.headline,
       severity,
@@ -698,7 +701,7 @@ export const useAiStore = create<AiState>((set, get) => ({
           set((state) => ({
             messages: state.messages.map((message) =>
               message.id === progressMessageId
-                ? { ...message, investigation: { completed, total, active, stage, steps, problemPaths, findings } }
+                ? { ...message, investigation: { repoPath, completed, total, active, stage, steps, problemPaths, findings } }
                 : message
             )
           }))
@@ -737,6 +740,11 @@ export const useAiStore = create<AiState>((set, get) => ({
       set({ error: openRepoBeforeFixMessage(getLocale()) })
       return
     }
+    const madeIn = get().messages.find((m) => m.investigation?.findings.includes(finding))?.investigation?.repoPath
+    if (madeIn && madeIn !== repoPath) {
+      set({ error: getT().stores.actionRepoChanged(madeIn) })
+      return
+    }
     if (!settings || !isAiConfigured(settings, apiKey)) {
       set({ error: aiNotConfiguredMessage(getLocale()) })
       return
@@ -758,6 +766,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     }
     try {
       const fileContent = await window.api.fs.readRepoFile(repoPath, finding.path)
+      if (withheldForAi(finding.path, fileContent) !== fileContent) throw new Error(proposeFixMaskedContentError(getLocale()))
       const proposed = await proposeFileFix({
         finding,
         fileContent,
@@ -843,16 +852,16 @@ export const useAiStore = create<AiState>((set, get) => ({
     const turn = activeTurn
     set({ isBusy: true, phase: 'executing' })
 
-    const { blocked } = await runToolCall(set, messageId, callId, uiCall)
-    const finished = get()
-      .messages.find((m) => m.id === messageId)
-      ?.toolCalls?.find((c) => c.call.id === callId)
-    if (finished) {
-      if (blocked) logAiAction(finished, 'blocked', null, finished.result ?? null)
-      else logAiAction(finished, 'approved', finished.status === 'completed' ? 'completed' : 'failed', finished.result ?? null)
-    }
+    // Logged from the run itself: the chat may have been cleared meanwhile.
+    const { status, result, blocked } = await runToolCall(set, messageId, callId, uiCall)
+    if (blocked) logAiAction(uiCall, 'blocked', null, result)
+    else logAiAction(uiCall, 'approved', status, result)
     if (turn !== activeTurn) return
     await continueIfAllResolved(get, set, messageId)
+    // The turn it started has settled the state itself, or a newer one owns it.
+    if (turn !== activeTurn) return
+    // Another card approved together is still running: the last one finishes the turn.
+    if (hasRunningCall()) return
     set({ isBusy: false, phase: 'idle' })
   },
 
@@ -944,24 +953,37 @@ export const useAiStore = create<AiState>((set, get) => ({
   setFloating: (floating) => set({ floating })
 }))
 
+/**
+ * Actions still running, with the turn each started in: one left behind by a
+ * Stop runs to its end, but nothing waits for it any more.
+ */
+const runningCalls = new Set<{ messageId: string; turn: number }>()
+
+function hasRunningCall(messageId?: string): boolean {
+  return [...runningCalls].some((c) => c.turn === activeTurn && (!messageId || c.messageId === messageId))
+}
+
 /** `blocked`: a Settings rule refused it at run time (the branch changed while the card waited). */
 async function runToolCall(
   set: (partial: Partial<AiState> | ((state: AiState) => Partial<AiState>)) => void,
   messageId: string,
   callId: string,
   uiCall: UiToolCall
-): Promise<{ blocked: boolean }> {
+): Promise<{ status: 'completed' | 'failed'; result: string; blocked: boolean }> {
   updateToolCall(set, messageId, callId, 'running', uiCall.result ?? '')
 
   const openRepo = useRepoStore.getState().currentRepoPath
   if (toolSeverity(uiCall.call.name) !== 'read' && uiCall.repoPath !== openRepo) {
-    updateToolCall(set, messageId, callId, 'failed', getT().stores.actionRepoChanged(uiCall.repoPath ?? '—'))
-    return { blocked: false }
+    const refusal = getT().stores.actionRepoChanged(uiCall.repoPath ?? '—')
+    updateToolCall(set, messageId, callId, 'failed', refusal)
+    return { status: 'failed', result: refusal, blocked: false }
   }
 
+  const running = { messageId, turn: activeTurn }
+  runningCalls.add(running)
   let result: string
   let visual: ToolVisual | undefined
-  let status: ToolCallStatus
+  let status: 'completed' | 'failed'
   let blocked = false
   try {
     const output = toToolOutput(await executeToolCall({ ...uiCall.call, arguments: uiCall.resolvedArgs }))
@@ -973,9 +995,10 @@ async function runToolCall(
     status = 'failed'
     blocked = err instanceof AiRuleBlockedError
   }
+  runningCalls.delete(running)
 
   updateToolCall(set, messageId, callId, status, result, visual)
-  return { blocked }
+  return { status, result, blocked }
 }
 
 function updateToolCall(
@@ -1004,7 +1027,7 @@ async function continueIfAllResolved(
   messageId: string
 ): Promise<void> {
   const message = get().messages.find((m) => m.id === messageId)
-  if (!message?.toolCalls || message.toolCalls.some((c) => c.status === 'pending')) return
+  if (!message?.toolCalls || message.toolCalls.some((c) => c.status === 'pending') || hasRunningCall(messageId)) return
 
   // Read-only tools run without an approval click, so a model that keeps
   // calling them would loop (and bill) forever. Stop after a bounded number of
@@ -1108,7 +1131,8 @@ function buildApiHistory(messages: ChatUiMessage[], useNative: boolean, language
           content: c.result ?? ''
         })
       }
-    } else {
+    } else if (m.content.trim()) {
+      // Only cards still waiting, or an answer that came empty: providers refuse a message with nothing in it.
       history.push({ role: 'assistant', content: m.content })
     }
   }
@@ -1163,7 +1187,7 @@ async function requestAssistantTurn(
 
   async function attempt(
     useNative: boolean
-  ): Promise<{ content: string; toolCalls: ToolCallRequest[]; malformed?: boolean } | null> {
+  ): Promise<{ content: string; toolCalls: ToolCallRequest[]; malformed?: boolean; truncated?: boolean } | null> {
     const history = buildApiHistory(messages, useNative, getLocale())
     const fullHistory: ChatMessage[] = [{ role: 'system', content: buildSystemContent(useNative) }, ...history]
     const requestId = nextRequestId()
@@ -1172,6 +1196,11 @@ async function requestAssistantTurn(
     if (activeRequestId === requestId) activeRequestId = null
 
     if (outcome.ok && outcome.response) {
+      // Cut at the output limit: the text is still worth reading, a tool call is not worth running.
+      if (outcome.response.truncated) {
+        const { textWithoutCall } = useNative ? { textWithoutCall: outcome.response.content } : parseTextualToolCall(outcome.response.content)
+        return { content: textWithoutCall, toolCalls: [], truncated: true }
+      }
       if (useNative) return { content: outcome.response.content, toolCalls: outcome.response.toolCalls }
 
       // Textual fallback: no native tool_calls come back, so parse the
@@ -1207,7 +1236,6 @@ async function requestAssistantTurn(
     }
 
     if (useNative && outcome.statusCode !== undefined && UNSUPPORTED_TOOLS_STATUS_CODES.has(outcome.statusCode)) {
-      nativeToolsUnsupported.add(key)
       return null // signal: caller should retry with the textual fallback
     }
 
@@ -1218,14 +1246,25 @@ async function requestAssistantTurn(
     const useNative = !nativeToolsUnsupported.has(key)
     let result = await attempt(useNative)
     if (turn !== activeTurn) return
-    if (result === null) result = await attempt(false)
+    if (result === null) {
+      result = await attempt(false)
+      // Only a fallback that worked says the tools were the problem, not the request.
+      nativeToolsUnsupported.add(key)
+    }
     if (turn !== activeTurn) return
     // attempt(false) never returns null (that only happens on the native-tools
     // rejection path, which requires useNative=true) — this satisfies the type
     // checker for what is otherwise an unreachable case.
     if (result === null) throw new Error(contactProviderFailedMessage(getLocale()))
 
-    const toolCalls = result.toolCalls.length > 0 ? await buildUiToolCalls(result.toolCalls) : undefined
+    // Cards and results are paired by id, which some servers leave out or repeat.
+    const seenIds = new Set<string>()
+    const calls = result.toolCalls.map((call) => {
+      const id = call.id && !seenIds.has(call.id) ? call.id : newId()
+      seenIds.add(id)
+      return { ...call, id }
+    })
+    const toolCalls = calls.length > 0 ? await buildUiToolCalls(calls) : undefined
     if (turn !== activeTurn) return
     const assistantMessage: ChatUiMessage = {
       id: newId(),
@@ -1235,6 +1274,7 @@ async function requestAssistantTurn(
     }
     set((state) => ({ messages: [...state.messages, assistantMessage] }))
     if (result.malformed) set({ error: getT().stores.malformedToolCall })
+    if (result.truncated) set({ error: getT().stores.aiAnswerCut })
 
     // Read-only tools (list branches, check incoming commits, read a PR, …)
     // don't touch the repo or a remote, so they run immediately instead of

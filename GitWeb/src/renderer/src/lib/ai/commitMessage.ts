@@ -1,6 +1,6 @@
 import { resolveActiveConfig, type AiSettings } from '../../../../shared/ai'
 import { commitMessageLanguageInstruction } from '../../../../shared/aiPrompts'
-import { sendChatRequest } from './providers'
+import { sendChatRequest, wholeContent } from './providers'
 import { getLocale } from '../i18n'
 import type { AiLanguage } from '../../../../shared/aiPrompts'
 
@@ -144,5 +144,5 @@ export async function generateCommitMessage(
     { role: 'user', content: prompt }
   ])
 
-  return extractJson(response.content)
+  return extractJson(wholeContent(response))
 }

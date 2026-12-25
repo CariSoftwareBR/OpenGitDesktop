@@ -62,6 +62,9 @@ pub struct ToolCallRequest {
 pub struct ChatResponse {
     pub content: String,
     pub tool_calls: Vec<ToolCallRequest>,
+    /// The provider stopped at its token limit: the text, or a tool's
+    /// arguments, end wherever that fell.
+    pub truncated: bool,
 }
 
 /// The tool-aware channel's never-rejecting reply: the UI needs the status

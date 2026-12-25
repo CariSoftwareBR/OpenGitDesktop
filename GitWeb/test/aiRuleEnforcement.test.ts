@@ -103,7 +103,7 @@ describe('calls the backend checks', () => {
   it.each([
     ['commit', { summary: 'x', paths: '[]' }],
     ['push', { branch: 'feature' }],
-    ['merge_branch', { source_branch: 'other' }],
+    ['merge_branch', { source_branch: 'other', expected_branch: 'feature' }],
     ['continue_operation', {}],
     ['undo_last_commit', { hash: 'abc' }],
     ['reorganize_local_commits', { plan: '[]', expected_head: 'abc' }],

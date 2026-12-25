@@ -474,7 +474,7 @@ function installBrowserApiStub(): void {
       onUpdateStatus: () => () => undefined
     },
     git: {
-      isRepository: async () => true,
+      repositoryRoot: async (cwd) => cwd,
       scanForRepositories: async () => [],
       init: async () => undefined,
       initialCommit: async () => undefined,
@@ -1004,7 +1004,8 @@ function installBrowserApiStub(): void {
       },
       sendChatRequest: async () => ({
         content: 'ok',
-        toolCalls: []
+        toolCalls: [],
+        truncated: false
       }),
       listModels: async () => ['llama3.2', 'qwen2.5'],
       abortChatRequest: async () => undefined,
@@ -1014,7 +1015,8 @@ function installBrowserApiStub(): void {
         response: {
           content:
             'Modo preview no browser — as ações reais de Git só rodam no Electron. Use a aba IA para revisar o layout.',
-          toolCalls: []
+          toolCalls: [],
+          truncated: false
         }
       })
     }

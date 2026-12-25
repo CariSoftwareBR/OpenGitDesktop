@@ -704,14 +704,11 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
   return (
     <div className="flex h-full flex-col">
       <h1 className="sr-only">{t.title}</h1>
-      {narrow ? (
-        <div className="flex min-h-0 flex-1 overflow-hidden">{showsDetail ? detailPane : listPane}</div>
-      ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          {listPane}
-          {detailPane}
-        </div>
-      )}
+      {/* The same slots in both layouts: crossing the width must not remount a pane and lose what was typed. */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {!(narrow && showsDetail) && listPane}
+        {(!narrow || showsDetail) && detailPane}
+      </div>
       <ConfirmDialog
         open={pendingLeave !== null}
         title={t.discardTitle}

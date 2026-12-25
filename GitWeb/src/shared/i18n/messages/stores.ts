@@ -29,7 +29,7 @@ const ptBR = {
 
   prNoLongerOpen: (n: number, state: string) => `A pull request #${n} não está mais aberta (estado atual: ${state}).`,
   prHeadMoved: (n: number) =>
-    `A pull request #${n} recebeu commits novos desde que foi aberta aqui. Os arquivos foram recarregados: revise-os e faça o merge de novo.`,
+    `A pull request #${n} recebeu commits novos desde que foi aberta aqui. Os arquivos foram recarregados: revise-os e tente de novo.`,
   prStateClosed: 'fechada',
   prMerged: (n: number, title: string) => `Pull request #${n} "${title}" mesclada com sucesso.`,
   prClosed: (n: number, title: string) => `Pull request #${n} "${title}" fechada.`,
@@ -42,6 +42,7 @@ const ptBR = {
   tooManyToolRounds: (n: number) =>
     `A IA encadeou ${n} rodadas de ferramentas sem concluir. Envie uma nova mensagem para continuar.`,
   noResult: '(sem resultado)',
+  aiAnswerCut: 'A resposta da IA foi cortada no limite de tamanho e não foi usada pela metade. Tente de novo com um pedido menor.',
   malformedToolCall: 'A IA tentou usar uma ferramenta, mas a chamada veio malformada e não foi executada. Peça de novo.',
 
   branchStartsWithDash: 'O nome não pode começar com "-".',
@@ -109,7 +110,7 @@ const en: M = {
 
   prNoLongerOpen: (n, state) => `Pull request #${n} is no longer open (current state: ${state}).`,
   prHeadMoved: (n) =>
-    `Pull request #${n} got new commits since it was opened here. The files were reloaded: review them and merge again.`,
+    `Pull request #${n} got new commits since it was opened here. The files were reloaded: review them and try again.`,
   prStateClosed: 'closed',
   prMerged: (n, title) => `Pull request #${n} "${title}" merged successfully.`,
   prClosed: (n, title) => `Pull request #${n} "${title}" closed.`,
@@ -121,6 +122,7 @@ const en: M = {
     `Not run: this action was prepared for the repository ${repoPath}, and another one is open now. Open it again and ask for the action again.`,
   tooManyToolRounds: (n) => `The AI chained ${n} tool rounds without finishing. Send a new message to continue.`,
   noResult: '(no result)',
+  aiAnswerCut: 'The AI answer was cut at the length limit, so it was not used half done. Try again with a smaller request.',
   malformedToolCall: 'The AI tried to use a tool, but the call was malformed and did not run. Ask again.',
 
   branchStartsWithDash: 'The name cannot start with "-".',
@@ -186,7 +188,7 @@ const es: M = {
 
   prNoLongerOpen: (n, state) => `La pull request #${n} ya no está abierta (estado actual: ${state}).`,
   prHeadMoved: (n) =>
-    `La pull request #${n} recibió commits nuevos desde que se abrió aquí. Los archivos se recargaron: revísalos y vuelve a hacer el merge.`,
+    `La pull request #${n} recibió commits nuevos desde que se abrió aquí. Los archivos se recargaron: revísalos e inténtalo de nuevo.`,
   prStateClosed: 'cerrada',
   prMerged: (n, title) => `Pull request #${n} "${title}" fusionada correctamente.`,
   prClosed: (n, title) => `Pull request #${n} "${title}" cerrada.`,
@@ -199,6 +201,7 @@ const es: M = {
   tooManyToolRounds: (n) =>
     `La IA encadenó ${n} rondas de herramientas sin terminar. Envía un mensaje nuevo para continuar.`,
   noResult: '(sin resultado)',
+  aiAnswerCut: 'La respuesta de la IA se cortó en el límite de tamaño y no se usó a medias. Inténtalo de nuevo con un pedido más pequeño.',
   malformedToolCall: 'La IA intentó usar una herramienta, pero la llamada llegó mal formada y no se ejecutó. Pídelo de nuevo.',
 
   branchStartsWithDash: 'El nombre no puede empezar con "-".',

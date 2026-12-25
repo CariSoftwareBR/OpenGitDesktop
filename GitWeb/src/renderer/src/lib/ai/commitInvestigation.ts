@@ -12,6 +12,7 @@ import {
 import type { CommitFile } from '../../../../shared/git'
 import { sendChatRequest, type ChatMessage } from './providers'
 import { getLocale } from '../i18n'
+import { withheldForAi } from '../sensitive'
 
 export { isEmptyInvestigationMarkdown }
 
@@ -125,7 +126,7 @@ function buildCommitBrief(
 
   let included = 0
   for (const file of files) {
-    const digest = hunkDigest(patches.get(file.path) ?? '')
+    const digest = hunkDigest(withheldForAi(file.path, patches.get(file.path) ?? ''))
     const entry = `${file.status} ${file.path}${digest ? `\n${digest}` : ''}`
     const next = `${brief}\n${entry}`
     if (estimateTokens(next) > tokenLimit) {

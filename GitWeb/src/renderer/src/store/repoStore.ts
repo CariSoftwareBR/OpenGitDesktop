@@ -95,6 +95,8 @@ interface RepoState {
    * It returns true when it takes over (to confirm first), and then calls `leave` once the user agrees.
    */
   leaveViewGuard: ((leave: () => void) => boolean) | null
+  /** Runs `leave` now, or once the view that would lose something agrees. */
+  leaveView: (leave: () => void) => void
   selectedFile: SelectedFile | null
   diffText: string
   conflictContent: string | null
@@ -215,12 +217,14 @@ interface RepoState {
    */
   continueOperation: (skip?: boolean, api?: Window['api']) => Promise<GitResult | null>
   sync: () => Promise<void>
-  pushStash: (message: string) => Promise<void>
+  /** False when nothing was stashed, so the caller keeps the message. */
+  pushStash: (message: string) => Promise<boolean>
   /** hash: the stash commit the user picked; refused if ref no longer names it. */
   applyStash: (ref: string, hash?: string) => Promise<void>
   popStash: (ref: string, hash?: string) => Promise<void>
   dropStash: (ref: string, hash?: string) => Promise<void>
-  resolveConflict: (path: string, content: string) => Promise<void>
+  /** `expected`: the text the resolution was made from; refused when the file is no longer that. */
+  resolveConflict: (path: string, content: string, expected: string) => Promise<void>
   /** Keeps one side's whole file (or its deletion): for conflicts with no text blocks. */
   resolveConflictWithSide: (path: string, side: ConflictSide) => Promise<void>
   selectCommit: (hash: string) => Promise<void>
@@ -503,12 +507,13 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     })
   },
 
-  openRepository: async (path: string) => {
+  openRepository: async (chosen: string) => {
     const generation = ++repoOpenGeneration
     set({ isBusy: true, error: null })
     try {
-      const isRepo = await window.api.git.isRepository(path)
-      if (!isRepo) throw new Error(getT().stores.notARepo(path))
+      // A subfolder opens its repository: git names files from the top one.
+      const path = await window.api.git.repositoryRoot(chosen)
+      if (!path) throw new Error(getT().stores.notARepo(chosen))
       if (generation !== repoOpenGeneration) return
 
       const recentData = await window.api.recentRepos.add(path)
@@ -750,14 +755,19 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
+  leaveView: (leave) => {
+    // Asked once: from here on the view is free to go.
+    const go = (): void => {
+      set({ leaveViewGuard: null })
+      leave()
+    }
+    if (!get().leaveViewGuard?.(go)) go()
+  },
+
   setView: (view) => {
-    const guard = get().leaveViewGuard
-    if (guard && view !== get().view) {
-      const leave = (): void => {
-        set({ leaveViewGuard: null })
-        get().setView(view)
-      }
-      if (guard(leave)) return
+    if (get().leaveViewGuard && view !== get().view) {
+      get().leaveView(() => get().setView(view))
+      return
     }
     set({ view })
     if (view === 'stash') get().refreshStashes()
@@ -1154,18 +1164,23 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   runCheckout: async (target, remote, options) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
+    // Another repository opened meanwhile: false, so no caller goes on in that one.
+    const generation = repoOpenGeneration
+    const left = (): boolean => generation !== repoOpenGeneration
     const from = get().status?.branch ?? 'HEAD'
     set({ isBusy: true, error: null, branchStashHint: null })
     try {
       const result = remote
         ? await window.api.git.checkoutRemoteBranch(target, currentRepoPath)
         : await window.api.git.switchBranch(target, currentRepoPath)
+      if (left()) return false
       if (!result.switched && 'worktreePath' in result) {
         // From origin/x, git tried the local x — that is the branch held elsewhere.
         const branch = remote ? target.slice(target.indexOf('/') + 1) : target
         // Refreshed so the branch menu shows where the branch lives, and so we
         // know whether that folder still exists.
         await get().refreshBranches()
+        if (left()) return false
         const missing = get().branches.find((b) => b.name === branch)?.worktreeMissing ?? false
         if (options?.interactive === false) {
           set({ error: describeWorktreeConflict(branch, result.worktreePath, missing) })
@@ -1183,13 +1198,14 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         return false
       }
       await Promise.all([get().refreshStatus(), get().refreshBranches(), get().refreshLog(), get().refreshStashes()])
+      if (left()) return false
       // A branch just created from origin/* can't have stashes of its own yet.
       if (!remote && get().stashes.some((stash) => stashBranchName(stash.message) === target)) {
         set({ branchStashHint: { repoPath: currentRepoPath, branch: target } })
       }
       return true
     } catch (err) {
-      set({ error: describeError(err) })
+      if (!left()) set({ error: describeError(err) })
       return false
     } finally {
       set({ isBusy: false })
@@ -1199,16 +1215,18 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   stashAndSwitch: async () => {
     const { switchBlocked, currentRepoPath } = get()
     if (!switchBlocked || !currentRepoPath) return
+    const generation = repoOpenGeneration
     set({ switchBlocked: null, isBusy: true, error: null })
     try {
       // -u: untracked files can block a checkout just like tracked edits.
       await window.api.git.stashPush(currentRepoPath, getT().stores.leftChangesStash(switchBlocked.from))
-      set({ selectedFile: null, diffText: '' })
+      if (generation === repoOpenGeneration) set({ selectedFile: null, diffText: '' })
     } catch (err) {
       set({ error: describeError(err), isBusy: false })
       return
     }
     set({ isBusy: false })
+    if (generation !== repoOpenGeneration) return
     // Should the switch still fail, the changes are already safe in the stash.
     const switched = await get().runCheckout(switchBlocked.target, switchBlocked.remote, { interactive: false })
     if (!switched) await Promise.all([get().refreshStatus(), get().refreshStashes()])
@@ -1224,6 +1242,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   pruneWorktreesAndSwitch: async (branch, options) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
+    const generation = repoOpenGeneration
     set({ worktreeBlocked: null, isBusy: true, error: null })
     try {
       await window.api.git.pruneWorktrees(currentRepoPath)
@@ -1241,6 +1260,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     } finally {
       set({ isBusy: false })
     }
+    if (generation !== repoOpenGeneration) return false
     return get().switchBranch(branch, options)
   },
 
@@ -1318,6 +1338,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   integrateBaseIntoBranch: async (head: string, base: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const generation = repoOpenGeneration
     set({ isBusy: true, error: null })
     try {
       // The merge must see what origin has now, not the last fetch.
@@ -1329,6 +1350,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       return
     }
     set({ isBusy: false })
+    // Another repository opened meanwhile: the merge must not land there.
+    if (generation !== repoOpenGeneration) return
     if (get().status?.branch !== head) {
       // A switch blocked by local changes opens its dialog and reports false —
       // merging anyway would land origin/<base> on the wrong branch.
@@ -1338,6 +1361,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       if (!switched) return
     }
     await get().mergeBranch(`origin/${base}`)
+    if (generation !== repoOpenGeneration) return
     // Conflicts (the usual reason to be here) are resolved in Alterações.
     set({ view: 'changes' })
   },
@@ -1377,6 +1401,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   sync: async () => {
     const { currentRepoPath, status } = get()
     if (!currentRepoPath || !status) return
+    const generation = repoOpenGeneration
     set({ isBusy: true, error: null })
     try {
       if (!status.upstream) {
@@ -1404,7 +1429,9 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       set({ lastFetchedAt: Date.now() })
       await Promise.all([get().refreshStatus(), get().refreshBranches(), get().refreshLog()])
     } catch (err) {
-      if (isHistoryRewritten(err) && status.branch) set({ forcePushPrompt: { branch: status.branch } })
+      if (isHistoryRewritten(err) && status.branch) {
+        if (generation === repoOpenGeneration) set({ forcePushPrompt: { branch: status.branch } })
+      }
       else set({ error: describeError(err) })
     } finally {
       set({ isBusy: false })
@@ -1488,14 +1515,16 @@ export const useRepoStore = create<RepoState>((set, get) => ({
 
   pushStash: async (message: string) => {
     const { currentRepoPath } = get()
-    if (!currentRepoPath) return
+    if (!currentRepoPath) return false
     set({ isBusy: true, error: null })
     try {
       await window.api.git.stashPush(currentRepoPath, message)
       set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshStashes()])
+      return true
     } catch (err) {
       set({ error: describeError(err) })
+      return false
     } finally {
       set({ isBusy: false })
     }
@@ -1543,11 +1572,15 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  resolveConflict: async (path: string, content: string) => {
+  resolveConflict: async (path: string, content: string, expected: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     set({ isBusy: true, error: null })
     try {
+      if ((await readConflictedFile(currentRepoPath, path)) !== expected) {
+        if (get().selectedFile?.path === path) await get().selectFile(path, false)
+        throw new Error(getT().stores.fileChangedSinceDiff)
+      }
       await window.api.fs.writeRepoFile(currentRepoPath, path, content)
       await window.api.git.stage([path], currentRepoPath)
       // Status first: clearing the selection while the list still shows the

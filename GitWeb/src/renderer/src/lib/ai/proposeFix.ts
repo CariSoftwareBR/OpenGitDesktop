@@ -6,7 +6,7 @@ import {
   proposeFixUserMessage,
   type AiLanguage
 } from '../../../../shared/aiPrompts'
-import { hasMaskedContent, sendChatRequest } from './providers'
+import { hasMaskedContent, sendChatRequest, wholeContent } from './providers'
 import { unifiedPreview } from '../../../../shared/patch'
 import type { ResolvedAiConfig } from '../../../../shared/ai'
 
@@ -32,7 +32,7 @@ export async function proposeFileFix(input: {
     input.requestId
   )
 
-  const raw = response.content.trim().replace(/^```json\s*|```$/gim, '')
+  const raw = wholeContent(response).trim().replace(/^```json\s*|```$/gim, '')
   const objectText = raw.match(/\{[\s\S]*\}/)?.[0] ?? raw
   const parsed = JSON.parse(objectText) as { content?: unknown }
   if (typeof parsed.content !== 'string' || !parsed.content) {
