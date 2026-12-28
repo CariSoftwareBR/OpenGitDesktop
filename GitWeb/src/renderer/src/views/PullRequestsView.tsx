@@ -1455,7 +1455,8 @@ function PullRequestDetail(): JSX.Element | null {
   }
 
   async function handleComment(): Promise<void> {
-    if (!comment?.trim() || !(await addComment(comment.trim()))) return
+    // Ctrl+Enter reaches here even while the first one is still going out.
+    if (isBusy || !comment?.trim() || !(await addComment(comment.trim()))) return
     closeComposer()
     requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }))
   }
