@@ -654,6 +654,49 @@ async fn notifications_open_as_pages_and_leave_invitations_to_their_own_list() {
     );
 }
 
+/// The message of notification 42, whose subject has these addresses: the ones starting with "/" are on the API host.
+async fn notification_message(reason: &str, subject: Option<&str>, latest: Option<&str>) -> (Option<inbox::NotificationMessage>, Vec<String>) {
+    let base = Arc::new(std::sync::OnceLock::<String>::new());
+    let at = base.clone();
+    let (reason, subject, latest) = (reason.to_string(), subject.map(str::to_string), latest.map(str::to_string));
+    let api = api(move |s| {
+        let full = |url: &Option<String>| url.as_ref().map(|url| if url.starts_with('/') { format!("{}{url}", at.get().unwrap()) } else { url.clone() });
+        match s.path.as_str() {
+            "/notifications/threads/42" => ok(json!({ "id": "42", "reason": reason, "subject": { "title": "t", "type": "Issue", "url": full(&subject), "latest_comment_url": full(&latest) } })),
+            "/issues/7" => ok(json!({ "user": { "login": "ana", "avatar_url": "https://a/ana" }, "body": "Description", "html_url": "https://github.com/o/r/issues/7" })),
+            "/comments/9" => ok(json!({ "user": null, "body": "Comment", "html_url": "https://github.com/o/r/issues/7#issuecomment-9" })),
+            "/commits/abc" => ok(json!({ "author": { "login": "bia" }, "commit": { "message": "Fix it" }, "html_url": "https://github.com/o/r/commit/abc" })),
+            _ => (404, None),
+        }
+    });
+    base.set(api.gh.rest_base().unwrap()).unwrap();
+    let message = inbox::get_notification_message(&api.gh, "42").await.unwrap();
+    (message, api.urls())
+}
+
+#[tokio::test]
+async fn a_notification_opens_the_latest_comment_or_the_description_when_a_review_is_asked_for() {
+    let (comment, _) = notification_message("mention", Some("/issues/7"), Some("/comments/9")).await;
+    assert_eq!(
+        to_json(comment),
+        json!({ "author": null, "avatarUrl": null, "text": "Comment", "htmlUrl": "https://github.com/o/r/issues/7#issuecomment-9" })
+    );
+    let (description, _) = notification_message("review_requested", Some("/issues/7"), Some("/comments/9")).await;
+    assert_eq!(to_json(description), json!({ "author": "ana", "avatarUrl": "https://a/ana", "text": "Description", "htmlUrl": "https://github.com/o/r/issues/7" }));
+    let (commit, _) = notification_message("author", Some("/commits/abc"), None).await;
+    let commit = commit.unwrap();
+    assert_eq!((commit.author.as_deref(), commit.text.as_str()), (Some("bia"), "Fix it"));
+}
+
+#[tokio::test]
+async fn a_notification_without_an_address_on_the_api_host_has_no_message() {
+    for address in [None, Some("https://elsewhere.example/comments/9")] {
+        let (message, urls) = notification_message("mention", None, address).await;
+        assert_eq!(message, None);
+        assert_eq!(urls, ["/notifications/threads/42"]);
+    }
+}
+
 #[tokio::test]
 async fn notifications_are_marked_read_one_or_all_up_to_a_date() {
     // GitHub answers these with 205, which has no body to parse.

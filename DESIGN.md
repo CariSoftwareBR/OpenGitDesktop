@@ -46,18 +46,18 @@ themeVariants:
     obsidian-panel: "#ffffff"
     coal-raised: "#ececea"
     hover-overlay: "#00000009"
-    active-overlay: "#1f6fe014"
+    active-overlay: "#195cbd14"
     primary-text: "#14171a"
-    secondary-text: "#5b6570"
-    tertiary-text: "#69727d"
+    secondary-text: "#4d5761"
+    tertiary-text: "#5f6873"
     default-border: "#00000014"
-    focus-border: "#1f6fe0"
-    command-blue: "#1f6fe0"
-    command-blue-soft: "#1f6fe014"
-    attention-orange: "#b5590f"
-    attention-orange-soft: "#b5590f14"
-    success-green: "#157a55"
-    success-green-soft: "#157a5514"
+    focus-border: "#195cbd"
+    command-blue: "#195cbd"
+    command-blue-soft: "#195cbd14"
+    attention-orange: "#96490c"
+    attention-orange-soft: "#96490c14"
+    success-green: "#116848"
+    success-green-soft: "#11684814"
     danger-red: "#c22b2b"
     danger-red-soft: "#fbe9e9"
     danger-fill: "#c22b2b"
@@ -120,15 +120,15 @@ themeVariants:
     command-blue-soft: "#0050b31a"
     attention-orange: "#8a3d00"
     attention-orange-soft: "#8a3d001a"
-    success-green: "#0b6b46"
-    success-green-soft: "#0b6b461a"
+    success-green: "#07523a"
+    success-green-soft: "#07523a1a"
     danger-red: "#a30000"
     danger-red-soft: "#f7dede"
     danger-fill: "#a30000"
     danger-fill-hover: "#8a0000"
     on-danger: "#ffffff"
     field-border: "#0000006b"
-    diff-add-ink: "#0b6b46"
+    diff-add-ink: "#07523a"
     diff-hunk-ink: "#0050b3"
     diff-meta-ink: "#333333"
     diff-gutter-ink: "#333333"
@@ -184,11 +184,11 @@ typography:
     lineHeight: 1.5
     letterSpacing: "0.08em"
 rounded:
-  sm: "6px"
-  md: "10px"
-  lg: "16px"
-  frame: "24px"
-  button: "8px"
+  sm: "5px"
+  md: "6px"
+  lg: "8px"
+  frame: "10px"
+  button: "6px"
   pill: "99px"
 spacing:
   xxs: "4px"
@@ -289,7 +289,9 @@ The palette is restrained at rest and categorical in motion: neutrals carry the 
 
 **The Data-Viz Exception.** Charts on the Dashboard are the one place hue encodes *identity* (a language, a contributor) instead of action or state. They use their own `--viz-1…8` categorical set and a `--viz-seq-1…5` blue ramp (defined in `global.css`), validated for colour-vision deficiency against the real panel surfaces, separately stepped for dark and light. Chart text stays in text tokens; every coloured mark has a visible text label beside it.
 
-**The Activity Sky Exception.** The Messages screen is the one operational surface allowed atmosphere, by explicit product decision: the account's last 30 days are drawn as a night sky, and that sky is a real spatial canvas plotting real data. Inside `.sky` it may use soft radial washes of Command Blue and Warning Amber, a bottom fade into Midnight Base, decorative dust, a drop-shadow glow on star marks, and a glint on new stars. Amber here encodes identity (a GitHub star), not caution; `--sky-star` replaces Warning Amber in the light theme, whose text-grade value reads brown as a mark. The invitation card just below (`.inbox-invite`) may carry a soft tint and a colored offset shadow, because it is the screen's one decision. High-contrast themes drop the washes, dust, glints, glow, card tint and colored shadow; `prefers-reduced-motion` stops all of the movement. This exception does not extend to any other screen.
+**The Lit Pane Exception.** By explicit product decision, the pane of the open message and the start screen's panes for the last three repositories carry the same light as the window frame, softer: one color from the top corner and a trace of Attention Orange from the opposite one, under the work panel's dot screen. A message is Command Blue, Success Green once an invitation is accepted, and Warning Amber for a star, where amber means the star and not caution. A repository takes the color of what it is waiting for: Attention Orange to pull, Warning Amber when diverged, Command Blue with work of its own, Danger Red when the check failed, Success Green when in sync, gray until it is known. The light never moves, and no other work surface has it. High-contrast themes drop it and draw the edges.
+
+**The Frame Light Exception.** By explicit product decision, the window frame behind the side menu carries atmosphere: Command Blue light from the top corner and Attention Orange from the bottom one (the logo's two colors), under a fine dot screen that fades with them. The light never moves, and of it only a trace of Command Blue (`8%`; `4%` in the light theme, none in high contrast) reaches the top corner of the work panel, gone by 60% of the way down, so the work is never a flat black. It is one gradient per screen: the pane that shows what a list opened is an even veil over it, and where a lit pane is present the panel goes flat. The dot screen runs on under the whole work panel far fainter than the menu's (`3.5%` against `15%`), as one screen beneath lists and panes; the status cluster is solid and carries none. The marker, the islands and the work panel share one relief on it: a lit top edge, a shaded bottom edge on the glass, and a short neutral shadow.
 
 **The Red Means Danger Rule.** Danger Red is reserved for destructive actions, failures, and intervention. It is forbidden as decorative emphasis.
 
@@ -345,10 +347,12 @@ OpenGitDesktop uses structural layering. Midnight Base, Obsidian Panel, and Coal
 ### Motion
 
 - **View enter**: switching tabs brings the incoming view up 6px with a 3px de-blur over 280ms (expo ease-out). It uses `backwards` fill only, so no transform or filter lingers to trap `position: fixed` menus.
-- **List selection**: rows mark hover and selection with a short rounded accent pill on the leading edge that grows from the row's middle (`--row-accent` recolors it; conflicts use Warning Amber).
-- **Side menu**: opening widens the menu and slides the work panel over in one 560ms movement (`cubic-bezier(0.32, 0.72, 0, 1)`); the labels come in just behind it, out of a short blur. Closing, they fade first.
-- **Assistant standby**: the empty-chat emblem breathes a soft Command Blue ring. Outside the Activity Sky, it is the only idle loop in the app.
-- **Activity Sky**: on Messages, the graph line draws itself once on entry, and a few dust points, new stars and the "now" marker keep moving quietly. Anything that loops lives on its own layer outside the SVG, so it never repaints the sky.
+- **List selection**: the chosen row lies on a plate of graphite (Primary Text at 8% over the work, 4% in the light theme, lit on its top edge) that slides to the next choice in 480ms. No outline, no accent bar and no Command Blue: a list is content, and blue marks where the app is or how it shows. High contrast draws the plate's edge.
+- **Dialogs and menus**: a dialog rises 8px over its scrim in 260ms and fades out with it in 140ms. A menu comes up 6px in 160ms and closes at once.
+- **Side menu**: opening widens the menu and slides the work panel over in one 560ms movement (`cubic-bezier(0.32, 0.72, 0, 1)`); the labels come in just behind it, out of a short blur. Closing, they fade first. The marker behind the current view slides to the next one in 480ms, leaving on the press rather than on the release.
+- **Assistant standby**: the empty-chat emblem breathes a soft Command Blue ring. It is the only idle loop in the app.
+- **Messages**: choosing a message slides the marker to it and sends the light along the thread, both in about half a second; its pane comes in from the side, out of a short blur.
+- **Start screen**: one pane of glass follows the pointer or the focus down the list, sliding from row to row in 320ms. A repository's lanes draw themselves again only when a check changed what they show.
 - All of it collapses under `prefers-reduced-motion`.
 
 ### Named Rules
@@ -377,7 +381,7 @@ Declared once globally in `GitWeb/src/renderer/src/styles/global.css` under `@la
 Components are compact and decisive. Every control must expose a familiar affordance and a complete set of default, hover, focus, active, disabled, loading, and error states where applicable.
 
 ### Buttons
-- **Shape:** primary, secondary and semantic actions use the button radius (`8px`) — a softened rectangle, never the full pill, which stays reserved for chips, badges, switches and progress tracks. Compact icon and ghost controls use the small or medium radius (`6px` to `10px`). A split button (action + attached menu trigger) squares the two inner corners where the halves meet and keeps the button radius on the outer ones.
+- **Shape:** primary, secondary and semantic actions use the button radius (`6px`) — a barely softened rectangle, never the full pill, which stays reserved for counts, switches and progress tracks. Chips and tags use the small radius (`5px`). Compact icon and ghost controls use the small or medium radius (`5px` to `6px`). A split button (action + attached menu trigger) squares the two inner corners where the halves meet and keeps the button radius on the outer ones.
 - **Primary:** Action Surface with black text, `7px 16px` padding, and a `34px` default height.
 - **Hover / Focus:** hover increases surface contrast; keyboard focus is a two-pixel solid Focus Border (Command Blue) outline, which must hold 3:1 against every surface it lands on — never a translucent ring. State transitions complete in `100ms` to `150ms`.
 - **Disabled primary:** drops the Action Surface for Coal Raised with Tertiary Text and a Default Border edge, at full opacity: it reads as "not yet", never as a faded copy of the live button. The attached half of a split button borrows the same look while its partner is disabled and lights up on hover or focus.
@@ -388,7 +392,7 @@ Components are compact and decisive. Every control must expose a familiar afford
 - **State:** blue identifies selection or information, green success, red danger, orange attention, amber warning, and neutral metadata. Color must be reinforced by text or iconography.
 
 ### Cards / Containers
-- **Corner Style:** gently rounded (`16px` maximum for cards; `10px` for embedded blocks). The work panel inside the window frame uses the frame radius (`24px`), and it is the only surface that does.
+- **Corner Style:** barely rounded (`8px` maximum for cards; `6px` for embedded blocks). The lit panes, and the pane that shows what a list opened, use `8px` on the side of the list and `5px` on the right. The work panel inside the window frame uses the frame radius (`10px`) on the side of the menu, and it is the only surface that does; on the right it is barely round (`5px`), so the scrollbars that run along that edge are never cut by a corner.
 - **Background:** Obsidian Panel on Midnight Base; Coal Raised only for nested emphasis without creating a card inside a card.
 - **Shadow Strategy:** flat by default; use the Floating Surface shadow only for true overlays.
 - **Border:** one-pixel Default Border separates panels where tonal contrast is insufficient.
@@ -400,25 +404,33 @@ Components are compact and decisive. Every control must expose a familiar afford
 - **Header sync segment:** while origin waits on a step, the sync segment of the status cluster carries the state's soft fill (Command Blue Soft for push/publish, Warning Amber Soft for pull/diverged); at rest it is as quiet as its neighbours.
 
 ### Inputs / Fields
-- **Style:** Midnight Base, Primary Text, a one-pixel Field Border (3:1 against both the fill and the surrounding panel, so an empty field is findable at rest), `6px` radius, and `10px 12px` padding. Hover strengthens the edge to half-strength Primary Text.
+- **Style:** Midnight Base, Primary Text, a one-pixel Field Border (3:1 against both the fill and the surrounding panel, so an empty field is findable at rest), the button radius (`6px`), and `10px 12px` padding. The commit message is the one filled field, on the same plate as a chosen row: its edge appears on hover and while it is written in. Hover strengthens the edge to half-strength Primary Text.
 - **Focus:** Command Blue border with a three-pixel Command Blue Soft ring.
 - **Error / Disabled:** Danger Red communicates invalid state with adjacent text; disabled controls remain legible, preserve their label, and reduce opacity without disappearing.
 
+### Choosing One of a Few
+One control for every short choice (a filter, a period, a scope): a strip of the menu's glass (`8px` radius) with a marker of Command Blue glass that slides to the choice in 280ms. Never a second style for the same job.
+
+### Lists and What They Open
+One notice at a time. When there is nothing to list, the pane says so, centered, and the list stays quiet; the list speaks only when it is alone on the screen or the pane has something open.
+
+A list sits on Midnight Base and what it opens in a pane set into the work, an even veil lighter than it, so no line has to divide the two. The grip between them only lights up under the pointer. Page titles are Headline, without an icon, `24px` below the top bar. Controls fixed to the bottom right leave `88px` for Gitin, and pages end with room to scroll past it.
+
 ### Navigation
 
-The repository's views live in a side menu on the window's frame, black in the dark theme, and the work is a rounded panel set into that frame. No line separates the two.
+The app's views live in a side menu on the window's frame, black in the dark theme, and the work is a rounded panel set into that frame. No line separates the two. The start screen has the same menu.
 
 - **Closed or open:** closed, the menu is a `64px` column of icons, and each one names itself in a tooltip on its right. Open, it is `232px` with labels. It starts closed; the button at the top left of the work panel toggles it, and the choice is remembered.
-- **Order:** back to recents, then the views in the order of the daily path (Changes, History, Stash, Pull Requests, Actions, Collaborators, Dashboard, Messages); Settings and the GitHub account at the foot. About lives in Settings.
-- **State:** the current view takes Primary Text on a soft neutral fill. Counts sit on the icon when closed and at the end of the row when open; only the ones waiting on the user are Command Blue.
+- **Order:** back to recents, then two groups: Repository (Changes, History, Stash, Pull Requests, Actions) and Overview (Dashboard, Collaborators, Messages). Each group is an island of glass (`11px` radius); a third one at the foot holds Settings and the GitHub account. About lives in Settings. Without a repository open, the first item toggles the menu, since there is no top bar to do it, and a single group holds Repositories and Messages.
+- **State:** the current view takes Primary Text on a marker of Command Blue glass, with no glow around it. Counts sit on the icon when closed and at the end of the row when open; only the ones waiting on the user are Command Blue.
 - **Small windows:** with no room beside the work, the menu opens over it, and closes on a choice, a click outside, or Escape. That never changes the remembered choice.
-- **High contrast:** the work panel, the status cluster and the current view get a drawn edge, since tone alone separates nothing there.
+- **High contrast:** no light, dots or glass; the work panel, the status cluster, the islands and the current view get a drawn edge, since tone alone separates nothing there.
 
 Repo, branch, and sync share one status cluster at the top of the work panel: one continuous shape, its parts told apart by icon and hover rather than dividers.
 
 ### Switches and Floating Menus
 
-Switches use a `42px` by `24px` track with an `18px` thumb and explicit text labels. Comboboxes and row-action menus use Obsidian Panel with a `10px` radius and escape scroll-container clipping. Floating surfaces must manage keyboard focus.
+Switches use a `42px` by `24px` track with an `18px` thumb and explicit text labels. Comboboxes and row-action menus use Obsidian Panel with a `6px` radius and escape scroll-container clipping. Floating surfaces must manage keyboard focus.
 
 ## 6. Do's and Don'ts
 
@@ -427,15 +439,15 @@ Switches use a `42px` by `24px` track with an `18px` thumb and explicit text lab
 - **Do** use Command Blue only for interaction, focus, selection, and information.
 - **Do** use Success Green, Danger Red, and Warning Amber with text or icons so state never depends on hue alone.
 - **Do** use Midnight Base, Obsidian Panel, and Coal Raised to create structural depth before adding shadow.
-- **Do** keep ordinary cards at or below the canonical `16px` radius and embedded blocks at `10px` or below.
+- **Do** keep ordinary cards at or below the canonical `8px` radius and embedded blocks at `6px` or below.
 - **Do** preserve complete keyboard operation, visible focus, reduced-motion alternatives, and WCAG 2.2 AA contrast.
 - **Do** let scrollable areas inherit the global application scrollbar, in both axes.
 - **Do** put page or pane scroll on a full-width container so the vertical thumb rides the far right edge; center content inside that scroller.
 - **Do** require explicit confirmation for destructive Git actions (discard, abort merge, drop stash, pop stash, merge or close a pull request). Danger confirms focus Cancel, not the destructive button.
 
 ### Don't:
-- **Don't** turn OpenGitDesktop into glossy generic SaaS marketing with decorative gradients, hero-metric templates, or glass cards. The Activity Sky Exception is the only allowance, and only on Messages.
-- **Don't** use neon glows or speculative hype aesthetics. The restrained star glow inside the Activity Sky is the only exception.
+- **Don't** turn OpenGitDesktop into glossy generic SaaS marketing with decorative gradients, hero-metric templates, or glass cards. The Frame Light and Lit Pane exceptions are the only allowances: the frame and its trace on the work panel, Messages and on the start screen's last repositories.
+- **Don't** use neon glows or speculative hype aesthetics. The glow on the lit end of the Messages thread is the only exception.
 - **Don't** reduce the product to an undifferentiated CRUD admin panel; keep the daily Git path (changes → diff → commit) primary.
 - **Don't** compete with that path using equal-weight header cards. An icon alone is only for the closed side menu, where every icon has a tooltip and an accessible name, and one click brings the labels.
 - **Don't** use decorative grid backgrounds unless the surface is an actual charting or spatial canvas.

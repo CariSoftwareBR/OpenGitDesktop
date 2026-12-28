@@ -72,7 +72,7 @@ function StateChip({ t, status }: { t: AboutMessages; status: UpdateStatus }): J
       return <span className="chip-danger">{t.chipError}</span>
     case 'disabled':
       return (
-        <span className="inline-flex items-center rounded-pill border border-default-border bg-hover-overlay px-2.5 py-0.5 text-label uppercase text-secondary-text">
+        <span className="inline-flex items-center rounded-sm border border-default-border bg-hover-overlay px-2.5 py-0.5 text-label uppercase text-secondary-text">
           {t.chipDisabled}
         </span>
       )
@@ -114,7 +114,7 @@ function BackPill({ label, onClick }: { label: string; onClick: () => void }): J
       type="button"
       onClick={onClick}
       aria-keyshortcuts="Escape"
-      className="group rise-in flex h-9 items-center gap-2 rounded-pill border border-default-border bg-obsidian-panel/80 py-1 pl-1 pr-3.5 text-body text-secondary-text shadow-[var(--shadow-raised)] backdrop-blur-md transition-[background-color,border-color,color,box-shadow,transform] duration-150 hover:border-command-blue/30 hover:bg-coal-raised hover:text-primary-text hover:shadow-[var(--shadow-command-glow),var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-border/70 active:scale-[0.97]"
+      className="group rise-in flex h-9 items-center gap-2 rounded-sm border border-default-border bg-obsidian-panel/80 py-1 pl-1 pr-3.5 text-body text-secondary-text shadow-[var(--shadow-raised)] backdrop-blur-md transition-[background-color,border-color,color,box-shadow,transform] duration-150 hover:border-command-blue/30 hover:bg-coal-raised hover:text-primary-text hover:shadow-[var(--shadow-command-glow),var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-border/70 active:scale-[0.97]"
     >
       <span className="flex size-7 items-center justify-center rounded-full bg-hover-overlay text-primary-text transition-[background-color,color] duration-150 group-hover:bg-command-blue-soft group-hover:text-command-blue">
         <ArrowLeft size={15} strokeWidth={2.25} aria-hidden className="transition-transform duration-200 ease-out group-hover:-translate-x-0.5" />
@@ -234,11 +234,11 @@ function AboutView(): JSX.Element {
 
           {/* The decorations `git log` prints beside a commit. */}
           <div className="rise-in mt-5 flex flex-wrap items-center justify-center gap-1.5 font-mono text-meta" style={stagger(2)}>
-            <span className="rounded-pill border border-command-blue/25 bg-command-blue-soft px-2 py-0.5 text-command-blue">HEAD → main</span>
-            <span className="rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 tabular-nums text-secondary-text">
+            <span className="rounded-sm border border-command-blue/25 bg-command-blue-soft px-2 py-0.5 text-command-blue">HEAD → main</span>
+            <span className="rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 tabular-nums text-secondary-text">
               tag: {version ? `v${version}` : '…'}
             </span>
-            {remoteRef && <span className={`rounded-pill border px-2 py-0.5 tabular-nums ${remoteRef.tone}`}>{remoteRef.text}</span>}
+            {remoteRef && <span className={`rounded-sm border px-2 py-0.5 tabular-nums ${remoteRef.tone}`}>{remoteRef.text}</span>}
           </div>
 
           {/* `git log -1`, for the app itself: the commit, who, when, under what
@@ -263,7 +263,7 @@ function AboutView(): JSX.Element {
               <div className="flex items-center justify-between gap-3">
                 <h2 className="flex items-center gap-2 text-label uppercase text-tertiary-text">
                   {t.updates}
-                  <span className="font-mono normal-case tracking-normal text-tertiary-text/80">origin/main</span>
+                  <span className="font-mono normal-case tracking-normal text-tertiary-text">origin/main</span>
                 </h2>
                 <StateChip t={t} status={updateStatus} />
               </div>

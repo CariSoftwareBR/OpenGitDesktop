@@ -26,7 +26,7 @@ export function SensitiveFindingList({
             <div className="break-all font-mono text-caption text-primary-text">{group.path}</div>
             <div className="mt-1 flex flex-wrap gap-1.5">
               {group.reasons.map((reason) => (
-                <span key={reason} className="rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 text-label text-secondary-text">
+                <span key={reason} className="rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 text-label text-secondary-text">
                   {reason}
                 </span>
               ))}

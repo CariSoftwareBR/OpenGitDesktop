@@ -96,17 +96,17 @@ function RepoGroupSection({
       onDrop={onDropRepo ? handleDrop : undefined}
       className={
         dragOver
-          ? 'rounded-lg border border-dashed border-command-blue bg-command-blue-soft/20 p-2 transition-colors duration-100'
-          : 'rounded-lg border border-dashed border-transparent p-2 transition-colors duration-100'
+          ? 'rounded-lg bg-command-blue-soft/20 pb-2 outline-dashed outline-1 outline-command-blue transition-colors duration-100'
+          : 'rounded-lg pb-2 transition-colors duration-100'
       }
     >
       {/* Sticks while its rows scroll under it, so a long folder never loses
           its name; the solid canvas fill keeps the rows from showing through. */}
-      <div className="group/header sticky top-0 z-10 -mx-2 mb-1 flex items-center gap-1.5 bg-midnight-base px-2 py-1.5">
+      <div className="group/header sticky top-0 z-10 flex h-10 items-center gap-1.5 bg-midnight-base px-3">
         <button
           type="button"
           onClick={onToggleCollapsed}
-          className="flex min-w-0 items-center gap-1.5 rounded-sm py-0.5 pr-1 text-left hover:bg-hover-overlay"
+          className="flex min-w-0 items-center gap-2 rounded-md py-1 pr-2 text-left"
           aria-expanded={!collapsed}
         >
           {collapsed ? (
@@ -117,8 +117,8 @@ function RepoGroupSection({
           <Icon size={13} className="shrink-0 text-tertiary-text" aria-hidden />
           {!editing && (
             <>
-              <span className="truncate text-label uppercase tracking-wide text-secondary-text">{name}</span>
-              <span className="shrink-0 rounded-pill border border-default-border bg-coal-raised px-1.5 text-meta leading-4 tabular-nums text-tertiary-text">
+              <span className="truncate text-body font-semibold text-primary-text">{name}</span>
+              <span className="shrink-0 text-caption tabular-nums text-secondary-text">
                 {count}
               </span>
             </>
@@ -167,12 +167,11 @@ function RepoGroupSection({
             </button>
           </span>
         )}
-        <span className="ml-1 h-px min-w-6 flex-1 bg-default-border" aria-hidden />
       </div>
 
       {!collapsed &&
         (count === 0 ? (
-          <p className="rounded-md border border-dashed border-default-border px-3 py-4 text-center text-caption text-tertiary-text">
+          <p className="px-3 py-4 text-center text-caption text-secondary-text">
             {t.dropReposHere}
           </p>
         ) : (

@@ -7,7 +7,6 @@ import {
   CaseSensitive,
   Check,
   FileDiff,
-  GitBranch,
   GitCommitHorizontal,
   GitMerge,
   Loader2,
@@ -21,6 +20,7 @@ import {
   WandSparkles
 } from 'lucide-react'
 import { splitStatus, useRepoStore } from '../store/repoStore'
+import SegmentThumb from '../components/SegmentThumb'
 import SectionHint from '../components/SectionHint'
 import { useAppSettingsStore } from '../store/appSettingsStore'
 import { aiNotConfiguredMessage } from '../../../shared/aiPrompts'
@@ -270,10 +270,9 @@ function LineStat({ stat }: { stat: FileLineStat }): JSX.Element {
   const t = useT().changes
   if (stat.binary) return <span className="shrink-0 text-caption text-tertiary-text">{t.binary}</span>
   return (
-    <span className="shrink-0 text-caption tabular-nums" aria-label={t.linesAria(stat.additions, stat.deletions)}>
-      {stat.additions > 0 && <span className="text-diff-add-ink">+{stat.additions}</span>}
-      {stat.additions > 0 && stat.deletions > 0 && ' '}
-      {stat.deletions > 0 && <span className="text-danger-red">−{stat.deletions}</span>}
+    <span className="flex shrink-0 gap-1.5 text-right text-caption tabular-nums" aria-label={t.linesAria(stat.additions, stat.deletions)}>
+      {stat.additions > 0 && <span className="min-w-6 text-diff-add-ink">+{stat.additions}</span>}
+      {stat.deletions > 0 && <span className="min-w-6 text-danger-red">−{stat.deletions}</span>}
     </span>
   )
 }
@@ -316,7 +315,7 @@ function FileRow({
       aria-label={staged ? t.fileRowStaged(entry.path) : t.fileRowUnstaged(entry.path)}
       aria-selected={selected}
       onContextMenu={onContextMenu}
-      className={`list-row file-row group py-1.5 pr-1.5 ${selected ? 'is-selected' : ''} ${focused ? 'ring-1 ring-command-blue/50' : ''}`}
+      className={`list-row file-row group h-9 ${selected ? 'is-selected' : focused ? 'ring-1 ring-command-blue/50' : ''}`}
     >
       <div role="gridcell" className="flex min-w-0 flex-1 items-center gap-2.5">
         <input
@@ -333,18 +332,23 @@ function FileRow({
             {entry.path}
           </span>
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5" title={entry.path} aria-hidden>
-            <span className="max-w-full shrink-0 truncate text-body text-primary-text">{name}</span>
+            <span className={`max-w-full shrink-0 truncate text-body text-primary-text ${selected ? 'font-semibold' : ''}`}>{name}</span>
             {dir && <span className="min-w-0 truncate text-caption text-tertiary-text">{dir}</span>}
           </span>
         </button>
-        {stat && <LineStat stat={stat} />}
+        {/* The way to discard takes the place of the numbers, which keep to the edge. */}
+        {stat && (
+          <span className={onDiscard ? 'transition-opacity group-hover:opacity-0 group-has-[.file-discard:focus-visible]:opacity-0' : undefined}>
+            <LineStat stat={stat} />
+          </span>
+        )}
         {onDiscard && (
           <button
             type="button"
             title={t.discard}
             aria-label={t.discardFileAria(entry.path)}
             onClick={onDiscard}
-            className="shrink-0 rounded-sm p-1.5 text-tertiary-text opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 hover:bg-hover-overlay hover:text-danger-red focus-visible:opacity-100 active:scale-95"
+            className="file-discard absolute right-1.5 rounded-sm p-1.5 text-tertiary-text opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 hover:bg-hover-overlay hover:text-danger-red focus-visible:opacity-100 active:scale-95"
           >
             <RotateCcw size={13} aria-hidden />
           </button>
@@ -1065,6 +1069,20 @@ function ChangesView(): JSX.Element {
     sequenceOperation !== null ||
     (!canConcludeMerge && (!summary.trim() || staged.length === 0))
 
+  // One notice at a time: in the pane when there is one, in the list when it is all there is.
+  // The rows leave as soon as the commit lands, but their frozen dust
+  // snapshot stays until the whole operation (push included) is done.
+  // Hold the notice until then so it arrives with the crumble.
+  const cleanTree = !committing && (
+    <EmptyState icon={Check} tone="success" title={t.cleanTree} hint={t.cleanTreeHint} className="h-full justify-center px-4 py-8">
+      {log[0] && (
+        <p className="mt-2 max-w-[260px] truncate text-caption text-tertiary-text" title={log[0].summary}>
+          {t.lastCommitLine(log[0].summary, relativeTime(aiLanguage, log[0].date))}
+        </p>
+      )}
+    </EmptyState>
+  )
+
   const commitDisabledReason = sequenceOperation
     ? t.commitBlockedByOperation(sequenceOperation)
     : canConcludeMerge
@@ -1083,7 +1101,7 @@ function ChangesView(): JSX.Element {
     <div className="flex h-full">
       <h1 className="sr-only">{t.title}</h1>
       <div
-        className={`flex flex-col overflow-hidden bg-obsidian-panel ${narrow ? (showFileDetail ? 'hidden' : 'min-w-0 w-full') : 'shrink-0'}`}
+        className={`flex flex-col overflow-hidden ${narrow ? (showFileDetail ? 'hidden' : 'min-w-0 w-full') : 'shrink-0'}`}
         style={narrow ? undefined : { width: sidebarWidth }}
       >
         <div id={statusRegionId} className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -1157,7 +1175,7 @@ function ChangesView(): JSX.Element {
                       type="button"
                       onClick={() => selectFlat(flatIdx)}
                       onContextMenu={(e) => void openFileContextMenu(e, entry)}
-                      className={`list-row w-full text-left ${selectedFile?.path === entry.path ? 'is-selected' : ''} [--row-accent:var(--color-warning-amber)] ${isRowFocused('conflict', entry.path) ? 'ring-1 ring-command-blue/50' : ''}`}
+                      className={`list-row w-full text-left ${selectedFile?.path === entry.path ? 'is-selected' : isRowFocused('conflict', entry.path) ? 'ring-1 ring-command-blue/50' : ''}`}
                     >
                       <AlertTriangle size={14} className="shrink-0 text-warning-amber" aria-hidden />
                       <span className="truncate text-body text-primary-text" title={entry.path}>
@@ -1263,19 +1281,8 @@ function ChangesView(): JSX.Element {
           </div>
         </div>
 
-        {totalCount === 0 && committing ? (
-          // The rows leave as soon as the commit lands, but their frozen dust
-          // snapshot stays until the whole operation (push included) is done.
-          // Hold the empty state until then so it arrives with the crumble.
-          <div className="min-h-0 flex-1" />
-        ) : totalCount === 0 ? (
-          <EmptyState icon={Check} tone="success" title={t.cleanTree} hint={t.cleanTreeHint} className="min-h-0 flex-1 justify-center px-4 py-8">
-            {log[0] && (
-              <p className="mt-2 max-w-[260px] truncate text-caption text-tertiary-text" title={log[0].summary}>
-                {t.lastCommitLine(log[0].summary, relativeTime(aiLanguage, log[0].date))}
-              </p>
-            )}
-          </EmptyState>
+        {totalCount === 0 ? (
+          <div className="flex min-h-0 flex-1 flex-col">{narrow && cleanTree}</div>
         ) : (
           <div
             ref={listRef}
@@ -1288,7 +1295,7 @@ function ChangesView(): JSX.Element {
                 : undefined
             }
             onKeyDown={handleListKeyDown}
-            className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-command-blue"
+            className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-command-blue"
           >
             {shouldVirtualize ? (
               <div className="relative w-full" style={{ height: fileVirtualizer.getTotalSize() }}>
@@ -1358,6 +1365,10 @@ function ChangesView(): JSX.Element {
               </div>
             ) : (
               <>
+            <SegmentThumb
+              activeKey={`${selectedFile?.path}:${selectedFile?.staged}`}
+              vertical
+            />
             <div role="row" aria-label={t.stagedRow(filteredStaged.length)} className="px-3 py-2">
               <div role="gridcell" className="flex items-center justify-between">
                 <span className="files-section-title is-staged">
@@ -1448,12 +1459,12 @@ function ChangesView(): JSX.Element {
               setCommitPanelHeight(Math.max(MIN_COMMIT_PANEL_HEIGHT, renderedPanelHeight - 16))
             }
           }}
-          className="touch-none h-1.5 shrink-0 cursor-row-resize border-t border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
+          className="touch-none h-1.5 shrink-0 cursor-row-resize bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
         />
 
         <div
           ref={setCommitPanelNode}
-          className="flex shrink-0 flex-col gap-2 overflow-y-auto border-t border-default-border bg-obsidian-panel p-3"
+          className={`flex shrink-0 flex-col gap-2 overflow-y-auto p-3 ${narrow ? 'pr-[88px]' : ''}`}
           // A floor, not a fixed height: when the summary wraps or the hint
           // shows, the panel grows (the file list above gives way) instead of
           // scrolling the commit button off its bottom edge.
@@ -1461,10 +1472,17 @@ function ChangesView(): JSX.Element {
         >
           <div className="flex shrink-0 items-center justify-between gap-2">
             <h2 className="text-caption font-semibold text-secondary-text">{t.commitHeading}</h2>
-            <span className="branch-chip" title={currentBranch}>
-              <GitBranch size={12} aria-hidden />
-              <span className="truncate">{currentBranch}</span>
-            </span>
+            <button
+              type="button"
+              onClick={handleGenerateWithAi}
+              disabled={generating || staged.length === 0 || !aiConfigured}
+              title={aiConfigured ? ui.generateCommitTitle : aiNotConfigured}
+              aria-busy={generating}
+              className={`btn-agent -mr-2 ${generating ? 'is-generating' : ''}`}
+            >
+              <WandSparkles size={14} className="shrink-0" aria-hidden />
+              {generating ? ui.generatingCommit : ui.generateCommit}
+            </button>
           </div>
           {currentRepoPath && <CommitIdentityNotice repoPath={currentRepoPath} />}
           {aiError && (
@@ -1484,8 +1502,8 @@ function ChangesView(): JSX.Element {
               its default two rows, it pushed the commit button off the bottom
               edge whenever the summary wrapped or the hint showed. */}
           <div
-            className={`field flex shrink-0 grow basis-auto flex-col p-0 ${
-              generating ? 'border-command-blue ring-[3px] ring-command-blue-soft' : ''
+            className={`field commit-box flex shrink-0 grow basis-auto flex-col p-0 ${
+              generating ? 'is-generating border-command-blue ring-[3px] ring-command-blue-soft' : ''
             }`}
           >
             <label htmlFor={summaryId} className="sr-only">
@@ -1511,7 +1529,7 @@ function ChangesView(): JSX.Element {
               }}
               disabled={generating}
               rows={1}
-              className="max-h-24 w-full shrink-0 resize-none border-0 border-b border-default-border bg-transparent py-2.5 pr-14 pl-3 text-body font-medium text-primary-text outline-none [field-sizing:content] placeholder:text-tertiary-text disabled:opacity-60"
+              className="max-h-24 w-full shrink-0 resize-none border-0 bg-transparent pt-2.5 pb-0.5 pr-14 pl-3 text-body font-semibold text-primary-text outline-none [field-sizing:content] placeholder:text-tertiary-text disabled:opacity-60"
             />
             {summary.length > 0 && (
               <span
@@ -1532,27 +1550,10 @@ function ChangesView(): JSX.Element {
               disabled={generating}
               className="h-10 w-full shrink-0 grow basis-auto resize-none border-0 bg-transparent px-3 py-2.5 text-body text-primary-text outline-none placeholder:text-tertiary-text disabled:opacity-60"
             />
-
-            {/* Icon-only, so aria-label carries the name (or why it's unavailable). */}
-            <div className="flex shrink-0 items-center justify-end px-1.5 pb-1.5">
-              <button
-                type="button"
-                onClick={handleGenerateWithAi}
-                disabled={generating || staged.length === 0 || !aiConfigured}
-                title={aiConfigured ? ui.generateCommitTitle : aiNotConfigured}
-                aria-label={
-                  !aiConfigured ? aiNotConfigured : generating ? ui.generatingCommit : ui.generateCommit
-                }
-                aria-busy={generating}
-                className={`btn-agent btn-agent-icon${generating ? ' is-generating' : ''}`}
-              >
-                <WandSparkles size={15} className="shrink-0" aria-hidden />
-              </button>
-            </div>
           </div>
 
           {commitDisabledReason && (
-            <p id={`${summaryId}-commit-hint`} className="shrink-0 text-caption text-tertiary-text">
+            <p id={`${summaryId}-commit-hint`} className={commitDisabledReason === t.writeSummary ? 'sr-only' : 'shrink-0 text-caption text-tertiary-text'}>
               {commitDisabledReason}
             </p>
           )}
@@ -1619,11 +1620,11 @@ function ChangesView(): JSX.Element {
               setSidebarWidth((w) => Math.min(MAX_SIDEBAR_WIDTH, w + 16))
             }
           }}
-          className="touch-none w-1 shrink-0 cursor-col-resize border-r border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
+          className="touch-none w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
         />
       )}
 
-      <div className={`min-w-0 flex-1 overflow-auto ${narrow && !showFileDetail ? 'hidden' : 'flex flex-col'}`}>
+      <div className={`work-pane ${narrow && !showFileDetail ? 'hidden' : 'flex'}`}>
         {narrow && selectedFile && (
           <button
             type="button"
@@ -1634,8 +1635,8 @@ function ChangesView(): JSX.Element {
             <ArrowLeft size={16} aria-hidden /> {t.files}
           </button>
         )}
-        {selectedFile && diffText && !(selectedFile.conflicted && conflictContent !== null) && (
-          <div className="diff-file-head flex shrink-0 items-center gap-2.5 border-b border-default-border px-4 py-2.5">
+        {totalCount > 0 && selectedFile && diffText && !(selectedFile.conflicted && conflictContent !== null) && (
+          <div className="flex shrink-0 items-center gap-2.5 px-4 py-3">
             {selectedEntry && <StatusBadge code={statusCode(selectedEntry, Boolean(selectedFile.staged))} />}
             <span className="flex min-w-0 flex-1 items-baseline gap-2" title={selectedFile.path}>
               <span className="max-w-full shrink-0 truncate text-body font-semibold text-primary-text">{splitPath(selectedFile.path).name}</span>
@@ -1658,7 +1659,9 @@ function ChangesView(): JSX.Element {
         <div className="min-h-0 flex-1 overflow-auto">
           {selectedFile?.conflicted && conflictContent !== null ? (
             <ConflictResolver path={selectedFile.path} content={conflictContent} />
-          ) : totalCount > 0 && !selectedFile ? (
+          ) : totalCount === 0 ? (
+            cleanTree
+          ) : selectedFile && !diffText ? null : !selectedFile ? (
             <EmptyState icon={FileDiff} tone="command" title={t.reviewTitle} hint={t.reviewHint} className="h-full justify-center p-6">
               {flatEntries.length > 0 && (
                 <button type="button" onClick={() => selectFlat(0)} className="btn-secondary mt-3">

@@ -299,7 +299,8 @@ function demoRepoStatus(path: string): RepoUpdateStatus {
   }
   return demoUpdateStatus
 }
-const recentData = (): RecentReposData => ({ groups: recentGroups, repos: recent })
+// Copies, as the real call answers: the same objects back would not redraw the list.
+const recentData = (): RecentReposData => structuredClone({ groups: recentGroups, repos: recent })
 const newRecent = (path: string): RecentRepository => ({
   path,
   name: path.split(/[/\\]/).pop() ?? path,
@@ -754,6 +755,15 @@ function installBrowserApiStub(): void {
         demoReceivedInvitations = demoReceivedInvitations.filter((i) => i.id !== id)
       },
       getNotifications: async () => (demoGithub() ? demoNotifications : null),
+      getNotificationMessage: async (_host, threadId) => ({
+        author: threadId === '1' ? 'bruno-lima' : 'dmitri-k',
+        avatarUrl: null,
+        text:
+          threadId === '1'
+            ? 'O frete saía errado quando o pedido tinha **dois endereços**.\n\n- Separei a conta por entrega\n- Cobri os dois casos com teste em `frete.test.ts`\n\nPode dar uma olhada antes de eu juntar?'
+            : 'Aqui trava por uns 20 segundos com 40 mil arquivos. @demo-dev, dá para carregar o status aos poucos?',
+        htmlUrl: null
+      }),
       markNotificationRead: async (_host, threadId) => {
         demoNotifications = demoNotifications.filter((n) => n.id !== threadId)
       },
@@ -1024,7 +1034,6 @@ function installBrowserApiStub(): void {
 
   window.api = api
   window.assistantApi = api
-  document.documentElement.dataset.browserPreview = 'true'
   console.info('[OpenGitDesktop] Browser preview stub active — Git/AI IPC is mocked.')
 }
 

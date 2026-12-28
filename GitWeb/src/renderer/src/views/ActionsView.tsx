@@ -40,7 +40,7 @@ import SegmentThumb from '../components/SegmentThumb'
 import Pagination from '../components/Pagination'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { GitinFace } from '../components/Gitin'
-import { WorkflowDetail, WorkflowEditor, WorkflowList } from '../components/WorkflowPanes'
+import { WorkflowDetail, WorkflowEditor, WorkflowList, WorkflowsNotice } from '../components/WorkflowPanes'
 
 type ActionsMessages = Messages['actions']
 
@@ -406,6 +406,9 @@ function RunDetail({ run, narrow }: { run: WorkflowRun; narrow: boolean }): JSX.
       </header>
 
       <div className={`flex min-h-0 flex-1 overflow-hidden ${narrow ? 'flex-col' : ''}`}>
+        {jobs?.length === 0 && !jobsError ? (
+          <EmptyState icon={Workflow} title={t.noJobs} className="flex-1 justify-center" />
+        ) : (
         <nav
           aria-label={t.jobs}
           className={`shrink-0 overflow-y-auto p-2 ${narrow ? 'max-h-40 border-b border-default-border' : 'w-64 border-r border-default-border'}`}
@@ -419,8 +422,6 @@ function RunDetail({ run, narrow }: { run: WorkflowRun; narrow: boolean }): JSX.
             <p className="flex items-center gap-2 px-2 text-caption text-tertiary-text">
               <Loader2 size={13} className="animate-spin" aria-hidden />
             </p>
-          ) : jobs.length === 0 ? (
-            <p className="px-2 text-caption text-tertiary-text">{t.noJobs}</p>
           ) : (
             <ul className="flex flex-col gap-0.5">
               {jobs.map((j) => (
@@ -429,7 +430,6 @@ function RunDetail({ run, narrow }: { run: WorkflowRun; narrow: boolean }): JSX.
                     type="button"
                     onClick={() => selectJob(j.id)}
                     className={`list-row w-full gap-2 text-left text-caption ${j.id === selectedJobId ? 'is-selected' : ''}`}
-                    style={stateOf(j) === 'failure' ? ({ '--row-accent': 'var(--color-danger-red)' } as React.CSSProperties) : undefined}
                   >
                     <StateIcon item={j} size={13} />
                     <span className="min-w-0 flex-1 truncate text-primary-text" title={j.name}>
@@ -444,6 +444,7 @@ function RunDetail({ run, narrow }: { run: WorkflowRun; narrow: boolean }): JSX.
             </ul>
           )}
         </nav>
+        )}
         {job && <JobPane key={job.id} job={job} />}
       </div>
 
@@ -557,11 +558,30 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
     return () => clearInterval(id)
   }, [somethingRuns, load, refreshJobs])
 
+  const newWorkflow = (): void => leaveEditor(() => setEditing({ path: null }))
+
+  // One notice at a time: in the pane when nothing is open there, in the list otherwise.
+  const noticeInPane = !narrow && !selectedRun
+  const runsNotice =
+    runs.length > 0 ? null : loadError ? (
+      <EmptyState icon={CircleX} tone="danger" title={t.loadFailedTitle} hint={loadError}>
+        <button type="button" onClick={() => void load()} className="btn-secondary mt-3">
+          {t.retry}
+        </button>
+      </EmptyState>
+    ) : isLoading || !current ? (
+      <p className="flex items-center justify-center gap-2 text-caption text-tertiary-text">
+        <Loader2 size={14} className="animate-spin" aria-hidden /> {t.loading}
+      </p>
+    ) : (
+      <EmptyState icon={filter === 'failure' ? CircleCheck : Workflow} tone={filter === 'failure' ? 'success' : 'neutral'} title={t.emptyTitle[filter]} hint={t.emptyHint} />
+    )
+
   const listPane = (
-    <div className={`flex h-full flex-col overflow-hidden ${narrow ? 'w-full' : 'w-[380px] shrink-0 border-r border-default-border'}`}>
-      <div className="flex shrink-0 flex-col gap-3 border-b border-default-border px-4 pb-3 pt-4">
+    <div className={`flex h-full flex-col overflow-hidden ${narrow ? 'w-full' : 'w-[380px] shrink-0'}`}>
+      <div className="flex shrink-0 flex-col gap-3 px-4 pb-3 pt-4">
         <div className="flex h-8 items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-title font-semibold text-primary-text">
+          <h2 className="flex items-center gap-2 text-headline font-semibold text-primary-text">
             {t.title}
             {mode === 'runs' && total > 0 && <span className="count-badge">{total}</span>}
           </h2>
@@ -628,11 +648,13 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
             setEditing(null)
             selectWorkflow(path)
           })}
-          onNew={() => leaveEditor(() => setEditing({ path: null }))}
+          onNew={newWorkflow}
+          showNotice={narrow || !!editing}
         />
       ) : (
       <>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
+        <SegmentThumb activeKey={`${selectedRunId}`} vertical />
         {loadError && runs.length > 0 && <p className="mx-1 mb-2 rounded-md bg-danger-red-soft px-3 py-2 text-caption text-danger-red">{loadError}</p>}
         {runs.length > 0 ? (
           <ul className="flex flex-col gap-0.5">
@@ -642,18 +664,8 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
               </li>
             ))}
           </ul>
-        ) : loadError ? (
-          <EmptyState icon={CircleX} tone="danger" title={t.loadFailedTitle} hint={loadError} className="py-10">
-            <button type="button" onClick={() => void load()} className="btn-secondary mt-3">
-              {t.retry}
-            </button>
-          </EmptyState>
-        ) : isLoading || !current ? (
-          <p className="flex items-center justify-center gap-2 py-10 text-caption text-tertiary-text">
-            <Loader2 size={14} className="animate-spin" aria-hidden /> {t.loading}
-          </p>
         ) : (
-          <EmptyState icon={filter === 'failure' ? CircleCheck : Workflow} tone={filter === 'failure' ? 'success' : 'neutral'} title={t.emptyTitle[filter]} hint={t.emptyHint} className="py-10" />
+          !noticeInPane && <div className="py-10">{runsNotice}</div>
         )}
       </div>
       <Pagination page={page} pageCount={pageCount} onChange={setPage} />
@@ -690,14 +702,18 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
         </div>
       ) : (
         <div className="flex min-w-0 flex-1 items-center justify-center p-6">
-          <EmptyState icon={FileCode2} title={t.pickWorkflowTitle} hint={t.pickWorkflowHint} />
+          {workflows?.length ? (
+            <EmptyState icon={FileCode2} title={t.pickWorkflowTitle} hint={t.pickWorkflowHint} />
+          ) : (
+            <WorkflowsNotice onNew={newWorkflow} />
+          )}
         </div>
       )
     ) : selectedRun ? (
       <RunDetail key={selectedRun.id} run={selectedRun} narrow={narrow} />
     ) : (
       <div className="flex min-w-0 flex-1 items-center justify-center p-6">
-        <EmptyState icon={Workflow} title={t.pickTitle} hint={t.pickHint} />
+        {runsNotice ?? <EmptyState icon={Workflow} title={t.pickTitle} hint={t.pickHint} />}
       </div>
     )
 
@@ -707,7 +723,7 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
       {/* The same slots in both layouts: crossing the width must not remount a pane and lose what was typed. */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {!(narrow && showsDetail) && listPane}
-        {(!narrow || showsDetail) && detailPane}
+        {(!narrow || showsDetail) && <div className="work-pane flex">{detailPane}</div>}
       </div>
       <ConfirmDialog
         open={pendingLeave !== null}

@@ -9,6 +9,7 @@ import {
   ExternalLink,
   CircleHelp,
   CircleCheck,
+  FileDiff,
   GitBranch,
   GitBranchPlus,
   GitMerge,
@@ -279,7 +280,7 @@ const REVIEW_TONE = {
 
 export function BranchChip({ name }: { name: string }): JSX.Element {
   return (
-    <span className="inline-flex min-w-0 items-center gap-1 rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 font-mono text-[12px] leading-4 text-primary-text">
+    <span className="inline-flex min-w-0 items-center gap-1 rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 font-mono text-[12px] leading-4 text-primary-text">
       <GitBranch size={11} className="shrink-0 text-tertiary-text" aria-hidden />
       <span className="truncate">{name || '—'}</span>
     </span>
@@ -1123,7 +1124,7 @@ function NewPullRequestWizard({
                       <ArrowRight size={12} className="shrink-0" aria-hidden />
                       <BranchChip name={base} />
                       {draft && (
-                        <span className="rounded-pill border border-default-border px-2 py-0.5 text-label uppercase text-tertiary-text">
+                        <span className="rounded-sm border border-default-border px-2 py-0.5 text-label uppercase text-tertiary-text">
                           {t.draft}
                         </span>
                       )}
@@ -1486,7 +1487,7 @@ function PullRequestDetail(): JSX.Element | null {
                   onClick={() => setConfirmAction('approve')}
                   disabled={isBusy || detail.pr.state !== 'open' || detail.pr.merged || isOwnPr}
                   title={isOwnPr ? t.cannotApproveOwn : undefined}
-                  className="btn-ghost h-7 px-2 text-caption"
+                  className="btn-ghost h-7 px-1.5 text-caption"
                 >
                   <Check size={13} aria-hidden /> {t.approve}
                 </button>
@@ -1495,7 +1496,7 @@ function PullRequestDetail(): JSX.Element | null {
                   onClick={() => setConfirmAction('changes')}
                   disabled={isBusy || detail.pr.state !== 'open' || detail.pr.merged || isOwnPr}
                   title={isOwnPr ? t.cannotRequestOwn : undefined}
-                  className="btn-ghost h-7 px-2 text-caption"
+                  className="btn-ghost h-7 px-1.5 text-caption"
                 >
                   {t.requestChanges}
                 </button>
@@ -1506,12 +1507,12 @@ function PullRequestDetail(): JSX.Element | null {
                 type="button"
                 onClick={() => (detail.pr.state === 'open' ? setConfirmAction('close') : void setState('open'))}
                 disabled={isBusy}
-                className="btn-ghost h-7 px-2 text-caption"
+                className="btn-ghost h-7 px-1.5 text-caption"
               >
                 {detail.pr.state === 'open' ? t.closePr : t.reopenPr}
               </button>
             )}
-            <a href={detail.pr.htmlUrl} target="_blank" rel="noreferrer" className="btn-ghost inline-flex h-7 items-center gap-1.5 px-2 text-caption" title={t.openInBrowser}>
+            <a href={detail.pr.htmlUrl} target="_blank" rel="noreferrer" className="btn-ghost inline-flex h-7 items-center gap-1.5 px-1.5 text-caption" title={t.openInBrowser}>
               <ExternalLink size={12} aria-hidden /> {t.openOnGithub}
             </a>
           </span>
@@ -1620,30 +1621,33 @@ function PullRequestDetail(): JSX.Element | null {
         />
       )}
 
+      {detail.files.length === 0 ? (
+        <EmptyState icon={FileDiff} title={t.noFiles} className="min-h-0 flex-1 justify-center" />
+      ) : (
       <div className={`flex min-h-0 flex-1 overflow-hidden ${narrow ? 'flex-col' : ''}`}>
         <aside
-          className={`min-h-0 overflow-y-auto ${narrow ? 'w-full' : 'shrink-0'} ${narrow && detail.selectedFile ? 'hidden' : ''}`}
+          className={`min-h-0 flex-col ${narrow ? 'w-full' : 'shrink-0'} ${narrow && detail.selectedFile ? 'hidden' : 'flex'}`}
           style={narrow ? undefined : { width: filesWidth }}
         >
-          <h3 className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-default-border bg-obsidian-panel px-3 py-2.5">
+          <h3 className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
             <span className="flex items-center gap-1.5 text-caption font-semibold text-secondary-text">
               {t.files} <span className="count-badge">{detail.files.length}</span>
             </span>
             <DiffBlocks additions={totalAdditions} deletions={totalDeletions} />
           </h3>
-          <ul className="flex flex-col gap-0.5 p-1.5">
-            {detail.files.map((file) => (
-              <PrFileRow
-                key={file.filename}
-                file={file}
-                selected={file.filename === detail.selectedFile}
-                onSelect={() => selectPullRequestFile(file.filename)}
-              />
-            ))}
-            {detail.files.length === 0 && (
-              <li className="px-3 py-4 text-center text-caption text-tertiary-text">{t.noFiles}</li>
-            )}
-          </ul>
+          <div className="relative min-h-0 flex-1 overflow-y-auto">
+            <SegmentThumb activeKey={`${detail.selectedFile}`} vertical />
+            <ul className="flex flex-col gap-0.5 p-1.5">
+              {detail.files.map((file) => (
+                <PrFileRow
+                  key={file.filename}
+                  file={file}
+                  selected={file.filename === detail.selectedFile}
+                  onSelect={() => selectPullRequestFile(file.filename)}
+                />
+              ))}
+            </ul>
+          </div>
         </aside>
 
         {!narrow && (
@@ -1666,7 +1670,7 @@ function PullRequestDetail(): JSX.Element | null {
                 setFilesWidth((w) => Math.min(MAX_FILES_WIDTH, w + 16))
               }
             }}
-            className="touch-none w-1 shrink-0 cursor-col-resize border-r border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
+            className="touch-none w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
           />
         )}
 
@@ -1700,6 +1704,7 @@ function PullRequestDetail(): JSX.Element | null {
           )}
         </section>
       </div>
+      )}
 
       {!narrow && (
         <div
@@ -1726,7 +1731,7 @@ function PullRequestDetail(): JSX.Element | null {
       )}
 
       <footer
-        className="pr-thread flex shrink-0 flex-col gap-2.5 border-t border-default-border px-6 py-3.5"
+        className="pr-thread flex shrink-0 flex-col gap-2.5 px-6 py-3.5"
         style={{ maxHeight: commentsHeight }}
       >
         <h3 className="flex shrink-0 items-center gap-1.5 text-caption font-semibold text-secondary-text">
@@ -1754,7 +1759,8 @@ function PullRequestDetail(): JSX.Element | null {
             <p className="text-caption text-tertiary-text">{t.noComments}</p>
           )}
         </div>
-        <div className="flex shrink-0 items-end gap-2.5">
+        {/* Right padding keeps the button clear of Gitin, who sits in the bottom-right corner (.edge-orb). */}
+        <div className="flex shrink-0 items-end gap-2.5 pr-14">
           {user && <Avatar login={user.login} size={26} />}
           <textarea
             placeholder={t.commentPlaceholder}
@@ -1931,9 +1937,9 @@ function PullRequestsView(): JSX.Element {
       className={`flex h-full ${narrow ? 'w-full' : 'shrink-0'} flex-col overflow-hidden`}
       style={narrow ? undefined : { width: listWidth }}
     >
-      <div className="flex shrink-0 flex-col gap-3 border-b border-default-border px-4 pt-4 pb-3">
+      <div className="flex shrink-0 flex-col gap-3 px-4 pt-4 pb-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-title font-semibold text-primary-text">
+          <h2 className="flex items-center gap-2 text-headline font-semibold text-primary-text">
             Pull Requests
             {pullRequests.length > 0 && <span className="count-badge">{pullRequests.length}</span>}
           </h2>
@@ -1977,7 +1983,8 @@ function PullRequestsView(): JSX.Element {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
+        <SegmentThumb activeKey={`${detail?.pr.number}`} vertical />
         <ul className="flex flex-col gap-0.5">
           {pagedPullRequests.map((pr) => (
             <li key={pr.number}>
@@ -2001,7 +2008,7 @@ function PullRequestsView(): JSX.Element {
                     <span className="shrink-0 pt-px text-caption tabular-nums text-tertiary-text">#{pr.number}</span>
                   </span>
                   {pr === branchPr && (
-                    <span className="inline-flex w-fit items-center gap-1 rounded-pill bg-command-blue-soft px-2 py-px text-label font-medium text-command-blue">
+                    <span className="inline-flex w-fit items-center gap-1 rounded-sm bg-command-blue-soft px-2 py-px text-label font-medium text-command-blue">
                       <GitBranch size={11} aria-hidden /> {t.currentBranchBadge}
                     </span>
                   )}
@@ -2018,11 +2025,11 @@ function PullRequestsView(): JSX.Element {
               </button>
             </li>
           ))}
-          {pullRequests.length === 0 && <li className="px-2 py-10 text-center text-caption text-tertiary-text">{t.noPrs}</li>}
+          {pullRequests.length === 0 && (narrow || detail || showNewForm) && <li className="py-10"><EmptyState icon={GitPullRequest} title={t.noPrs} /></li>}
         </ul>
       </div>
       <Pagination page={page} pageCount={pageCount} onChange={setPage} />
-      <div className="flex shrink-0 items-center gap-2 border-t border-default-border px-4 py-2.5">
+      <div className={`flex shrink-0 items-center gap-2 py-2.5 pl-4 ${narrow ? 'pr-[88px]' : 'pr-4'}`}>
         <Avatar login={user.login} size={20} />
         <span className="min-w-0 flex-1 truncate text-caption text-secondary-text" title={user.name ?? user.login}>
           @{user.login}
@@ -2035,7 +2042,7 @@ function PullRequestsView(): JSX.Element {
   )
 
   const detailPane = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div className={`work-pane flex ${narrow ? 'h-full' : ''}`}>
       {narrow && (detail || showNewForm) && (
         <button
           type="button"
@@ -2054,7 +2061,7 @@ function PullRequestsView(): JSX.Element {
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
           <PostMergeActions />
-          <EmptyState icon={GitPullRequest} title={t.emptyTitle} hint={t.emptyHint} className="px-0">
+          <EmptyState icon={GitPullRequest} title={pullRequests.length > 0 ? t.emptyTitle : t.noPrs} hint={pullRequests.length > 0 && t.emptyHint} className="px-0">
             {stateFilter === 'open' && pullRequests.length > 0 && (
               <div className="mt-1 flex flex-wrap justify-center gap-1.5">
                 <span className="pr-count-chip is-open">{t.openCount(pullRequests.filter((pr) => !pr.draft).length)}</span>
@@ -2100,7 +2107,7 @@ function PullRequestsView(): JSX.Element {
                 setListWidth((w) => Math.min(MAX_LIST_WIDTH, w + 16))
               }
             }}
-            className="touch-none w-1 shrink-0 cursor-col-resize border-r border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
+            className="touch-none w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
           />
         )}
         {(!narrow || detail || showNewForm) && detailPane}

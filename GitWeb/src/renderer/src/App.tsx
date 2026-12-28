@@ -27,7 +27,6 @@ import SettingsView from './views/SettingsView'
 import AboutView from './views/AboutView'
 import SideMenu from './components/SideMenu'
 import TopBar from './components/TopBar'
-import UpdateBadge from './components/UpdateBadge'
 import ErrorExplainButton from './components/ErrorExplainButton'
 import { useDocumentLanguage, useT } from './lib/i18n'
 import { AI_CHAT_MIN_WIDTH } from './lib/chatLayout'
@@ -92,7 +91,6 @@ function App(): JSX.Element {
   const panelOpen = useAiStore((s) => s.panelOpen)
   const floating = useAiStore((s) => s.floating)
   const aiConfigured = useAiStore((s) => isAiConfigured(s.settings, s.apiKey))
-  const setPanelOpen = useAiStore((s) => s.setPanelOpen)
 
   const [menuOpen, setMenuOpen] = useState(loadSideMenuOpen)
   // Over the work (a small window) the menu only opens for a moment: that says
@@ -137,14 +135,11 @@ function App(): JSX.Element {
     void useAiStore.getState().loadSettings()
     window.api.settings.get().then(async ({ lastRepositoryPath }) => {
       if (lastRepositoryPath) await openRepository(lastRepositoryPath)
-      if (document.documentElement.dataset.browserPreview === 'true') {
-        setPanelOpen(true)
-      }
     })
     // Runs once on startup to restore the last-opened repository, mirroring
     // RepositoryService's behavior in the WinUI app. The dependencies are store
     // actions, whose references never change.
-  }, [loadAppSettings, openRepository, setPanelOpen])
+  }, [loadAppSettings, openRepository])
 
   useEffect(() => {
     if (currentRepoPath) detectRemote()
@@ -316,27 +311,7 @@ function App(): JSX.Element {
     </AssistantEdge>
   )
 
-  if (!currentRepoPath) {
-    if (view === 'settings') return <SettingsView />
-    if (view === 'messages') {
-      return (
-        <div className="h-screen bg-midnight-base">
-          <MessagesView />
-        </div>
-      )
-    }
-    return (
-      <div className="relative h-screen overflow-hidden">
-        <InitialView />
-        <UpdateBadge />
-        {/* Without a repository Gitin can still clone one or change the theme, but only with an AI that works. */}
-        {aiConfigured && assistantEdge(panelOpen)}
-      </div>
-    )
-  }
-
-  const errors = [error, prError].filter(Boolean) as string[]
-  const dockedChat = panelOpen && !floating && !compactShell
+  const dockedChat = currentRepoPath !== null && panelOpen && !floating && !compactShell
   const overlayChat = panelOpen && (floating || compactShell)
   const menuFloats = compactShell || (dockedChat && tightWithChat)
   const menuShown = menuFloats ? menuPeek : menuOpen
@@ -350,9 +325,28 @@ function App(): JSX.Element {
     saveSideMenuOpen(!menuOpen)
   }
 
+  const sideMenu = <SideMenu open={menuShown} floating={menuFloats} onToggle={toggleMenu} />
+
+  if (!currentRepoPath) {
+    return (
+      <div className="app-frame">
+        {sideMenu}
+        <div className="app-panel">
+          <main key={view} className="view-enter relative min-h-0 flex-1 overflow-hidden">
+            {view === 'settings' ? <SettingsView /> : view === 'messages' ? <MessagesView /> : <InitialView />}
+          </main>
+          {/* Without a repository Gitin can still clone one or change the theme, but only with an AI that works. */}
+          {aiConfigured && assistantEdge(panelOpen)}
+        </div>
+      </div>
+    )
+  }
+
+  const errors = [error, prError].filter(Boolean) as string[]
+
   return (
     <div className="app-frame">
-      <SideMenu open={menuShown} floating={menuFloats} onClose={() => setMenuPeek(false)} />
+      {sideMenu}
       <div className="app-panel">
         <TopBar menuOpen={menuShown} onToggleMenu={toggleMenu} />
         {errors.map((message, index) => (

@@ -140,7 +140,7 @@ export default function ProtectedBranchDialog({
               {checks.map((check) => (
                 <span
                   key={check}
-                  className="rounded-pill border border-default-border bg-midnight-base px-2 py-0.5 font-mono text-caption text-primary-text"
+                  className="rounded-sm border border-default-border bg-midnight-base px-2 py-0.5 font-mono text-caption text-primary-text"
                 >
                   {check}
                 </span>

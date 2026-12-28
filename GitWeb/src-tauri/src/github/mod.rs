@@ -76,6 +76,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
         "github:acceptInvitation" => json(inbox::answer_invitation(&gh()?, number(1)?, true).await?)?,
         "github:declineInvitation" => json(inbox::answer_invitation(&gh()?, number(1)?, false).await?)?,
         "github:getNotifications" => json(inbox::get_notifications(&gh()?).await?)?,
+        "github:getNotificationMessage" => json(inbox::get_notification_message(&gh()?, &text(1)?).await?)?,
         "github:markNotificationRead" => json(inbox::mark_notification_read(&gh()?, &text(1)?).await?)?,
         "github:markAllNotificationsRead" => json(inbox::mark_all_notifications_read(&gh()?, &text(1)?).await?)?,
         "github:getRecentStars" => json(inbox::get_recent_stars(&gh()?).await?)?,

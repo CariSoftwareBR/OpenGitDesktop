@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import {
-  ArrowLeft,
   Bot,
   Check,
   ChevronRight,
@@ -16,7 +15,6 @@ import {
   Monitor,
   Palette,
   ScanSearch,
-  Settings2,
   ShieldBan,
   ShieldCheck,
   SlidersHorizontal,
@@ -37,6 +35,7 @@ import { LanguagePicker, ThemePicker } from '../components/settings/ChoicePicker
 import DiagnosticsPanel from '../components/settings/DiagnosticsPanel'
 import ReorganizeReposDialog from '../components/ReorganizeReposDialog'
 import AiSettingsForm from '../components/AiSettingsForm'
+import SegmentThumb from '../components/SegmentThumb'
 import { AI_SETTINGS_SECTION_ID, useSettingsTabStore, type SettingsTab } from '../lib/openAiSettings'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useT } from '../lib/i18n'
@@ -77,7 +76,7 @@ function GeneralPanel(): JSX.Element {
           <p className="mt-2 text-label font-normal text-tertiary-text">{t.commit.coAuthorPreview}</p>
           <code
             className={`mt-1 block truncate rounded-md border border-default-border bg-midnight-base px-2.5 py-1.5 font-mono text-caption transition-opacity duration-200 ${
-              (settings?.coAuthorProject ?? false) ? 'text-primary-text' : 'text-tertiary-text line-through opacity-60'
+              (settings?.coAuthorProject ?? false) ? 'text-primary-text' : 'text-tertiary-text line-through'
             }`}
             title={PROJECT_CO_AUTHOR_TRAILER}
           >
@@ -244,7 +243,7 @@ function SecurityPanel(): JSX.Element {
               <div className="text-body font-semibold text-primary-text">{t.byName}</div>
               <ul className="mt-2 flex flex-wrap gap-1.5">
                 {CHECKED_NAMES.map((name) => (
-                  <li key={name} className="rounded-pill border border-default-border bg-midnight-base px-2 py-0.5 font-mono text-caption text-primary-text">
+                  <li key={name} className="rounded-sm border border-default-border bg-midnight-base px-2 py-0.5 font-mono text-caption text-primary-text">
                     {name}
                   </li>
                 ))}
@@ -259,7 +258,7 @@ function SecurityPanel(): JSX.Element {
               <div className="text-body font-semibold text-primary-text">{t.byContent}</div>
               <ul className="mt-2 flex flex-wrap gap-1.5">
                 {CHECKED_CONTENT.map((kind) => (
-                  <li key={kind} className="rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 text-caption text-secondary-text">
+                  <li key={kind} className="rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 text-caption text-secondary-text">
                     {all.security.kinds[kind]}
                   </li>
                 ))}
@@ -286,8 +285,6 @@ const TABS: { id: SettingsTab; icon: typeof UploadCloud }[] = [
 
 function SettingsView(): JSX.Element {
   const loadSettings = useAppSettingsStore((s) => s.loadSettings)
-  const setView = useRepoStore((s) => s.setView)
-  const currentRepoPath = useRepoStore((s) => s.currentRepoPath)
   const tab = useSettingsTabStore((s) => s.tab)
   const setTab = useSettingsTabStore((s) => s.setTab)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
@@ -334,28 +331,24 @@ function SettingsView(): JSX.Element {
   const panelId = `${baseId}-panel`
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-7 px-8 py-10">
+    <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-7 px-8 pb-24 pt-6">
         <h1 className="flex items-center gap-2.5 text-headline font-semibold text-primary-text">
-          {!currentRepoPath && (
-            <button type="button" onClick={() => setView('changes')} className="btn-ghost -ml-2 px-2" title={t.backToStart} aria-label={t.backToStart}>
-              <ArrowLeft size={17} aria-hidden />
-            </button>
-          )}
-          <Settings2 size={20} aria-hidden /> {t.title}
+          {t.title}
         </h1>
 
         {/* Tabs on the left with the panel beside them, so the page uses the
             window's width instead of one long column; a top strip when narrow. */}
-        <div className={narrow ? 'flex flex-col gap-6' : 'grid grid-cols-[232px_minmax(0,1fr)] items-start gap-10'}>
+        <div className={narrow ? 'flex flex-col gap-6' : 'grid grid-cols-[264px_minmax(0,1fr)] items-start gap-8'}>
           <div
             role="tablist"
             tabIndex={-1}
             aria-label={t.tabs.label}
             aria-orientation={narrow ? 'horizontal' : 'vertical'}
             onKeyDown={handleTabKeyDown}
-            className={narrow ? 'flex gap-1 overflow-x-auto border-b border-default-border' : 'sticky top-0 flex flex-col gap-1'}
+            className={narrow ? 'flex flex-wrap gap-1.5' : 'sticky top-0 flex flex-col gap-1'}
           >
+            {!narrow && <SegmentThumb activeKey={tab} vertical />}
             {TABS.map(({ id, icon: Icon }) => {
               const selected = tab === id
               const tabProps = {
@@ -375,11 +368,9 @@ function SettingsView(): JSX.Element {
                   key={id}
                   {...tabProps}
                   aria-current={selected ? 'page' : undefined}
-                  className={`tab-indicator flex shrink-0 items-center gap-2 px-3 py-2.5 text-body transition-colors duration-100 ${
-                    selected ? 'font-medium text-primary-text' : 'text-secondary-text hover:text-primary-text'
-                  }`}
+                  className={`run-chip ${selected ? 'is-on' : ''}`}
                 >
-                  <Icon size={15} aria-hidden />
+                  <Icon size={13} aria-hidden />
                   {tabText[id].label}
                 </button>
               ) : (

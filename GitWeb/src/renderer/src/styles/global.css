@@ -15,6 +15,16 @@
 
   /* The window's frame: the side menu sits on it, and the work is a rounded panel set into it. */
   --color-window-frame: #000000;
+  /* The frame's light, above and below, and the menu's glass. */
+  --frame-light-top: color-mix(in srgb, var(--color-command-blue) 34%, transparent);
+  --frame-light-foot: color-mix(in srgb, var(--color-attention-orange) 20%, transparent);
+  --menu-glass: #ffffff14;
+  /* Relief: the edge that catches the light, the one that turns away, and the shadow it casts. */
+  --edge-light: rgba(255, 255, 255, 0.2);
+  --edge-shade: rgba(0, 0, 0, 0.55);
+  --edge-cast: rgba(0, 0, 0, 0.6);
+  /* How strong the plate behind a chosen row, the status cluster and the commit message is. */
+  --plate: 8%;
   --color-midnight-base: #131417;
   --color-obsidian-panel: #1a1b1f;
   --color-coal-raised: #24262b;
@@ -42,15 +52,15 @@
   --color-switch-thumb: #e6e6e6;
 
   /* Radius scale overridden to match DESIGN.md exactly (sm/md/lg), plus a
-     pill token for the full-round buttons the system calls for. */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
+     pill token for counts and progress tracks. */
+  --radius-sm: 5px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
   /* The work panel inside the window's frame, and nothing else. */
-  --radius-frame: 24px;
+  --radius-frame: 10px;
   --radius-pill: 99px;
-  /* Buttons: softened rectangle, not a pill — chips and badges keep the pill. */
-  --radius-button: 8px;
+  /* Buttons: a barely softened rectangle; chips and tags use the small radius. */
+  --radius-button: 6px;
 
   --text-display: 34px;
   --text-display--line-height: 0.95;
@@ -135,22 +145,30 @@
    reads as the strongest tonal object in the room. */
 [data-theme='light'] {
   --color-window-frame: #e6e3dd;
+  /* The frame's light, above and below, and the menu's glass. */
+  --frame-light-top: #d3e5ffe6;
+  --frame-light-foot: #ffe6d6e6;
+  --menu-glass: #ffffffa6;
+  --edge-light: #ffffff;
+  --edge-shade: rgba(20, 23, 26, 0.12);
+  --edge-cast: rgba(20, 23, 26, 0.16);
+  --plate: 4%;
   --color-midnight-base: #f6f5f3;
   --color-obsidian-panel: #ffffff;
   --color-coal-raised: #ececea;
   --color-hover-overlay: #00000009;
-  --color-active-overlay: #1f6fe014;
+  --color-active-overlay: #195cbd14;
   --color-primary-text: #14171a;
-  --color-secondary-text: #5b6570;
-  --color-tertiary-text: #69727d;
+  --color-secondary-text: #4d5761;
+  --color-tertiary-text: #5f6873;
   --color-default-border: #00000014;
-  --color-focus-border: #1f6fe0;
-  --color-command-blue: #1f6fe0;
-  --color-command-blue-soft: #1f6fe014;
-  --color-attention-orange: #b5590f;
-  --color-attention-orange-soft: #b5590f14;
-  --color-success-green: #157a55;
-  --color-success-green-soft: #157a5514;
+  --color-focus-border: #195cbd;
+  --color-command-blue: #195cbd;
+  --color-command-blue-soft: #195cbd14;
+  --color-attention-orange: #96490c;
+  --color-attention-orange-soft: #96490c14;
+  --color-success-green: #116848;
+  --color-success-green-soft: #11684814;
   --color-danger-red: #c22b2b;
   --color-danger-red-soft: #fbe9e9;
   --color-warning-amber: #8a5a00;
@@ -163,7 +181,7 @@
   --shadow-raised: 0 1px 2px rgba(20, 23, 26, 0.06), 0 0 0 0.5px rgba(20, 23, 26, 0.04);
   --shadow-button: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(20, 23, 26, 0.25);
   --shadow-floating: 0 12px 40px -12px rgba(20, 23, 26, 0.28), 0 2px 6px rgba(20, 23, 26, 0.06);
-  --color-selection: #1f6fe02e;
+  --color-selection: #195cbd2e;
   --color-scrollbar-thumb: #00000029;
   --color-scrollbar-thumb-hover: #00000052;
   --color-modal-scrim: #14171a99;
@@ -186,6 +204,12 @@
    is exactly what a high-contrast user can't rely on. */
 [data-theme='dark-hc'] {
   --color-window-frame: #000000;
+  --frame-light-top: transparent;
+  --frame-light-foot: transparent;
+  --menu-glass: transparent;
+  --edge-light: transparent;
+  --edge-shade: transparent;
+  --edge-cast: transparent;
   --color-midnight-base: #000000;
   --color-obsidian-panel: #000000;
   --color-coal-raised: #0d0d0d;
@@ -234,6 +258,13 @@
    the ~4.5–6:1 the plain light theme targets. */
 [data-theme='light-hc'] {
   --color-window-frame: #ffffff;
+  /* The frame's light, above and below, and the menu's glass. */
+  --frame-light-top: transparent;
+  --frame-light-foot: transparent;
+  --menu-glass: transparent;
+  --edge-light: transparent;
+  --edge-shade: transparent;
+  --edge-cast: transparent;
   --color-midnight-base: #ffffff;
   --color-obsidian-panel: #ffffff;
   --color-coal-raised: #f2f2f2;
@@ -248,8 +279,8 @@
   --color-command-blue-soft: #0050b31a;
   --color-attention-orange: #8a3d00;
   --color-attention-orange-soft: #8a3d001a;
-  --color-success-green: #0b6b46;
-  --color-success-green-soft: #0b6b461a;
+  --color-success-green: #07523a;
+  --color-success-green-soft: #07523a1a;
   --color-danger-red: #a30000;
   --color-danger-red-soft: #f7dede;
   --color-warning-amber: #7a4b00;
@@ -268,7 +299,7 @@
   --color-danger-fill: #a30000;
   --color-danger-fill-hover: #8a0000;
   --color-field-border: #0000006b;
-  --color-diff-add-ink: #0b6b46;
+  --color-diff-add-ink: #07523a;
   --color-diff-hunk-ink: #0050b3;
   --color-diff-meta-ink: #333333;
   --color-diff-gutter-ink: #333333;
@@ -386,34 +417,6 @@
   }
 }
 
-/* "Gerar com Agente" while the agent writes: a comet of light orbits the
-   tile's edge, a soft glow breathes around it, and the wand keeps casting. */
-@property --agent-orbit {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-
-@keyframes agent-orbit {
-  to {
-    --agent-orbit: 360deg;
-  }
-}
-
-@keyframes agent-glow {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 0 transparent,
-      0 0 8px 0 color-mix(in srgb, var(--color-command-blue) 25%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 3px var(--color-command-blue-soft),
-      0 0 16px 2px color-mix(in srgb, var(--color-command-blue) 45%, transparent);
-  }
-}
-
 @keyframes agent-cast {
   0%,
   100% {
@@ -472,6 +475,45 @@
   }
   to {
     background-position: 160% 0;
+  }
+}
+
+/* Every dialog comes in over its scrim, and fades out with it (useFocusTrap). */
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes scrim-out {
+  from {
+    opacity: 1;
+  }
+}
+@layer components {
+  .bg-modal-scrim {
+    animation: scrim-in 180ms ease-out;
+  }
+  .bg-modal-scrim > * {
+    animation: rise-in 260ms var(--ease-out-expo);
+  }
+  .bg-modal-scrim.is-leaving {
+    opacity: 0;
+    pointer-events: none;
+    animation: scrim-out 140ms ease-in;
+  }
+  .bg-modal-scrim.is-leaving > * {
+    animation: none;
+  }
+  /* Menus open quickly and close at once, so they never get in the way. */
+  :is([role='menu'], [role='listbox']).shadow-floating {
+    animation: view-in 160ms var(--ease-out-expo);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bg-modal-scrim,
+    .bg-modal-scrim > *,
+    :is([role='menu'], [role='listbox']).shadow-floating {
+      animation: none;
+    }
   }
 }
 
@@ -847,7 +889,7 @@
   }
 
   .field {
-    @apply w-full rounded-sm border border-field-border bg-midnight-base px-3 py-2.5 text-body text-primary-text placeholder:text-tertiary-text outline-none transition-colors duration-150;
+    @apply w-full rounded-button border border-field-border bg-midnight-base px-3 py-2.5 text-body text-primary-text placeholder:text-tertiary-text outline-none transition-colors duration-150;
   }
   .field:hover {
     @apply border-primary-text/50;
@@ -888,44 +930,31 @@
     box-shadow: var(--shadow-raised);
   }
 
-  /* Shared row treatment for lists (files, commits, stashes, PRs, menu
-     items): a short rounded accent pill on the leading edge makes
-     hover/selection unmistakable while the fill tint stays restrained.
-     The pill grows from the row's middle, so moving the selection reads as
-     motion instead of a flicker. `--row-accent` lets a row recolor it
-     (conflicts use Warning Amber). */
+  /* Shared row treatment for lists (files, commits, PRs, runs, settings, messages).
+     The chosen row lies on a plate of graphite, not of Command Blue: a list is
+     content, and blue marks where the app is (menu) or how it shows (controls).
+     In a list with a sliding marker the plate is the marker (SegmentThumb). */
   .list-row {
-    @apply relative flex cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 transition-colors duration-100 hover:bg-hover-overlay active:bg-primary-text/10;
+    @apply relative flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 transition-colors duration-100;
   }
-  .list-row::before {
-    content: '';
-    position: absolute;
-    left: 1px;
-    top: 50%;
-    width: 3px;
-    height: 60%;
-    max-height: 22px;
-    border-radius: 99px;
-    background-color: var(--row-accent, var(--color-command-blue));
-    transform: translateY(-50%) scaleY(0);
-    opacity: 0;
-    transition:
-      transform 220ms var(--ease-out-expo),
-      opacity 150ms ease-out;
-    pointer-events: none;
+  .list-row:not(.is-selected) {
+    @apply hover:bg-hover-overlay active:bg-primary-text/10;
   }
-  .list-row:hover::before {
-    background-color: var(--color-primary-text);
-    opacity: 0.18;
-    transform: translateY(-50%) scaleY(0.55);
+  .list-row.is-selected,
+  .lit-row,
+  .app-panel .side-menu-thumb {
+    background: color-mix(in srgb, var(--color-primary-text) var(--plate), transparent);
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      0 1px 2px var(--edge-cast);
   }
-  .list-row.is-selected {
-    @apply bg-active-overlay;
+  .app-panel .side-menu-thumb {
+    border-radius: var(--radius-md);
   }
-  .list-row.is-selected::before {
-    background-color: var(--row-accent, var(--color-command-blue));
-    opacity: 1;
-    transform: translateY(-50%) scaleY(1);
+  .side-menu-thumb ~ .list-row.is-selected,
+  .side-menu-thumb ~ * .list-row.is-selected {
+    background: none !important;
+    box-shadow: none !important;
   }
 
   /* Shell view transition — applied to each routed view's root. */
@@ -940,12 +969,44 @@
   /* The window: a frame with the side menu on it, and the work as a rounded
      panel set into it. Tone and shape separate the two, never a line. */
   .app-frame {
+    /* How much Command Blue the work's panels start from. */
+    --pane-light: 8%;
+    --pane-veil: rgba(255, 255, 255, 0.035);
+    /* How every sliding marker moves. */
+    --menu-ease: cubic-bezier(0.32, 0.72, 0, 1);
     display: flex;
     height: 100vh;
     overflow: hidden;
-    background: var(--color-window-frame);
+  }
+  [data-theme='light'] .app-frame {
+    --pane-light: 4%;
+    --pane-veil: rgba(255, 255, 255, 0.65);
+  }
+  [data-theme$='hc'] .app-frame {
+    --pane-light: 0%;
+    --pane-veil: var(--color-obsidian-panel);
+  }
+  /* Where a pane has a light of its own, it is the only one. */
+  .app-panel:has(.lit-pane) {
+    --pane-light: 0%;
+  }
+  /* The logo's two colours as light on the frame. Both boxes start at the window's
+     corner and have its height, so the menu's light continues in the frame's. */
+  .app-frame,
+  .side-menu-slot[data-floating] .side-menu {
+    background:
+      radial-gradient(360px 420px at 0 0, var(--frame-light-top), transparent),
+      radial-gradient(360px 340px at 0 100%, var(--frame-light-foot), transparent),
+      var(--color-window-frame);
+  }
+  /* One fine dot screen: stronger on the menu, faint under the work. */
+  .side-menu,
+  .app-panel {
+    --dots: 15%;
+    --dot-screen: radial-gradient(circle, color-mix(in srgb, var(--color-primary-text) var(--dots), transparent) 0.7px, transparent 1px) 0 0 / 5px 5px;
   }
   .app-panel {
+    --dots: 3.5%;
     position: relative;
     display: flex;
     min-width: 0;
@@ -953,13 +1014,20 @@
     flex-direction: column;
     overflow: hidden;
     margin: 6px 6px 6px 0;
-    border-radius: var(--radius-frame);
-    background: var(--color-midnight-base);
+    /* Barely round on the right, where the views' scrollbars run: a wider corner cuts them. */
+    border-radius: var(--radius-frame) var(--radius-sm) var(--radius-sm) var(--radius-frame);
+    /* A trace of the frame's blue from the top corner, so the work is never a flat black. */
+    background:
+      var(--dot-screen),
+      linear-gradient(155deg, color-mix(in srgb, var(--color-command-blue) var(--pane-light), var(--color-midnight-base)), var(--color-midnight-base) 60%);
+    box-shadow:
+      0 -1px 0 var(--edge-light),
+      0 0 0 1px color-mix(in srgb, var(--edge-light) 45%, transparent),
+      0 0 14px 1px var(--edge-cast);
   }
 
   /* The slot keeps the menu's room; floating, it stays narrow and the menu opens over the work. */
   .side-menu-slot {
-    --menu-ease: cubic-bezier(0.32, 0.72, 0, 1);
     position: relative;
     z-index: 40;
     width: 64px;
@@ -975,7 +1043,7 @@
     gap: 3px;
     overflow: hidden auto;
     padding: 12px;
-    background: var(--color-window-frame);
+    isolation: isolate;
     transition:
       width 560ms var(--menu-ease),
       border-radius 560ms var(--menu-ease),
@@ -999,13 +1067,60 @@
     align-items: center;
   }
   .side-menu-brand {
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     color: var(--color-primary-text);
     font-weight: 600;
     letter-spacing: -0.02em;
   }
-  .side-menu-gap {
-    min-height: 10px;
+  /* The dots only show where the light is. */
+  .side-menu::before {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--dot-screen);
+    mask-image: linear-gradient(#000, transparent 34%, transparent 74%, #000);
+    content: '';
+    pointer-events: none;
+  }
+  /* The items sit on islands of glass. */
+  .side-menu-group {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 3px;
+    margin: 8px -4px 0;
+    padding: 4px;
+    border-radius: 11px;
+    background: linear-gradient(var(--menu-glass), color-mix(in srgb, var(--menu-glass) 55%, transparent));
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      inset 0 -1px 0 var(--edge-shade),
+      0 3px 8px -2px var(--edge-cast);
+  }
+  /* The lit glass behind the current view; it slides to the next one (SegmentThumb).
+     The ink over it is the same as beside it, so an item reads while the marker is on its way. */
+  .side-menu-thumb {
+    position: absolute;
+    top: 0;
+    right: 12px;
+    left: 12px;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(
+      color-mix(in srgb, var(--color-command-blue) 62%, var(--color-obsidian-panel)),
+      color-mix(in srgb, var(--color-command-blue) 42%, var(--color-obsidian-panel))
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 -1px 0 var(--edge-shade),
+      0 1px 3px var(--edge-cast);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .side-menu-thumb[data-ready='true'] {
+    transition:
+      transform 480ms var(--menu-ease),
+      height 200ms ease-out,
+      opacity 150ms ease-out;
   }
   .side-menu-icon {
     display: grid;
@@ -1014,8 +1129,9 @@
     place-items: center;
   }
   .side-menu-item {
-    border-radius: 13px;
-    color: var(--color-secondary-text);
+    border-radius: var(--radius-lg);
+    /* Brighter than Secondary Text: under it there is light, not a flat surface. */
+    color: color-mix(in srgb, var(--color-secondary-text) 60%, var(--color-primary-text));
     font-weight: 500;
     text-align: left;
     transition:
@@ -1031,8 +1147,41 @@
     outline-offset: -2px;
   }
   .side-menu-item[aria-current='page'] {
-    background: color-mix(in srgb, var(--color-primary-text) 13%, transparent);
+    background: transparent;
     color: var(--color-primary-text);
+  }
+  .side-menu-item.is-back:hover .side-menu-icon {
+    transform: translateX(-2px);
+  }
+  .side-menu-icon {
+    transition: transform 260ms var(--menu-ease);
+  }
+  .side-menu-item:active .side-menu-icon {
+    transform: scale(0.88);
+  }
+
+  .side-menu-avatar {
+    width: 26px;
+    max-width: none;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--color-coal-raised);
+    box-shadow:
+      0 0 0 1.5px var(--color-window-frame),
+      0 0 0 3px var(--color-success-green);
+    object-fit: cover;
+  }
+  .side-menu-label:has(.side-menu-detail) {
+    padding-left: 8px;
+    line-height: 17px;
+  }
+  .side-menu-detail {
+    display: block;
+    overflow: hidden;
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 14px;
+    text-overflow: ellipsis;
   }
   /* Closing, the labels fade before the menu narrows; opening, they come in behind it. */
   .side-menu-label {
@@ -1070,7 +1219,7 @@
       top 420ms var(--menu-ease);
   }
   .side-menu-slot[data-open] .side-menu-count {
-    top: 12px;
+    top: calc(50% - 8px);
     left: 180px;
   }
   .side-menu .side-menu-count.is-attention {
@@ -1082,6 +1231,11 @@
     color: var(--color-primary-text);
   }
 
+  .side-menu [aria-current='page'] .side-menu-count {
+    background: var(--color-primary-text);
+    color: var(--color-window-frame);
+  }
+
   /* Repo, branch and sync: one continuous shape, its parts told apart by icon and hover. */
   .status-cluster {
     display: flex;
@@ -1090,14 +1244,26 @@
     align-items: stretch;
     overflow: hidden;
     border-radius: var(--radius-lg);
-    background: var(--color-coal-raised);
+    /* Solid, in the tone the panel has here, so the dots stop at its edge. */
+    background: color-mix(
+      in srgb,
+      var(--color-primary-text) min(var(--plate), 5%),
+      color-mix(in srgb, var(--color-command-blue) calc(var(--pane-light) * 0.8), var(--color-midnight-base))
+    );
   }
 
   /* High contrast: tone alone separates nothing on pure black or white, so the edges are drawn. */
   :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.app-panel, .status-cluster) {
     border: 1px solid var(--color-default-border);
   }
-  :is([data-theme='dark-hc'], [data-theme='light-hc']) .side-menu-item[aria-current='page'] {
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.side-menu, .app-panel) {
+    --dots: 0%;
+  }
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) .side-menu-group {
+    box-shadow: inset 0 0 0 1px var(--color-default-border);
+  }
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.side-menu-thumb, .lit-row, .list-row.is-selected) {
+    background: var(--color-command-blue-soft);
     box-shadow: inset 0 0 0 1px var(--color-primary-text);
   }
   :is([data-theme='dark-hc'], [data-theme='light-hc']) .side-menu-slot[data-open][data-floating] .side-menu {
@@ -1108,8 +1274,20 @@
     .side-menu-slot,
     .side-menu,
     .side-menu-label,
+    .side-menu-thumb,
+    .side-menu-icon,
     .side-menu-count {
       transition: none !important;
+    }
+    .side-menu-item .side-menu-icon {
+      transform: none !important;
+    }
+  }
+  /* The smallest window still shows every item without scrolling. */
+  @media (max-height: 690px) {
+    .side-menu-brand,
+    .side-menu-item {
+      height: 36px;
     }
   }
 
@@ -1220,11 +1398,6 @@
     transform: scale(1.05);
   }
 
-  /* "Gerar com Agente" — the one control that hands a field to the AI. A
-     tonal Command Blue pill; on hover a single light sheen sweeps across it
-     and the sparkle turns, so the AI entry point feels alive without
-     competing with the primary action. While generating, the label uses the
-     agent shimmer instead. */
   /* "Redigir pelo diff": the PR draft button. Its mark is a little diff stat
      (green adds, red deletes) in a recessed well — what the agent reads —
      instead of the generic AI sparkle. Hover ripples the bars once around;
@@ -1278,34 +1451,10 @@
     }
   }
 
+  /* "Gerar mensagem", "Revisar": hands a text to the agent. Quiet, as it never is the
+     main action of its place; the wand turns on hover and casts while the agent writes. */
   .btn-agent {
-    @apply relative inline-flex h-7 items-center gap-1.5 overflow-hidden rounded-button border border-command-blue/30 bg-command-blue-soft px-3 text-caption font-medium text-command-blue active:scale-[0.97];
-    box-shadow: var(--shadow-raised);
-    transition:
-      background-color 200ms ease-out,
-      border-color 200ms ease-out,
-      transform 150ms var(--ease-out-expo);
-  }
-  .btn-agent::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      105deg,
-      transparent 30%,
-      color-mix(in srgb, var(--color-command-blue) 28%, transparent) 50%,
-      transparent 70%
-    );
-    transform: translateX(-120%);
-    pointer-events: none;
-  }
-  .btn-agent:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--color-command-blue) 60%, transparent);
-    background-color: color-mix(in srgb, var(--color-command-blue) 18%, transparent);
-  }
-  .btn-agent:hover:not(:disabled)::after {
-    transform: translateX(120%);
-    transition: transform 750ms var(--ease-out-expo);
+    @apply inline-flex h-7 items-center gap-1.5 rounded-button px-2 text-caption font-medium text-command-blue transition-colors duration-150 hover:bg-hover-overlay;
   }
   .btn-agent > svg {
     transition: transform 400ms var(--ease-out-expo);
@@ -1313,47 +1462,13 @@
   .btn-agent:hover:not(:disabled) > svg:not(.animate-spin) {
     transform: rotate(-14deg) scale(1.12);
   }
-  /* Icon-only variant: a square tile sized like the other icon buttons. */
-  .btn-agent-icon {
-    @apply size-8 justify-center rounded-md px-0;
-  }
   /* Generating: the button is disabled, but it's the busy signal, so it stays
      fully lit instead of fading out like other disabled controls. */
-  .btn-agent-icon.is-generating {
+  .btn-agent.is-generating {
     opacity: 1;
-    border-color: transparent;
-    background-color: color-mix(in srgb, var(--color-command-blue) 16%, transparent);
-    animation: agent-glow 2.4s ease-in-out infinite;
   }
-  .btn-agent-icon.is-generating::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    padding: 1.5px;
-    border-radius: inherit;
-    background: conic-gradient(
-      from var(--agent-orbit),
-      transparent 0deg,
-      color-mix(in srgb, var(--color-command-blue) 25%, transparent) 180deg,
-      var(--color-command-blue) 300deg,
-      #fff 350deg,
-      transparent 360deg
-    );
-    mask:
-      linear-gradient(#000 0 0) content-box exclude,
-      linear-gradient(#000 0 0);
-    animation: agent-orbit 1.6s linear infinite;
-    pointer-events: none;
-  }
-  .btn-agent-icon.is-generating > svg {
+  .btn-agent.is-generating > svg {
     animation: agent-cast 1.6s ease-in-out infinite;
-    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-command-blue) 70%, transparent));
-  }
-  /* Reduced motion strips the keyframes; keep a steady lit ring instead. */
-  @media (prefers-reduced-motion: reduce) {
-    .btn-agent-icon.is-generating {
-      border-color: var(--color-command-blue);
-    }
   }
 
   /* About: the app's mark on a raised tile, held by one faint concentric
@@ -1366,7 +1481,7 @@
     content: '';
     position: absolute;
     inset: -9px;
-    border-radius: 22px;
+    border-radius: 14px;
     border: 1px solid var(--color-default-border);
     opacity: 0.6;
     pointer-events: none;
@@ -1491,12 +1606,12 @@
   }
   .empty-state-mark::before {
     inset: -9px;
-    border-radius: 22px;
+    border-radius: 14px;
     opacity: 0.85;
   }
   .empty-state-mark::after {
     inset: -19px;
-    border-radius: 30px;
+    border-radius: 20px;
     opacity: 0.4;
   }
   .empty-state-title {
@@ -1522,19 +1637,19 @@
   }
 
   .chip-command {
-    @apply inline-flex items-center gap-1 rounded-pill border border-command-blue/20 bg-command-blue-soft px-2.5 py-0.5 text-label uppercase text-command-blue;
+    @apply inline-flex items-center gap-1 rounded-sm border border-command-blue/20 bg-command-blue-soft px-2.5 py-0.5 text-label uppercase text-command-blue;
   }
   .chip-danger {
-    @apply inline-flex items-center gap-1 rounded-pill border border-danger-red/30 bg-danger-red-soft px-2.5 py-0.5 text-label uppercase text-danger-red;
+    @apply inline-flex items-center gap-1 rounded-sm border border-danger-red/30 bg-danger-red-soft px-2.5 py-0.5 text-label uppercase text-danger-red;
   }
   .chip-success {
-    @apply inline-flex items-center gap-1 rounded-pill border border-success-green/20 bg-success-green-soft px-2.5 py-0.5 text-label uppercase text-success-green;
+    @apply inline-flex items-center gap-1 rounded-sm border border-success-green/20 bg-success-green-soft px-2.5 py-0.5 text-label uppercase text-success-green;
   }
   .chip-warning {
-    @apply inline-flex items-center gap-1 rounded-pill border border-warning-amber/20 bg-warning-amber-soft px-2.5 py-0.5 text-label uppercase text-warning-amber;
+    @apply inline-flex items-center gap-1 rounded-sm border border-warning-amber/20 bg-warning-amber-soft px-2.5 py-0.5 text-label uppercase text-warning-amber;
   }
   .chip-attention {
-    @apply inline-flex items-center gap-1 rounded-pill border border-attention-orange/20 bg-attention-orange-soft px-2.5 py-0.5 text-label uppercase text-attention-orange;
+    @apply inline-flex items-center gap-1 rounded-sm border border-attention-orange/20 bg-attention-orange-soft px-2.5 py-0.5 text-label uppercase text-attention-orange;
   }
   /* Chips set 10px caps on a tinted fill, which costs the light theme's blue,
      orange and green about a full contrast step — their ink is deepened here
@@ -1593,9 +1708,9 @@
   --blame-age: 71 159 250;
 }
 [data-theme='light'] {
-  --graph-0: #1f6fe0;
-  --graph-1: #157a55;
-  --graph-2: #b5590f;
+  --graph-0: #195cbd;
+  --graph-1: #116848;
+  --graph-2: #96490c;
   --graph-3: #7b4bc4;
   --graph-4: #8a6a00;
   --graph-5: #c2305a;
@@ -1616,7 +1731,7 @@
 }
 [data-theme='light-hc'] {
   --graph-0: #0050b3;
-  --graph-1: #0b6b46;
+  --graph-1: #07523a;
   --graph-2: #8a3d00;
   --graph-3: #5a2a9e;
   --graph-4: #6b4b00;
@@ -1630,7 +1745,7 @@
   /* Ref labels in the graph: the current branch is a filled pill, other
      branches outlined, remotes quieter, tags wear a notch. */
   .ref-chip {
-    @apply inline-flex h-[18px] max-w-[140px] shrink-0 items-center gap-1 rounded-pill border px-1.5 text-meta leading-none font-medium;
+    @apply inline-flex h-[18px] max-w-[140px] shrink-0 items-center gap-1 rounded-sm border px-1.5 text-meta leading-none font-medium;
   }
   .ref-chip > span {
     @apply min-w-0 truncate;
@@ -1783,60 +1898,237 @@
     opacity: 0.45;
     animation: lane-scan 1.1s linear infinite;
   }
-  .workbench-row {
-    @apply relative rounded-md border border-transparent transition-[background-color,border-color] duration-150;
-  }
-  .workbench-row:hover,
-  .workbench-row:focus-within {
-    background-color: var(--color-obsidian-panel);
-    border-color: var(--color-default-border);
-  }
-  /* Same leading pill as .list-row, so the start screen's rows answer the
-     pointer in the vocabulary every other list in the app already uses. */
-  .workbench-row::before {
-    content: '';
+  .lane-label {
     position: absolute;
-    left: -1px;
-    top: 50%;
-    width: 3px;
-    height: 46%;
-    max-height: 24px;
-    border-radius: 99px;
-    background-color: var(--color-primary-text);
-    transform: translateY(-50%) scaleY(0);
-    opacity: 0;
+    right: 0;
+    overflow: hidden;
+    color: color-mix(in srgb, var(--color-secondary-text) 60%, var(--color-primary-text));
+    font-size: var(--text-body);
+    line-height: 19px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    translate: 0 -50%;
+  }
+  .lane-label strong {
+    display: block;
+    overflow: hidden;
+    color: var(--color-primary-text);
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  .start {
+    display: flex;
+    max-width: 1120px;
+    min-height: 100%;
+    flex-direction: column;
+    gap: 16px;
+    margin: 0 auto;
+    padding: 22px 32px 96px;
+    container-type: inline-size;
+  }
+  .start-ink {
+    color: color-mix(in srgb, var(--color-secondary-text) 60%, var(--color-primary-text));
+  }
+  .start-recent {
+    display: grid;
+    grid-template: 1fr 1fr / minmax(0, 1.85fr) minmax(240px, 1fr);
+    gap: 12px;
+  }
+  .start-current,
+  .start-next {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    animation: rise-in 420ms var(--ease-out-expo) backwards;
+  }
+  .start-current {
+    grid-row: 1 / 3;
+    min-height: 316px;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 24px 28px 26px;
+  }
+  .start-current:only-child {
+    grid-column: 1 / -1;
+  }
+  .start-next {
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px 18px;
+    text-align: left;
+    transition: translate 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .start-next:nth-child(2) {
+    animation-delay: 50ms;
+  }
+  .start-next:nth-child(3) {
+    animation-delay: 100ms;
+  }
+  .start-next:nth-child(2):last-child {
+    grid-row: 1 / 3;
+  }
+  .start-next:hover:not(:disabled) {
+    translate: 0 -3px;
+  }
+  .start-next:focus-visible {
+    outline: 2px solid var(--color-focus-border);
+    outline-offset: 2px;
+  }
+  .start-name {
+    overflow: hidden;
+    color: var(--color-primary-text);
+    font-size: 34px;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .start-state {
+    display: inline-flex;
+    height: 30px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    color: var(--color-secondary-text);
+    font-size: var(--text-caption);
+    font-weight: 500;
     transition:
-      transform 220ms var(--ease-out-expo),
-      opacity 150ms ease-out;
+      background-color 180ms ease-out,
+      color 180ms ease-out;
+  }
+  .start-state:hover,
+  .start-state[aria-pressed='true'] {
+    background: var(--color-hover-overlay);
+    color: var(--color-primary-text);
+  }
+  .start-state[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary-text) 30%, transparent);
+  }
+  .start-search {
+    position: relative;
+    display: flex;
+    width: 320px;
+    align-items: center;
+    border: 1px solid var(--color-field-border);
+    border-radius: var(--radius-button);
+    background: var(--color-midnight-base);
+  }
+  .start-search svg {
+    position: absolute;
+    left: 12px;
+    color: var(--color-secondary-text);
     pointer-events: none;
   }
-  .workbench-row:hover::before,
-  .workbench-row:focus-within::before {
-    opacity: 0.22;
-    transform: translateY(-50%) scaleY(1);
+  .start-search input {
+    width: 100%;
+    height: 32px;
+    padding: 0 12px 0 36px;
+    border-radius: inherit;
+    background: transparent;
+    color: var(--color-primary-text);
+    font-size: var(--text-body);
+    outline: none;
   }
-  /* Hover actions float over the row's tail instead of reserving an empty
-     column for themselves; the fade lets the text under them recede. */
-  .workbench-row-actions {
-    background: linear-gradient(to right, transparent, var(--color-obsidian-panel) 28px);
+  .start-search input::placeholder {
+    color: var(--color-secondary-text);
   }
-  /* First paint: the list settles in a short cascade, once per mount. */
-  .workbench-row-enter {
+  .start-search:focus-within {
+    outline: 2px solid var(--color-focus-border);
+    outline-offset: 1px;
+  }
+
+  .start-list {
+    position: relative;
+    isolation: isolate;
+    margin: 0 -12px;
+  }
+  .workbench-row {
+    position: relative;
+    display: flex;
+    min-height: 60px;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 14px 4px 12px;
+    border-radius: var(--radius-lg);
+    /* First paint: the list settles in a short cascade, once per mount. */
+    animation: rise-in 360ms var(--ease-out-expo) backwards;
+    transition: opacity 240ms ease-out;
+  }
+  .workbench-row.is-aside {
+    opacity: 0.3;
+  }
+  /* The glass behind the row under the pointer; it slides to the next one (HoverGlass). */
+  .hover-glass {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: -1;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(var(--menu-glass), color-mix(in srgb, var(--menu-glass) 55%, transparent));
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      inset 0 -1px 0 var(--edge-shade),
+      0 3px 8px -2px var(--edge-cast);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform 320ms cubic-bezier(0.32, 0.72, 0, 1),
+      height 200ms ease-out,
+      opacity 180ms ease-out;
+  }
+  .start-batch {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    z-index: 20;
+    display: flex;
+    gap: 6px;
+    padding: 7px;
+    border-radius: var(--radius-lg);
+    background: var(--color-coal-raised);
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      var(--shadow-floating);
+    translate: -50% 0;
     animation: rise-in 360ms var(--ease-out-expo) backwards;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .workbench-row-enter {
-      animation: none;
+
+  /* No room beside it: the others go under the last one. */
+  @container (max-width: 680px) {
+    .start-title {
+      width: 100%;
     }
-    .workbench-row::before {
-      transition: none;
+    .start-recent {
+      grid-template: auto / 1fr 1fr;
+    }
+    .start-current {
+      grid-area: 1 / 1 / 2 / -1;
+    }
+    .start-next:nth-child(2):last-child {
+      grid-area: 2 / 1 / 3 / -1;
     }
   }
-  [data-theme='light'] .workbench-row:hover,
-  [data-theme='light'] .workbench-row:focus-within,
-  [data-theme='light-hc'] .workbench-row:hover,
-  [data-theme='light-hc'] .workbench-row:focus-within {
-    box-shadow: var(--shadow-raised);
+
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.hover-glass, .start-batch) {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--color-default-border);
+  }
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) .start-batch {
+    background: var(--color-coal-raised);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .workbench-row,
+    .start-current,
+    .start-next,
+    .start-batch {
+      animation: none;
+    }
+    .start-next,
+    .hover-glass {
+      transition: none;
+    }
   }
 }
 
@@ -1888,9 +2180,11 @@
     display: inline-flex;
     gap: 2px;
     padding: 3px;
-    border-radius: 9px;
-    border: 1px solid var(--color-default-border);
-    background: var(--color-midnight-base);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(var(--menu-glass), color-mix(in srgb, var(--menu-glass) 55%, transparent));
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      inset 0 -1px 0 var(--edge-shade);
   }
   .clone-segment {
     position: relative;
@@ -1900,7 +2194,7 @@
     gap: 6px;
     height: 28px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     font-size: var(--text-caption);
     font-weight: 500;
     color: var(--color-secondary-text);
@@ -1925,7 +2219,7 @@
   }
   .clone-segment[aria-selected='true'] svg,
   .clone-segment[aria-checked='true'] svg {
-    color: var(--color-command-blue);
+    color: inherit;
   }
   .clone-segment-thumb {
     position: absolute;
@@ -1934,9 +2228,16 @@
     left: 0;
     z-index: 0;
     width: 0;
-    border-radius: 6px;
-    background: var(--color-obsidian-panel);
-    box-shadow: var(--shadow-raised);
+    border-radius: var(--radius-sm);
+    /* The same lit glass as the side menu's marker. */
+    background: linear-gradient(
+      color-mix(in srgb, var(--color-command-blue) 62%, var(--color-obsidian-panel)),
+      color-mix(in srgb, var(--color-command-blue) 42%, var(--color-obsidian-panel))
+    );
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 -1px 0 var(--edge-shade),
+      0 1px 3px var(--edge-cast);
     opacity: 0;
     pointer-events: none;
   }
@@ -1973,7 +2274,7 @@
     gap: 6px;
     height: 26px;
     padding: 0 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--color-default-border);
     font-size: var(--text-caption);
     color: var(--color-secondary-text);
@@ -2313,7 +2614,7 @@
     padding: 4px 11px;
     font-size: 13px;
     line-height: 1.45;
-    border-radius: 13px;
+    border-radius: var(--radius-lg);
     background: color-mix(in oklab, var(--color-primary-text) 7%, transparent);
   }
   /* An icon code or emoji in a reply, drawn as a Noto Emoji image in the text's line. */
@@ -2329,7 +2630,7 @@
     align-items: center;
     gap: 8px;
     padding: 9px 12px 9px 14px;
-    border-radius: 14px;
+    border-radius: var(--radius-md);
     text-align: left;
     font-size: 12.5px;
     color: var(--color-secondary-text);
@@ -2356,7 +2657,7 @@
     gap: 6px;
     margin: 0 8px 8px;
     padding: 8px 6px 6px 12px;
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--color-default-border);
     background: var(--color-coal-raised);
     box-shadow:
@@ -2403,7 +2704,7 @@
     gap: 6px;
     height: 28px;
     padding: 0 11px 0 9px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     font-size: 12px;
     font-weight: 500;
     background: color-mix(in oklab, var(--color-primary-text) 5%, transparent);
@@ -3111,7 +3412,7 @@
     display: flex;
     gap: 3px;
     padding: 7px 9px;
-    border-radius: 11px 11px 3px 11px;
+    border-radius: 6px 6px 2px 6px;
     background: var(--color-coal-raised);
     box-shadow:
       0 0 0 1px var(--color-default-border),
@@ -3122,7 +3423,7 @@
   .edge-orb[data-side='left'] .gitin-typing {
     right: auto;
     left: calc(100% + 8px);
-    border-radius: 11px 11px 11px 3px;
+    border-radius: 6px 6px 6px 2px;
   }
   .gitin-typing span {
     width: 4px;
@@ -3166,7 +3467,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    border-radius: 22px 0 0 22px;
+    border-radius: var(--radius-frame) 0 0 var(--radius-frame);
     background: var(--color-obsidian-panel);
     box-shadow:
       -34px 0 80px -28px rgb(0 0 0 / 0.8),
@@ -4187,7 +4488,7 @@
     gap: 6px;
     height: 24px;
     padding: 0 9px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     font-size: var(--text-caption);
     font-weight: 500;
     color: var(--color-command-blue);
@@ -4260,29 +4561,32 @@
     gap: 5px;
     height: 22px;
     padding: 0 8px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: var(--text-meta);
     color: var(--color-command-blue);
     background: var(--color-command-blue-soft);
   }
 
-  .diff-file-head {
-    background: color-mix(in oklab, var(--color-midnight-base) 40%, var(--color-obsidian-panel));
+  /* The commit message: one filled surface, edged only while it is written in. */
+  .commit-box:not(:hover, :focus-within, .is-generating) {
+    border-color: transparent;
+  }
+  .commit-box {
+    background: color-mix(in srgb, var(--color-primary-text) var(--plate), transparent);
+  }
+  [data-theme$='hc'] .commit-box:not(:focus-within) {
+    border-color: var(--color-field-border);
   }
 
   .diff-hunk-row {
     position: relative;
-    background: color-mix(in oklab, var(--color-command-blue) 7%, var(--color-midnight-base));
-    border-top: 1px solid color-mix(in oklab, var(--color-command-blue) 16%, transparent);
-    border-bottom: 1px solid color-mix(in oklab, var(--color-command-blue) 10%, transparent);
   }
   .diff-hunk-action {
     color: var(--color-secondary-text);
   }
   .diff-hunk-action.is-primary {
     color: var(--color-command-blue);
-    background: var(--color-command-blue-soft);
   }
   .diff-hunk-action.is-primary:hover:not(:disabled) {
     background: color-mix(in oklab, var(--color-command-blue) 22%, transparent);
@@ -4313,12 +4617,6 @@
    merged Command Blue (the app's "landed" color), closed red. The merge box
    takes the color of what decides the merge right now. */
 @layer components {
-  .clone-segment[aria-checked='true'] {
-    color: var(--color-primary-text);
-    background: var(--color-obsidian-panel);
-    box-shadow: var(--shadow-raised);
-  }
-
   .pr-state,
   .pr-state-dot,
   .merge-box {
@@ -4353,7 +4651,7 @@
     gap: 6px;
     height: 26px;
     padding: 0 11px 0 9px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     font-size: var(--text-caption);
     font-weight: 600;
     color: var(--tone);
@@ -4468,7 +4766,7 @@
     align-items: center;
     height: 24px;
     padding: 0 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     font-size: var(--text-caption);
     color: var(--color-secondary-text);
     background: var(--color-hover-overlay);
@@ -4501,7 +4799,7 @@
   }
 
   .run-chip {
-    @apply inline-flex h-7 max-w-full items-center gap-1.5 rounded-pill border border-default-border px-2.5 text-meta text-secondary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text;
+    @apply inline-flex h-7 max-w-full items-center gap-1.5 rounded-sm border border-default-border px-2.5 text-meta text-secondary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text;
   }
   .run-chip.is-on {
     @apply border-command-blue/40 bg-command-blue-soft text-command-blue;
@@ -4550,7 +4848,7 @@
     gap: 4px;
     height: 22px;
     padding: 0 8px;
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     font-size: var(--text-meta);
     font-weight: 500;
     color: var(--chip-ink, var(--color-secondary-text));
@@ -4604,8 +4902,12 @@
   .branch-row + .branch-row {
     border-top: 1px solid var(--color-default-border);
   }
-  .branch-row.is-stale {
+  /* Quieter, but still readable: only the icon fades. */
+  .branch-row.is-stale > :first-child {
     opacity: 0.62;
+  }
+  .branch-row.is-stale .text-primary-text {
+    color: var(--color-secondary-text);
   }
   .branch-row-icon {
     display: grid;
@@ -4613,7 +4915,7 @@
     place-items: center;
     width: 30px;
     height: 30px;
-    border-radius: 9px;
+    border-radius: var(--radius-sm);
     color: var(--color-tertiary-text);
     background: var(--color-hover-overlay);
   }
@@ -4729,7 +5031,7 @@
     place-items: center;
     width: 34px;
     height: 34px;
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     color: var(--icon-ink, var(--color-secondary-text));
     background: color-mix(in oklab, var(--icon-ink, var(--color-tertiary-text)) 13%, transparent);
   }
@@ -4776,7 +5078,7 @@
     width: 36px;
     height: 36px;
     place-items: center;
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     border: 1px solid var(--color-default-border);
     background: var(--color-coal-raised);
   }
@@ -4855,9 +5157,9 @@
     --m-panel: #ffffff;
     --m-raised: #e4e3e0;
     --m-line: #00000014;
-    --m-text: #5b6570;
-    --m-blue: #1f6fe0;
-    --m-orange: #b5590f;
+    --m-text: #4d5761;
+    --m-blue: #195cbd;
+    --m-orange: #96490c;
     --m-node: #14171a;
   }
   .tm-top {
@@ -4967,7 +5269,7 @@
   .gitin-preview-half.is-light,
   .gitin-look-mock .is-light {
     background: radial-gradient(90% 80% at 50% 30%, #ffffff 0%, #f1f0ed 100%);
-    color: #5b6570;
+    color: #4d5761;
   }
   .gitin-look-mock {
     display: grid;
@@ -5038,75 +5340,18 @@
   }
 }
 
-/* ── Messages: the account's last 30 days as a night sky ─────────────────── */
-@keyframes sky-line-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes sky-mark-in {
-  0% {
-    opacity: 0;
-    transform: scale(0) rotate(-45deg);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.35) rotate(6deg);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) rotate(0deg);
-  }
-}
-@keyframes sky-twinkle {
-  0%,
-  100% {
-    opacity: 0.15;
-  }
-  50% {
-    opacity: 0.85;
-  }
-}
-@keyframes sky-glint {
-  0%,
-  100% {
-    opacity: 0.1;
-    transform: scale(0.7);
-  }
-  50% {
-    opacity: 0.75;
-    transform: scale(1.15);
-  }
-}
-@keyframes sky-head-pulse {
-  0% {
-    opacity: 0.9;
-    transform: scale(0.6);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(2.2);
-  }
-}
-@keyframes sky-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes inbox-row-in {
+/* ── Messages: a lit thread through the list, and the open one beside it ──── */
+@keyframes message-row-in {
   from {
     opacity: 0;
     transform: translateY(8px);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+}
+@keyframes message-open {
+  from {
+    opacity: 0;
+    filter: blur(5px);
+    transform: translateX(14px);
   }
 }
 @keyframes inbox-dash-flow {
@@ -5123,241 +5368,296 @@
   }
 }
 
+/* ── What a list opens: set into the work, so no line has to divide the two ─ */
 @layer components {
-  .sky {
-    --sky-star: var(--color-warning-amber);
-    position: relative;
+  .work-pane {
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
     overflow: hidden;
-    color: var(--color-primary-text);
-    background:
-      radial-gradient(70% 130% at 88% -20%, color-mix(in oklab, var(--color-command-blue) 26%, transparent), transparent 70%),
-      radial-gradient(45% 90% at 62% 118%, color-mix(in oklab, var(--color-warning-amber) 9%, transparent), transparent 72%),
-      radial-gradient(50% 110% at 8% 10%, color-mix(in oklab, var(--color-command-blue) 9%, transparent), transparent 70%);
+    margin: 0 8px 8px 6px;
+    /* Barely round on the right, as the work panel, for the scrollbars that run there. */
+    border-radius: var(--radius-lg) var(--radius-sm) var(--radius-sm) var(--radius-lg);
+    /* An even veil: the panel's one gradient runs on under it, never a second one. */
+    background: var(--pane-veil);
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      0 3px 10px -2px var(--edge-cast);
   }
-  /* The sky dissolves into the page instead of ending at an edge. */
-  .sky::after {
-    content: '';
-    position: absolute;
-    inset: auto 0 0;
-    height: 58px;
-    pointer-events: none;
-    background: linear-gradient(to bottom, transparent, var(--color-midnight-base));
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) .work-pane {
+    border: 1px solid var(--color-default-border);
+    box-shadow: none;
   }
-  .sky-canvas {
-    position: absolute;
-    inset: 0;
-    display: block;
-  }
-  .sky-header {
+}
+
+/* ── The lit pane: the open message, and the repositories to go back to ──── */
+@layer components {
+  .lit-pane {
+    --pane-light: var(--color-command-blue);
     position: relative;
-    z-index: 2;
-    padding-top: 30px;
-    pointer-events: none;
+    isolation: isolate;
+    min-width: 0;
+    border-radius: var(--radius-lg);
+    background:
+      var(--dot-screen),
+      radial-gradient(560px 420px at 0 0, color-mix(in srgb, var(--pane-light) 28%, transparent), transparent),
+      radial-gradient(520px 340px at 100% 100%, color-mix(in srgb, var(--color-attention-orange) 11%, transparent), transparent),
+      var(--color-obsidian-panel);
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      inset 0 -1px 0 var(--edge-shade),
+      0 3px 10px -2px var(--edge-cast);
   }
-  .sky-header button,
-  .sky-header a {
-    pointer-events: auto;
+  .lit-pane:is(.is-joined, [data-tone='ok']) {
+    --pane-light: var(--color-success-green);
   }
-  .sky-dust circle {
-    fill: currentColor;
+  .lit-pane:is(.is-star, [data-tone='diverged']) {
+    --pane-light: var(--color-warning-amber);
   }
-  .sky-lights {
+  .lit-pane[data-tone='behind'] {
+    --pane-light: var(--color-attention-orange);
+  }
+  .lit-pane[data-tone='failed'] {
+    --pane-light: var(--color-danger-red);
+  }
+  .lit-pane[data-tone='idle'] {
+    --pane-light: var(--color-tertiary-text);
+  }
+}
+
+@layer components {
+  .messages {
+    height: 100%;
+    container-type: inline-size;
+  }
+  .message-split {
+    display: grid;
+    height: 100%;
+    grid-template: minmax(0, 1fr) / minmax(300px, 380px) minmax(0, 1fr);
+  }
+  /* Nothing to list: the notice takes the middle of the whole page, under the title. */
+  .message-split > .empty-state {
+    grid-area: 1 / 1 / -1 / -1;
+    justify-content: center;
+  }
+  .message-list {
+    z-index: 1;
+    grid-area: 1 / 1;
+    min-width: 0;
+    overflow: hidden auto;
+    padding: 18px 10px 24px 20px;
+  }
+  .message-thread {
+    position: relative;
+    isolation: isolate;
+    margin-top: 6px;
+  }
+  .message-thread .side-menu-thumb {
+    right: 0;
+    left: 36px;
+  }
+  .message-line {
     position: absolute;
     inset: 0;
+    width: 32px;
+    height: 100%;
+    overflow: visible;
+    fill: none;
+    stroke-linecap: round;
     pointer-events: none;
   }
-  .sky-twinkle {
-    position: absolute;
-    width: 2px;
-    height: 2px;
-    margin: -1px;
-    border-radius: 999px;
-    background: currentColor;
-    will-change: opacity;
-    animation: sky-twinkle 5.5s ease-in-out infinite;
-  }
-  .sky-glint {
-    position: absolute;
-    width: 34px;
-    height: 34px;
-    margin: -17px;
-    border-radius: 999px;
-    background: radial-gradient(circle, color-mix(in oklab, var(--sky-star) 70%, transparent), transparent 68%);
-    will-change: opacity, transform;
-    animation: sky-glint 2.8s ease-in-out infinite;
-  }
-  .sky-head-pulse {
-    position: absolute;
-    width: 18px;
-    height: 18px;
-    margin: -9px;
-    border-radius: 999px;
-    border: 1.5px solid var(--color-primary-text);
-    will-change: opacity, transform;
-    animation: sky-head-pulse 2.8s var(--ease-out-expo) infinite;
-  }
-  .sky-lane line {
-    stroke: var(--color-default-border);
-    stroke-dasharray: 2 7;
-  }
-  .sky-lane text,
-  .sky-tick text,
-  .sky-head text {
-    font-size: var(--text-meta);
-    fill: var(--color-secondary-text);
-    animation: sky-fade 700ms 200ms var(--ease-out-expo) backwards;
-  }
-  .sky-tick line {
-    stroke: var(--color-field-border);
-  }
-  .sky-tick text {
-    font-variant-numeric: tabular-nums;
-  }
-  .sky-path {
-    fill: none;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-dasharray: 1;
-    animation: sky-line-draw 1500ms 120ms var(--ease-out-expo) backwards;
-  }
-  .sky-line-start {
-    stop-color: var(--color-field-border);
-  }
-  .sky-line-middle {
+  .message-line-new {
     stop-color: var(--color-command-blue);
   }
-  .sky-line-end {
-    stop-color: var(--color-primary-text);
+  .message-line-old {
+    stop-color: var(--color-attention-orange);
+  }
+  .message-line-halo {
+    stroke-width: 11px;
+    opacity: 0.1;
+  }
+  .message-line-base {
+    stroke-width: 2.5px;
+    opacity: 0.4;
+  }
+  .message-line-trail,
+  .message-line-head {
+    stroke-width: 3px;
+    transition: stroke-dasharray 560ms var(--menu-ease);
+  }
+  .message-line-head {
+    stroke: color-mix(in srgb, var(--color-command-blue) 25%, var(--color-primary-text));
+    filter: drop-shadow(0 0 6px var(--color-command-blue));
   }
 
-  .sky-hit {
-    fill: transparent;
-  }
-  .sky-point {
-    cursor: default;
-  }
-  .sky-mark {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: sky-mark-in 620ms var(--ease-out-expo) backwards;
-    transition: scale 200ms var(--ease-out-expo);
-  }
-  .sky-halo {
-    fill: var(--point-ink, var(--sky-star));
-    opacity: 0;
-    transition: opacity 180ms var(--ease-out-expo);
-  }
-  .sky-point.is-active .sky-mark,
-  .sky-point:hover .sky-mark {
-    scale: 1.55;
-  }
-  .sky-point.is-active .sky-halo,
-  .sky-point:hover .sky-halo {
-    opacity: 0.18;
-  }
-  .sky-star path {
-    fill: var(--sky-star);
-    filter: drop-shadow(0 0 3px var(--sky-star));
-  }
-  .sky-event {
-    --point-ink: var(--color-command-blue);
-  }
-  .sky-event.is-attention {
-    --point-ink: var(--color-attention-orange);
-  }
-  .sky-dot {
-    fill: var(--color-midnight-base);
-    stroke: var(--point-ink);
-    stroke-width: 2.5;
-  }
-  .sky-head-core {
-    fill: var(--color-primary-text);
-  }
-  .sky-tip {
-    position: absolute;
-    z-index: 3;
+  .message-day,
+  .message-row {
+    position: relative;
     display: flex;
+    width: 100%;
     align-items: center;
-    gap: 9px;
-    width: max-content;
-    max-width: 280px;
-    padding: 7px 11px 7px 8px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--color-default-border);
-    background: var(--color-coal-raised);
-    box-shadow: var(--shadow-floating);
-    font-size: var(--text-caption);
+  }
+  .message-day {
+    height: 40px;
+    padding-left: 36px;
     color: var(--color-secondary-text);
-    pointer-events: none;
-    transform: translate(18px, -50%);
-    animation: tooltip-in 140ms var(--ease-out-expo) backwards;
-  }
-  .sky-tip.is-flipped {
-    transform: translate(calc(-100% - 18px), -50%);
-  }
-  .sky-tip strong {
+    font-size: var(--text-caption);
     font-weight: 600;
-    color: var(--color-primary-text);
   }
-  .sky-tip small {
+  .message-row {
+    height: 58px;
+    gap: 10px;
+    padding: 0 14px 0 50px;
+    border-radius: var(--radius-md);
+    text-align: left;
+    animation: message-row-in 460ms calc(min(var(--i), 10) * 35ms) var(--ease-out-expo) backwards;
+  }
+  .message-row:focus-visible {
+    outline: 2px solid var(--color-focus-border);
+    outline-offset: -2px;
+  }
+  /* Centred on the thread: 10px for a day, 22px for a message (MessageLine). */
+  .message-dot {
+    position: absolute;
+    left: 17.5px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--color-tertiary-text);
+    box-shadow: 0 0 0 4px var(--color-midnight-base);
+    transition:
+      background-color 260ms ease-out,
+      scale 260ms var(--menu-ease);
+  }
+  .message-day .message-dot {
+    left: 5.5px;
+  }
+  .message-row:hover .message-dot {
+    scale: 1.25;
+  }
+  .message-row[aria-current] .message-dot {
+    background: var(--color-command-blue);
+    scale: 1.25;
+  }
+  .message-title,
+  .message-meta {
     display: block;
     overflow: hidden;
-    font-size: var(--text-meta);
-    color: var(--color-tertiary-text);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .inbox-column {
-    width: 100%;
-    max-width: 880px;
-    margin-inline: auto;
-    padding-inline: 28px;
+  .message-title {
+    color: var(--color-primary-text);
+    font-size: var(--text-body);
+    font-weight: 500;
+    line-height: 20px;
   }
-  /* Lifted into the sky's fade, so the two read as one surface. */
-  .inbox-content {
-    position: relative;
-    z-index: 2;
+  .message-meta,
+  .message-time {
+    color: var(--color-secondary-text);
+    font-size: var(--text-caption);
+    line-height: 18px;
+  }
+  .message-time {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .message-reason {
+    color: var(--color-attention-orange);
+  }
+  .message-new {
+    color: var(--color-command-blue);
+  }
+  /* Over the marker, one ink: the marker already says which one it is. */
+  .message-row[aria-current] :is(.message-meta, .message-reason, .message-new, .message-time) {
+    color: var(--color-primary-text);
+  }
+
+  .message-pane {
+    overflow: hidden auto;
+    margin: 8px 8px 8px 6px;
+    border-radius: var(--radius-lg) var(--radius-sm) var(--radius-sm) var(--radius-lg);
+  }
+  .message-body {
     display: flex;
+    max-width: 640px;
+    min-height: 100%;
     flex-direction: column;
-    gap: 22px;
-    margin-top: -26px;
-    padding-bottom: 56px;
+    justify-content: center;
+    margin: 0 auto;
+    padding: 36px 36px 84px;
+    color: color-mix(in srgb, var(--color-secondary-text) 60%, var(--color-primary-text));
+    animation: message-open 420ms var(--ease-out-expo) backwards;
   }
-  .inbox-filter {
+  .message-from {
     display: flex;
-    padding: 3px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--color-default-border);
-    background: var(--color-obsidian-panel);
+    align-items: center;
+    gap: 14px;
   }
-
-  .inbox-invite {
+  .message-heading {
+    margin-top: 22px;
+    color: var(--color-primary-text);
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .message-lead {
+    margin-top: 8px;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .message-text {
+    margin-top: 20px;
+    padding: 16px 20px;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(var(--menu-glass), color-mix(in srgb, var(--menu-glass) 55%, transparent));
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      inset 0 -1px 0 var(--edge-shade),
+      0 3px 8px -2px var(--edge-cast);
+    color: color-mix(in srgb, var(--color-secondary-text) 35%, var(--color-primary-text));
+    font-size: var(--text-body);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .message-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 16px 24px;
-    padding: 22px 24px;
-    border-radius: var(--radius-lg);
-    border: 1px solid color-mix(in oklab, var(--color-command-blue) 42%, var(--color-default-border));
-    background: linear-gradient(120deg, color-mix(in oklab, var(--color-command-blue) 11%, var(--color-obsidian-panel)), var(--color-obsidian-panel) 62%);
-    box-shadow:
-      var(--shadow-raised),
-      0 24px 50px -30px var(--color-command-blue);
+    gap: 8px;
+    margin-top: 26px;
   }
-  .inbox-invite.is-merged {
-    border-color: color-mix(in oklab, var(--color-success-green) 46%, var(--color-default-border));
-    background: linear-gradient(120deg, color-mix(in oklab, var(--color-success-green) 12%, var(--color-obsidian-panel)), var(--color-obsidian-panel) 62%);
-    box-shadow:
-      var(--shadow-raised),
-      0 24px 50px -30px var(--color-success-green);
+  .message-star {
+    position: relative;
+    display: grid;
+    width: max-content;
   }
+  .message-star > span:last-child {
+    position: absolute;
+    right: -6px;
+    bottom: -4px;
+    display: grid;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--color-coal-raised);
+    box-shadow:
+      inset 0 1px 0 var(--edge-light),
+      0 2px 6px -1px var(--edge-cast);
+    color: var(--color-warning-amber);
+    place-items: center;
+  }
+
   .inbox-merge {
     --merge-ink: var(--color-command-blue);
     position: relative;
     flex-shrink: 0;
-    width: 132px;
-    height: 84px;
+    width: 320px;
+    max-width: 100%;
+    height: 124px;
   }
   .inbox-merge svg {
     display: block;
@@ -5376,7 +5676,7 @@
     transition: stroke-dasharray 200ms var(--ease-out-expo);
   }
   .inbox-merge-node {
-    fill: var(--color-obsidian-panel);
+    fill: var(--color-midnight-base);
     stroke: var(--merge-ink);
     stroke-width: 2.5;
     transition: fill 180ms var(--ease-out-expo);
@@ -5386,16 +5686,15 @@
     left: 0;
     display: grid;
     border-radius: 999px;
-    background: var(--color-obsidian-panel);
-    box-shadow: 0 0 0 3px var(--color-obsidian-panel);
+    box-shadow: 0 3px 8px -2px var(--edge-cast);
   }
   /* Pointing at Accept previews the merge before anything is committed to. */
-  .inbox-invite:has(.inbox-accept:hover:not(:disabled)) .inbox-merge-branch,
-  .inbox-invite:has(.inbox-accept:focus-visible) .inbox-merge-branch {
+  .message-pane:has(.inbox-accept:hover:not(:disabled)) .inbox-merge-branch,
+  .message-pane:has(.inbox-accept:focus-visible) .inbox-merge-branch {
     stroke-dasharray: 1 0;
   }
-  .inbox-invite:has(.inbox-accept:hover:not(:disabled)) .inbox-merge-node,
-  .inbox-invite:has(.inbox-accept:focus-visible) .inbox-merge-node {
+  .message-pane:has(.inbox-accept:hover:not(:disabled)) .inbox-merge-node,
+  .message-pane:has(.inbox-accept:focus-visible) .inbox-merge-node {
     fill: var(--merge-ink);
   }
   .inbox-merge.is-merging .inbox-merge-branch {
@@ -5418,128 +5717,6 @@
     animation: pop 420ms 420ms var(--ease-out-expo) backwards;
   }
 
-  .inbox-panel {
-    overflow: hidden;
-    border-radius: var(--radius-lg);
-    border: 1px solid var(--color-default-border);
-    background: var(--color-obsidian-panel);
-    box-shadow: var(--shadow-raised);
-  }
-  .inbox-row {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 12px 16px;
-    transition: background-color 120ms var(--ease-out-expo);
-    animation: inbox-row-in 460ms calc(min(var(--i, 0), 10) * 40ms + 260ms) var(--ease-out-expo) backwards;
-  }
-  .inbox-row + .inbox-row {
-    border-top: 1px solid var(--color-default-border);
-  }
-  .inbox-row:hover,
-  .inbox-row.is-active {
-    background: var(--color-hover-overlay);
-  }
-  .inbox-tile {
-    --tile-ink: var(--color-command-blue);
-    display: grid;
-    flex-shrink: 0;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    border-radius: 11px;
-    color: var(--tile-ink);
-    background: color-mix(in oklab, var(--tile-ink) 14%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tile-ink) 22%, transparent);
-  }
-  .inbox-tile.is-attention {
-    --tile-ink: var(--color-attention-orange);
-  }
-  .inbox-person {
-    position: relative;
-    display: grid;
-    flex-shrink: 0;
-  }
-  .inbox-person-star {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    display: grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    border-radius: 999px;
-    color: var(--color-warning-amber);
-    background: var(--color-coal-raised);
-    box-shadow: 0 0 0 2px var(--color-obsidian-panel);
-  }
-  .inbox-row-body {
-    display: block;
-    flex: 1;
-    min-width: 0;
-    border-radius: var(--radius-sm);
-  }
-  a.inbox-row-body:focus-visible {
-    outline: 2px solid var(--color-command-blue);
-    outline-offset: 4px;
-  }
-  .inbox-row-title {
-    display: block;
-    overflow: hidden;
-    font-size: var(--text-body);
-    font-weight: 500;
-    line-height: 1.35;
-    color: var(--color-primary-text);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  a.inbox-row-body:hover .inbox-row-title {
-    color: var(--color-command-blue);
-  }
-  .inbox-row-meta {
-    display: block;
-    overflow: hidden;
-    margin-top: 2px;
-    font-size: var(--text-caption);
-    color: var(--color-tertiary-text);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .inbox-row-time {
-    flex-shrink: 0;
-    min-width: 60px;
-    font-size: var(--text-caption);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    color: var(--color-tertiary-text);
-  }
-  /* Quiet until the row is in play, but always there for the keyboard. */
-  .inbox-row-action {
-    display: grid;
-    flex-shrink: 0;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: var(--radius-sm);
-    color: var(--color-secondary-text);
-    opacity: 0;
-    transition:
-      opacity 120ms var(--ease-out-expo),
-      background-color 120ms var(--ease-out-expo),
-      color 120ms var(--ease-out-expo);
-  }
-  .inbox-row:hover .inbox-row-action,
-  .inbox-row.is-active .inbox-row-action,
-  .inbox-row-action:focus-visible {
-    opacity: 1;
-  }
-  .inbox-row-action:hover {
-    color: var(--color-success-green);
-    background: var(--color-hover-overlay);
-  }
-  .inbox-row-action:focus-visible {
-    outline: 2px solid var(--color-command-blue);
-  }
   .inbox-ghost {
     display: block;
     height: 11px;
@@ -5551,49 +5728,53 @@
     height: 8px;
     margin-top: 8px;
   }
+
+  /* No room for both side by side: the list on top, the open one below. */
+  @container (max-width: 720px) {
+    .message-split {
+      grid-template-rows: 45% 55%;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
 }
 
-/* On a light canvas amber has to be chosen again: the text token reads brown as a mark, and dark dust reads as dirt. */
-[data-theme='light'] .sky {
-  --sky-star: #b87a00;
+/* On white, the amber that reads as text is mud as light, and the shine has to be a colour. */
+[data-theme='light'] .lit-pane:is(.is-star, [data-tone='diverged']) {
+  --pane-light: #ffc53d;
 }
-[data-theme='light'] .sky-dust {
-  opacity: 0.35;
+[data-theme='light'] .lit-pane[data-tone='behind'] {
+  --pane-light: #ff9d5c;
+}
+[data-theme='light'] .message-line-head {
+  stroke: var(--color-command-blue);
 }
 
-/* Subtlety is what a high-contrast reader can't rely on: no dust, no wash, solid lines. */
-[data-theme$='hc'] .sky {
+/* High contrast: no light, dots or glass; the edges are drawn. */
+[data-theme$='hc'] :is(.lit-pane, .message-text, .clone-segmented) {
   background: none;
+  box-shadow: inset 0 0 0 1px var(--color-default-border);
 }
-[data-theme$='hc'] .sky-dust,
-[data-theme$='hc'] .sky-twinkle,
-[data-theme$='hc'] .sky-glint {
-  display: none;
+[data-theme$='hc'] .clone-segmented .clone-segment-thumb {
+  background: var(--color-command-blue-soft);
+  box-shadow: inset 0 0 0 1px var(--color-primary-text);
 }
-[data-theme$='hc'] .sky-star path {
+[data-theme$='hc'] .message-line-head {
   filter: none;
-}
-[data-theme$='hc'] .inbox-invite {
-  background: var(--color-obsidian-panel);
-  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sky-twinkle,
-  .sky-glint,
-  .sky-head-pulse,
-  .sky-lane text,
-  .sky-tick text,
-  .sky-head text,
-  .sky-path,
-  .sky-mark,
-  .sky-tip,
+  .message-row,
+  .message-body,
   .inbox-merge.is-merging .inbox-merge-branch,
   .inbox-merge.is-merged .inbox-merge-branch,
   .inbox-merge.is-merged .inbox-merge-node,
-  .inbox-row,
   .inbox-ghost {
     animation: none;
+  }
+  .message-line-trail,
+  .message-line-head,
+  .message-dot {
+    transition: none;
   }
 }
 
@@ -5737,7 +5918,7 @@
     gap: 9px;
     padding: 6px 6px 6px 12px;
     border: 1px solid var(--color-field-border);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background: var(--color-obsidian-panel);
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: 13px;
@@ -5879,7 +6060,7 @@
   .welcome-summary span {
     padding: 5px 11px;
     border: 1px solid var(--color-default-border);
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     font-size: 12px;
     color: var(--color-secondary-text);
   }

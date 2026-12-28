@@ -54,7 +54,7 @@ function RoleChip({ role, label }: { role: string; label: string }): JSX.Element
   const Icon = isStandardRole(role) ? ROLE_ICONS[role] : null
   return (
     <span
-      className={`inline-flex h-7 items-center gap-1.5 rounded-pill border border-default-border bg-coal-raised px-2.5 text-caption ${
+      className={`inline-flex h-7 items-center gap-1.5 rounded-sm border border-default-border bg-coal-raised px-2.5 text-caption ${
         role === 'admin' ? 'text-primary-text' : 'text-secondary-text'
       }`}
     >
@@ -71,7 +71,7 @@ function isStandardRole(role: string): role is RepositoryRole {
 /** The same pill the pull request list uses to mark the current branch. */
 function NameBadge({ children }: { children: ReactNode }): JSX.Element {
   return (
-    <span className="inline-flex shrink-0 items-center rounded-pill bg-command-blue-soft px-2 py-px text-label font-medium text-command-blue">
+    <span className="inline-flex shrink-0 items-center rounded-sm bg-command-blue-soft px-2 py-px text-label font-medium text-command-blue">
       {children}
     </span>
   )
@@ -213,12 +213,11 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
   )
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-7 px-8 py-10">
+    <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-7 px-8 pb-24 pt-6">
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-2">
             <h1 className="flex items-center gap-2.5 text-headline font-semibold text-primary-text">
-              <Users size={20} aria-hidden />
               {t.title}
               {data && data.collaborators.length > 0 && <span className="count-badge">{data.collaborators.length}</span>}
             </h1>
@@ -232,7 +231,7 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
                   {roleCounts.map(({ role, count }) => {
                     const Icon = ROLE_ICONS[role]
                     return (
-                      <span key={role} className="inline-flex items-center gap-1 rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 text-meta">
+                      <span key={role} className="inline-flex items-center gap-1 rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 text-meta">
                         <Icon size={11} aria-hidden />
                         <span className="tabular-nums text-primary-text">{count}</span>
                         {t.roles[role]}
@@ -315,14 +314,11 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
                           <Avatar login={invitation.login ?? ''} src={invitation.avatarUrl} size={AVATAR_SIZE} />
                           <div className="min-w-32 flex-1">
                             <p className="truncate text-body font-medium text-primary-text">{name}</p>
-                            <p className="truncate text-caption text-tertiary-text">{t.invitedAt(relativeTime(locale, invitation.createdAt))}</p>
+                            <p className="truncate text-caption text-tertiary-text" title={t.invitedAt(relativeTime(locale, invitation.createdAt))}>
+                              {t.invitedAt(relativeTime(locale, invitation.createdAt))}
+                            </p>
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
-                            <RoleChip role={invitation.role} label={roleLabel(invitation.role)} />
-                            <span className={invitation.expired ? 'chip-danger' : 'chip-attention'}>
-                              <Clock size={11} aria-hidden />
-                              {invitation.expired ? t.expiredChip : t.pendingChip}
-                            </span>
                             <button
                               type="button"
                               onClick={() => setPending({ kind: 'cancel', id: invitation.id, login: name })}
@@ -333,6 +329,11 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
                               <X size={13} aria-hidden />
                               {t.cancelInvite}
                             </button>
+                            <RoleChip role={invitation.role} label={roleLabel(invitation.role)} />
+                            <span className={`${invitation.expired ? 'chip-danger' : 'chip-attention'} min-w-24 justify-center`}>
+                              <Clock size={11} aria-hidden />
+                              {invitation.expired ? t.expiredChip : t.pendingChip}
+                            </span>
                           </div>
                         </li>
                       )
@@ -382,6 +383,18 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
                             )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
+                            {manageable && (
+                              <button
+                                type="button"
+                                onClick={() => setPending({ kind: 'remove', login })}
+                                disabled={isSaving}
+                                aria-label={t.removeAria(login)}
+                                className="collab-action section-action is-danger"
+                              >
+                                <UserMinus size={13} aria-hidden />
+                                {t.remove}
+                              </button>
+                            )}
                             {roleEditable ? (
                               <Combobox
                                 value={role}
@@ -395,18 +408,6 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
                               />
                             ) : (
                               <RoleChip role={role} label={roleLabel(role)} />
-                            )}
-                            {manageable && (
-                              <button
-                                type="button"
-                                onClick={() => setPending({ kind: 'remove', login })}
-                                disabled={isSaving}
-                                aria-label={t.removeAria(login)}
-                                className="collab-action section-action is-danger"
-                              >
-                                <UserMinus size={13} aria-hidden />
-                                {t.remove}
-                              </button>
                             )}
                           </div>
                         </li>

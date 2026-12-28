@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { REPOSITORY_ROLES, type GitHubNotification, type ReceivedInvitation, type RepositoryRole, type RepositoryStar } from '../../../shared/github'
+import { REPOSITORY_ROLES, type GitHubNotification, type NotificationMessage, type ReceivedInvitation, type RepositoryRole, type RepositoryStar } from '../../../shared/github'
 import { getT } from '../lib/i18n'
 
 // Everything here belongs to an account rather than a repository, so this
@@ -28,10 +28,17 @@ export function isNewStar(star: RepositoryStar, seenAt: number): boolean {
   return Date.parse(star.starredAt) > seenAt
 }
 
+/** Where a notification's message is kept: new activity on it changes the date, and is another message. */
+export function messageKey({ id, updatedAt }: Pick<GitHubNotification, 'id' | 'updatedAt'>): string {
+  return `${id}:${updatedAt}`
+}
+
 export interface InboxStoreState {
   invitations: ReceivedInvitation[]
   notifications: GitHubNotification[]
   stars: RepositoryStar[]
+  /** What the opened notifications say, by `messageKey`; null when GitHub has no text for one. */
+  messages: Record<string, NotificationMessage | null>
   starsSeenAt: number
   /** Null until the first answer, so the view doesn't claim "no messages" before it knows. */
   signedIn: boolean | null
@@ -46,6 +53,8 @@ export interface InboxStoreState {
   refresh: () => Promise<void>
   accept: (invitation: ReceivedInvitation) => Promise<void>
   decline: (invitation: ReceivedInvitation) => Promise<void>
+  /** Rejects when it could not be read, so only the message being opened shows the error. */
+  loadMessage: (notification: Pick<GitHubNotification, 'id' | 'updatedAt'>) => Promise<void>
   markRead: (id: string) => Promise<void>
   markAllRead: () => Promise<void>
   markStarsSeen: () => void
@@ -141,6 +150,7 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
     invitations: [],
     notifications: [],
     stars: [],
+    messages: {},
     starsSeenAt: readStarsSeenAt(),
     signedIn: null,
     isLoading: false,
@@ -181,6 +191,11 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
 
     accept: (invitation) => answer(invitation, window.api.github.acceptInvitation, getT().inbox.accepted),
     decline: (invitation) => answer(invitation, window.api.github.declineInvitation, getT().inbox.declined),
+
+    loadMessage: async (notification) => {
+      const message = await window.api.github.getNotificationMessage(HOST, notification.id)
+      set((state) => ({ messages: { ...state.messages, [messageKey(notification)]: message } }))
+    },
 
     markRead: async (id) => {
       const previous = get().notifications

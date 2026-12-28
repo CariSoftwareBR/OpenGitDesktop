@@ -346,7 +346,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
                         </span>
                       </span>
                       <span
-                        className={`ml-auto shrink-0 rounded-pill border px-1.5 text-label leading-4 ${
+                        className={`ml-auto shrink-0 rounded-sm border px-1.5 text-label leading-4 ${
                           branch.worktreeMissing
                             ? 'border-warning-amber/30 text-warning-amber'
                             : 'border-command-blue/30 text-command-blue'
@@ -638,7 +638,7 @@ function SyncCard({ compact }: { compact: boolean }): JSX.Element {
       {icon}
       <span className="flex flex-col items-start gap-0.5 leading-tight">
         <span className="text-body font-medium text-primary-text">{label}</span>
-        <span className="text-label font-normal text-tertiary-text">{subtitle}</span>
+        <span className="text-label font-normal text-secondary-text">{subtitle}</span>
       </span>
     </button>
     </>
@@ -746,7 +746,7 @@ function TopBar({ menuOpen, onToggleMenu }: Props): JSX.Element {
       <header className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 pb-2 pt-3">
         <button
           type="button"
-          className="flex size-[46px] shrink-0 items-center justify-center rounded-full text-secondary-text transition-[background-color,color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-95"
+          className="flex size-[46px] shrink-0 items-center justify-center rounded-lg text-secondary-text transition-[background-color,color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-95"
           onClick={onToggleMenu}
           title={menuLabel}
           aria-label={menuLabel}

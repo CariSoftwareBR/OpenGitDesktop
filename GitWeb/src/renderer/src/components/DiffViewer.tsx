@@ -133,7 +133,7 @@ function HunkToolbar({
 }): JSX.Element {
   const t = useT().ui
   const action =
-    'diff-hunk-action inline-flex h-6 items-center rounded-pill px-2.5 font-sans text-caption font-medium transition-[background-color,transform,color] duration-100 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'
+    'diff-hunk-action inline-flex h-6 items-center rounded-sm px-2.5 font-sans text-caption font-medium transition-[background-color,transform,color] duration-100 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'
   return (
     <div className="diff-hunk-row flex min-w-0 items-center gap-2 pr-2">
       <span className="w-24 shrink-0 select-none" aria-hidden />

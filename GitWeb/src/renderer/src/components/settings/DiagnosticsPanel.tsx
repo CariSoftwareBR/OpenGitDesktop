@@ -38,14 +38,14 @@ function CheckRow({
   const Icon = look.icon
   return (
     <li className={`settings-row flex items-start gap-3.5 ${look.ring}`}>
-      <span className={`flex size-[34px] shrink-0 items-center justify-center rounded-[10px] ${look.tone}`}>
+      <span className={`flex size-[34px] shrink-0 items-center justify-center rounded-md ${look.tone}`}>
         <Icon size={16} aria-label={t.statusLabel[status]} />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-body font-semibold text-primary-text">{title}</span>
           {value && (
-            <span className="max-w-full truncate rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 font-mono text-label text-secondary-text" title={value}>
+            <span className="max-w-full truncate rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 font-mono text-label text-secondary-text" title={value}>
               {value}
             </span>
           )}

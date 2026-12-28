@@ -1,6 +1,5 @@
 const ptBR = {
   title: 'Configurações',
-  backToStart: 'Voltar à tela inicial',
   tabs: {
     label: 'Seções das configurações',
     general: 'Geral',
@@ -311,7 +310,6 @@ type M = typeof ptBR
 
 const en: M = {
   title: 'Settings',
-  backToStart: 'Back to the start screen',
   tabs: {
     label: 'Settings sections',
     general: 'General',
@@ -618,7 +616,6 @@ const en: M = {
 
 const es: M = {
   title: 'Configuración',
-  backToStart: 'Volver a la pantalla inicial',
   tabs: {
     label: 'Secciones de la configuración',
     general: 'General',

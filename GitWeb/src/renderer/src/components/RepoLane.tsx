@@ -12,14 +12,14 @@ import type { RepoUpdateStatus } from '../../../shared/git'
  * there (and in this glyph's title), so the drawing is aria-hidden.
  */
 
-const W = 128
-const H = 40
-const MID = 20
-const TOP = 10
-const BOTTOM = 30
-const FORK = 30
-const STEP = 11
-const FIRST = 52
+/** `from` is where the trunk starts, `gap` how far each lane sits from it, `tip` where a lane with nothing on it ends. */
+const SIZES = {
+  row: { w: 128, h: 40, from: 4, gap: 10, fork: 30, first: 52, step: 11, r: 3.6, stroke: 2, tip: 116 },
+  card: { w: 176, h: 56, from: 4, gap: 14, fork: 38, first: 68, step: 15, r: 5, stroke: 2.6, tip: 140 },
+  // Comes in from outside its pane, which clips it.
+  hero: { w: 400, h: 112, from: -60, gap: 34, fork: 66, first: 136, step: 34, r: 9.5, stroke: 4.5, tip: 272 }
+}
+type Size = (typeof SIZES)[keyof typeof SIZES]
 const MAX_DOTS = 6
 
 const NEUTRAL = 'var(--color-tertiary-text)'
@@ -55,7 +55,7 @@ function signature(m: LaneModel): string {
   return JSON.stringify(m)
 }
 
-function Dots({ count, y, color, delay }: { count: number; y: number; color: string; delay: number }): JSX.Element {
+function Dots({ count, y, color, delay, size }: { count: number; y: number; color: string; delay: number; size: Size }): JSX.Element {
   const shown = Math.min(count, MAX_DOTS)
   return (
     <>
@@ -64,9 +64,9 @@ function Dots({ count, y, color, delay }: { count: number; y: number; color: str
         return (
           <circle
             key={i}
-            cx={FIRST + i * STEP}
+            cx={size.first + i * size.step}
             cy={y}
-            r={overflow ? 2 : 3.6}
+            r={overflow ? size.r * 0.55 : size.r}
             fill={color}
             opacity={overflow ? 0.6 : 1}
             className="lane-node"
@@ -78,107 +78,122 @@ function Dots({ count, y, color, delay }: { count: number; y: number; color: str
   )
 }
 
-function laneEnd(count: number): number {
-  return count === 0 ? FIRST - 6 : FIRST + (Math.min(count, MAX_DOTS) - 1) * STEP
+function laneEnd(count: number, { first, step }: Size): number {
+  return count === 0 ? first - 6 : first + (Math.min(count, MAX_DOTS) - 1) * step
 }
 
-function DirtyNode({ x, y }: { x: number; y: number }): JSX.Element {
+function DirtyNode({ x, y, size: { r, stroke } }: { x: number; y: number; size: Size }): JSX.Element {
   return (
-    <>
-      <path d={`M ${x - 7} ${y} L ${x - 4.5} ${y}`} stroke={REMOTE} strokeWidth={2} strokeLinecap="round" strokeDasharray="1 2.5" />
-      <circle cx={x} cy={y} r={4} fill="var(--color-obsidian-panel)" stroke={REMOTE} strokeWidth={1.75} strokeDasharray="2 1.6" className="lane-node" style={{ animationDelay: '420ms' }} />
-    </>
+    <circle cx={x} cy={y} r={r * 1.1} fill="none" stroke={REMOTE} strokeWidth={stroke * 0.875} strokeDasharray={`${r * 0.55} ${r * 0.45}`} className="lane-node" style={{ animationDelay: '420ms' }} />
   )
 }
 
-function RepoLane({ check, missing, title }: { check?: RepoUpdateStatus; missing: boolean; title?: string }): JSX.Element {
+interface LaneLabel {
+  title: string
+  detail: string
+}
+
+interface RepoLaneProps {
+  check?: RepoUpdateStatus
+  missing: boolean
+  title?: string
+  size?: keyof typeof SIZES
+  /** What each lane is, written at its end. */
+  labels?: { remote: LaneLabel; local: LaneLabel }
+}
+
+function RepoLane({ check, missing, title, size: sizeName = 'row', labels }: RepoLaneProps): JSX.Element {
   const m = model(check, missing)
+  const size = SIZES[sizeName]
+  const { w, h, from, gap, fork, first, r, stroke, tip } = size
+  const mid = h / 2
+  const top = mid - gap
+  const bottom = mid + gap
+  const turn = first - fork - stroke * 4
+  const bend = (y: number): string => `M ${fork} ${mid} C ${fork + turn * 0.64} ${mid}, ${fork + turn * 0.36} ${y}, ${fork + turn} ${y}`
+  const line = { strokeWidth: stroke, fill: 'none', strokeLinecap: 'round' } as const
+  const drawn = { ...line, pathLength: 220, className: 'lane-path' }
+  const trunk = <path d={`M ${from} ${mid} L ${fork} ${mid}`} stroke={NEUTRAL} opacity={0.55} {...drawn} />
+  // Where each lane's label goes: past its last node.
+  let remoteAt: [x: number, y: number] | null = null
+  let localAt: [x: number, y: number] | null = null
 
   let body: JSX.Element
   if (m.kind === 'checking') {
     body = (
       <>
-        <path d={`M 4 ${MID} L ${FORK} ${MID}`} stroke={NEUTRAL} strokeWidth={2} strokeLinecap="round" opacity={0.5} />
-        <path d={`M ${FORK} ${MID} C ${FORK + 9} ${MID}, ${FORK + 5} ${TOP}, ${FORK + 14} ${TOP} L ${W - 8} ${TOP}`} className="lane-scan" stroke={NEUTRAL} />
-        <path d={`M ${FORK} ${MID} C ${FORK + 9} ${MID}, ${FORK + 5} ${BOTTOM}, ${FORK + 14} ${BOTTOM} L ${W - 8} ${BOTTOM}`} className="lane-scan" stroke={NEUTRAL} />
-        <circle cx={FORK} cy={MID} r={3.5} fill={NEUTRAL} opacity={0.6} />
+        {trunk}
+        <path d={`${bend(top)} L ${tip} ${top}`} className="lane-scan" stroke={NEUTRAL} style={{ strokeWidth: stroke }} />
+        <path d={`${bend(bottom)} L ${tip} ${bottom}`} className="lane-scan" stroke={NEUTRAL} style={{ strokeWidth: stroke }} />
+        <circle cx={fork} cy={mid} r={r} fill={NEUTRAL} opacity={0.6} />
       </>
     )
   } else if (m.kind === 'missing') {
-    body = (
-      <path d={`M 4 ${MID} L ${W - 8} ${MID}`} stroke={NEUTRAL} strokeWidth={2} strokeLinecap="round" strokeDasharray="2 5" opacity={0.6} />
-    )
+    body = <path d={`M ${from} ${mid} L ${tip} ${mid}`} stroke={NEUTRAL} {...line} strokeDasharray={`${stroke} ${stroke * 2.5}`} opacity={0.6} />
   } else if (m.kind === 'failed') {
+    const x = r * 0.55
     body = (
       <>
-        <path d={`M 4 ${MID} L ${FORK} ${MID}`} stroke={NEUTRAL} strokeWidth={2} strokeLinecap="round" opacity={0.55} className="lane-path" />
-        <path d={`M ${FORK} ${MID} L ${W - 22} ${MID}`} stroke={DANGER} strokeWidth={2} strokeLinecap="round" strokeDasharray="3 4" />
-        <circle cx={W - 14} cy={MID} r={5} fill="var(--color-danger-red-soft)" stroke={DANGER} strokeWidth={1.75} className="lane-node" style={{ animationDelay: '300ms' }} />
-        <path d={`M ${W - 16} ${MID - 2} L ${W - 12} ${MID + 2} M ${W - 12} ${MID - 2} L ${W - 16} ${MID + 2}`} stroke={DANGER} strokeWidth={1.5} strokeLinecap="round" />
+        {trunk}
+        <path d={`M ${fork} ${mid} L ${tip - r * 2.2} ${mid}`} stroke={DANGER} {...line} strokeDasharray={`${stroke * 1.5} ${stroke * 2}`} />
+        <circle cx={tip} cy={mid} r={r * 1.4} fill="var(--color-danger-red-soft)" stroke={DANGER} strokeWidth={stroke * 0.875} className="lane-node" style={{ animationDelay: '300ms' }} />
+        <path d={`M ${tip - x} ${mid - x} L ${tip + x} ${mid + x} M ${tip + x} ${mid - x} L ${tip - x} ${mid + x}`} stroke={DANGER} strokeWidth={stroke * 0.75} strokeLinecap="round" />
       </>
     )
-  } else if (m.kind === 'local') {
-    const end = laneEnd(m.ahead)
-    body = (
-      <>
-        {/* No remote to compare with: the remote lane is a ghost. */}
-        <path d={`M ${FORK + 14} ${TOP} L ${W - 8} ${TOP}`} stroke={NEUTRAL} strokeWidth={1.5} strokeDasharray="1.5 4" strokeLinecap="round" opacity={0.45} />
-        <path d={`M 4 ${MID} L ${FORK} ${MID} C ${FORK + 9} ${MID}, ${FORK + 5} ${BOTTOM}, ${FORK + 14} ${BOTTOM} L ${end} ${BOTTOM}`} stroke={LOCAL} strokeWidth={2} fill="none" strokeLinecap="round" className="lane-path" />
-        <circle cx={FORK} cy={MID} r={3.5} fill={NEUTRAL} />
-        <Dots count={m.ahead} y={BOTTOM} color={LOCAL} delay={220} />
-        {m.dirty > 0 && <DirtyNode x={end + 12} y={BOTTOM} />}
-      </>
-    )
-  } else if (m.behind === 0 && m.ahead === 0) {
+  } else if (m.kind === 'remote' && m.behind === 0 && m.ahead === 0) {
     // In sync: one trunk, no fork.
-    const tip = m.dirty > 0 ? W - 26 : W - 12
+    const end = m.dirty > 0 ? tip - size.step * 1.2 : tip
+    localAt = [tip, mid]
     body = (
       <>
-        <path d={`M 4 ${MID} L ${tip} ${MID}`} stroke={NEUTRAL} strokeWidth={2} strokeLinecap="round" opacity={0.55} className="lane-path" />
-        <circle cx={FORK} cy={MID} r={3} fill={NEUTRAL} opacity={0.7} />
-        <circle cx={tip} cy={MID} r={4.75} fill={OK} stroke="var(--color-obsidian-panel)" strokeWidth={1.5} className="lane-node" style={{ animationDelay: '260ms' }} />
-        {m.dirty > 0 && <DirtyNode x={tip + 14} y={MID} />}
+        <path d={`M ${from} ${mid} L ${end} ${mid}`} stroke={NEUTRAL} opacity={0.55} {...drawn} />
+        <circle cx={fork} cy={mid} r={r * 0.85} fill={NEUTRAL} opacity={0.7} />
+        <circle cx={end} cy={mid} r={r * 1.3} fill={OK} className="lane-node" style={{ animationDelay: '260ms' }} />
+        {m.dirty > 0 && <DirtyNode x={tip} y={mid} size={size} />}
       </>
     )
   } else {
-    const remoteEnd = laneEnd(m.behind)
-    const localEnd = laneEnd(m.ahead)
+    const behind = m.kind === 'remote' ? m.behind : 0
+    const remoteEnd = m.kind === 'remote' ? laneEnd(behind, size) : tip
+    const localEnd = laneEnd(m.ahead, size)
+    const dirtyAt = localEnd + size.step + 1
+    remoteAt = [remoteEnd, top]
+    localAt = [m.dirty > 0 ? dirtyAt : localEnd, bottom]
     body = (
       <>
-        <path d={`M 4 ${MID} L ${FORK} ${MID}`} stroke={NEUTRAL} strokeWidth={2} strokeLinecap="round" opacity={0.55} className="lane-path" />
-        <path
-          d={`M ${FORK} ${MID} C ${FORK + 9} ${MID}, ${FORK + 5} ${TOP}, ${FORK + 14} ${TOP} L ${remoteEnd} ${TOP}`}
-          stroke={m.behind > 0 ? REMOTE : NEUTRAL}
-          strokeWidth={2}
-          fill="none"
-          strokeLinecap="round"
-          opacity={m.behind > 0 ? 1 : 0.55}
-          className="lane-path"
-        />
-        <path
-          d={`M ${FORK} ${MID} C ${FORK + 9} ${MID}, ${FORK + 5} ${BOTTOM}, ${FORK + 14} ${BOTTOM} L ${localEnd} ${BOTTOM}`}
-          stroke={m.ahead > 0 ? LOCAL : NEUTRAL}
-          strokeWidth={2}
-          fill="none"
-          strokeLinecap="round"
-          opacity={m.ahead > 0 ? 1 : 0.55}
-          className="lane-path"
-        />
-        <circle cx={FORK} cy={MID} r={3.5} fill={NEUTRAL} />
-        <Dots count={m.behind} y={TOP} color={REMOTE} delay={200} />
-        <Dots count={m.ahead} y={BOTTOM} color={LOCAL} delay={260} />
-        {m.dirty > 0 && <DirtyNode x={localEnd + 12} y={BOTTOM} />}
+        {trunk}
+        {m.kind === 'remote' ? (
+          <path d={`${bend(top)} L ${remoteEnd} ${top}`} stroke={behind > 0 ? REMOTE : NEUTRAL} opacity={behind > 0 ? 1 : 0.55} {...drawn} />
+        ) : (
+          // No remote to compare with: the remote lane is a ghost.
+          <path d={`M ${fork + turn} ${top} L ${tip} ${top}`} stroke={NEUTRAL} {...line} strokeWidth={stroke * 0.75} strokeDasharray={`${stroke * 0.75} ${stroke * 2}`} opacity={0.45} />
+        )}
+        <path d={`${bend(bottom)} L ${localEnd} ${bottom}`} stroke={m.ahead > 0 ? LOCAL : NEUTRAL} opacity={m.ahead > 0 ? 1 : 0.55} {...drawn} />
+        <circle cx={fork} cy={mid} r={r} fill={NEUTRAL} />
+        <Dots count={behind} y={top} color={REMOTE} delay={200} size={size} />
+        <Dots count={m.ahead} y={bottom} color={LOCAL} delay={260} size={size} />
+        {m.dirty > 0 && <DirtyNode x={dirtyAt} y={bottom} size={size} />}
       </>
     )
   }
 
+  const label = (at: [number, number] | null, text: LaneLabel | undefined): JSX.Element | null =>
+    at && text ? (
+      <span className="lane-label" style={{ left: at[0] + r + 12, top: at[1] }}>
+        <strong>{text.title}</strong>
+        {text.detail}
+      </span>
+    ) : null
+
   return (
-    <span className="flex shrink-0 items-center" title={title}>
+    <span className={`relative flex items-center ${labels ? '' : 'shrink-0'}`} title={title}>
       {/* Keyed on the state, so the lanes draw themselves again only when a
           fetch actually changed what they show. */}
-      <svg key={signature(m)} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block overflow-visible" aria-hidden>
+      <svg key={signature(m)} width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="block shrink-0 overflow-visible" aria-hidden>
         {body}
       </svg>
+      {label(remoteAt, labels?.remote)}
+      {label(localAt, labels?.local)}
     </span>
   )
 }

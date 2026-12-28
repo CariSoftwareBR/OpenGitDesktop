@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef } from 'react'
 
 /**
- * The raised pill behind the active option of a `.clone-segmented` control,
+ * The raised pill behind the active option of a `.clone-segmented` control, or
+ * behind the current entry of the side menu, of the messages or of a list (`vertical`),
  * sliding from the old option to the new one instead of the background just
  * blinking across. Drop it in as the control's first child.
  *
  * It finds the active option by its ARIA state (`aria-selected` on tabs,
- * `aria-checked` on radios) and writes position and width straight onto its
+ * `aria-checked` on radios, `aria-current` on entries) and writes position and width straight onto its
  * own element: no React state, so a click costs one render, and a resize of
  * the control (the PR list is draggable) only moves the pill.
  *
@@ -14,8 +15,9 @@ import { useLayoutEffect, useRef } from 'react'
  * waiting for it made every switch read as "click, then slide". If the press
  * ends anywhere but on that option, the pill goes back to the real selection.
  */
-function SegmentThumb({ activeKey }: { activeKey: string }): JSX.Element {
+function SegmentThumb({ activeKey, vertical = false }: { activeKey: string; vertical?: boolean }): JSX.Element {
   const ref = useRef<HTMLSpanElement>(null)
+  const placeRef = useRef<() => void>(undefined)
 
   useLayoutEffect(() => {
     const thumb = ref.current
@@ -31,12 +33,21 @@ function SegmentThumb({ activeKey }: { activeKey: string }): JSX.Element {
         return
       }
       thumb.style.opacity = '1'
+      if (vertical) {
+        thumb.style.height = `${option.offsetHeight}px`
+        thumb.style.transform = `translateY(${option.offsetTop}px)`
+        if (option.matches('.list-row')) {
+          thumb.style.left = `${option.offsetLeft}px`
+          thumb.style.width = `${option.offsetWidth}px`
+        }
+        return
+      }
       thumb.style.width = `${option.offsetWidth}px`
       thumb.style.transform = `translateX(${option.offsetLeft}px)`
     }
 
     function selected(): HTMLElement | null {
-      return control?.querySelector<HTMLElement>('[aria-selected="true"], [aria-checked="true"]') ?? null
+      return control?.querySelector<HTMLElement>('.list-row.is-selected, [aria-selected="true"], [aria-checked="true"], [aria-current]') ?? null
     }
 
     function place(): void {
@@ -45,7 +56,7 @@ function SegmentThumb({ activeKey }: { activeKey: string }): JSX.Element {
 
     function onPointerDown(e: PointerEvent): void {
       if (e.button !== 0) return
-      const option = (e.target as HTMLElement).closest<HTMLElement>('.clone-segment')
+      const option = (e.target as HTMLElement).closest<HTMLElement>('.clone-segment, [data-view], button.list-row')
       if (option && !option.matches(':disabled') && control?.contains(option)) moveTo(option)
     }
 
@@ -56,6 +67,7 @@ function SegmentThumb({ activeKey }: { activeKey: string }): JSX.Element {
       requestAnimationFrame(place)
     }
 
+    placeRef.current = place
     place()
     // First placement lands without motion; only later moves slide.
     const frame = requestAnimationFrame(() => {
@@ -73,9 +85,12 @@ function SegmentThumb({ activeKey }: { activeKey: string }): JSX.Element {
       window.removeEventListener('pointerup', onPointerEnd)
       window.removeEventListener('pointercancel', onPointerEnd)
     }
-  }, [activeKey])
+  }, [activeKey, vertical])
 
-  return <span ref={ref} className="clone-segment-thumb" aria-hidden />
+  // A list that refreshes can move the chosen row without changing the choice.
+  useLayoutEffect(() => placeRef.current?.())
+
+  return <span ref={ref} className={vertical ? 'side-menu-thumb' : 'clone-segment-thumb'} aria-hidden />
 }
 
 export default SegmentThumb

@@ -7,6 +7,7 @@ const github = {
   acceptInvitation: vi.fn(),
   declineInvitation: vi.fn(),
   getNotifications: vi.fn(),
+  getNotificationMessage: vi.fn(),
   markNotificationRead: vi.fn(),
   markAllNotificationsRead: vi.fn(),
   getRecentStars: vi.fn()
@@ -21,9 +22,8 @@ vi.stubGlobal('localStorage', {
 // The store picks its language from the OS, and the assertions below are in pt-BR.
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 
-const { pendingMessageCount, useInboxStore } = await import('../src/renderer/src/store/inboxStore')
-const { buildTimeline } = await import('../src/renderer/src/lib/messageTimeline')
-const { layoutSky } = await import('../src/renderer/src/lib/activitySky')
+const { messageKey, pendingMessageCount, useInboxStore } = await import('../src/renderer/src/store/inboxStore')
+const { buildTimeline, linePath } = await import('../src/renderer/src/lib/messageTimeline')
 
 const t = getMessages('pt-BR').inbox
 const store = (): ReturnType<typeof useInboxStore.getState> => useInboxStore.getState()
@@ -268,41 +268,30 @@ describe('buildTimeline', () => {
   })
 })
 
-describe('layoutSky', () => {
-  const now = Date.parse('2026-11-06T12:00:00Z')
-  const ago = (days: number): string => new Date(now - days * 24 * 60 * 60 * 1000).toISOString()
-  const items = (stars: RepositoryStar[]) => buildTimeline([], stars, new Date(now)).flatMap((group) => group.items)
-
-  it('runs time left to right toward the present, with one lane per repository', () => {
-    const sky = layoutSky(items([star('new', ago(1), 'a/one'), star('old', ago(20), 'b/two')]), 1000, 340, now)
-    expect(sky.lanes.map((lane) => lane.repo)).toEqual(['a/one', 'b/two'])
-    const [newest, oldest] = sky.points
-    expect(newest.item.key).toBe('star:a/one:new')
-    expect(newest.x).toBeGreaterThan(oldest.x)
-    expect(newest.y).not.toBe(oldest.y)
-    expect(sky.head.x).toBeGreaterThan(newest.x)
+describe('linePath', () => {
+  it('runs straight between messages and curves into and out of a day', () => {
+    expect(linePath([{ x: 10, y: 0 }, { x: 22, y: 40 }, { x: 22, y: 90 }])).toBe('M10 0C10 20 22 20 22 40V90')
   })
 
-  it('keeps the busiest repositories on the map and the page within bounds', () => {
-    const many = Array.from({ length: 9 }, (_, index) => star(`p${index}`, ago(index), `o/r${index}`))
-    const sky = layoutSky(items(many), 1000, 340, now)
-    expect(sky.lanes).toHaveLength(5)
-    expect(sky.points).toHaveLength(5)
-    for (const point of sky.points) {
-      expect(point.x).toBeGreaterThan(0)
-      expect(point.x).toBeLessThan(1000)
-      expect(point.y).toBeLessThan(340)
-    }
+  it('draws nothing when there is nothing to join', () => {
+    expect(linePath([])).toBe('')
+  })
+})
+
+describe('loadMessage', () => {
+  it('keeps what a notification says until there is new activity on it', async () => {
+    const message = { author: 'ana', avatarUrl: null, text: 'Olha isto', htmlUrl: null }
+    github.getNotificationMessage.mockResolvedValue(message)
+    const read = notification('thread-9')
+    await store().loadMessage(read)
+    expect(github.getNotificationMessage).toHaveBeenCalledWith('github.com', 'thread-9')
+    expect(store().messages[messageKey(read)]).toEqual(message)
+    expect(store().messages[messageKey({ ...read, updatedAt: '2026-11-07T08:00:00Z' })]).toBeUndefined()
   })
 
-  it('fans out things that happened together', () => {
-    const sky = layoutSky(items([star('a', ago(1)), star('b', ago(1)), star('c', ago(1))]), 1000, 340, now)
-    expect(new Set(sky.points.map((point) => point.y)).size).toBe(3)
-  })
-
-  it('draws nothing when there is nothing to place', () => {
-    const sky = layoutSky([], 1000, 340, now)
-    expect(sky.points).toEqual([])
-    expect(sky.path).toBe('')
+  it('leaves the error to whoever opened it', async () => {
+    github.getNotificationMessage.mockRejectedValue(new Error('offline'))
+    await expect(store().loadMessage(notification('thread-10'))).rejects.toThrow('offline')
+    expect(store().error).toBeNull()
   })
 })
