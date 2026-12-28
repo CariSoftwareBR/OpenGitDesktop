@@ -142,7 +142,6 @@ function UpstreamSyncCard({ compact }: { compact: boolean }): JSX.Element | null
 
   return (
     <>
-      <span className="w-px self-stretch bg-default-border" aria-hidden />
       {trigger}
       {phase && shown && (
         <UpstreamSyncDialog

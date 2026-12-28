@@ -3,9 +3,9 @@ import { useRepoStore } from '../store/repoStore'
 import { updateStatusLabel, useUpdateStatus } from '../lib/useUpdateStatus'
 import { useT } from '../lib/i18n'
 
-// Floating corner indicator used only where there's no TopBar to embed an
-// icon button into (InitialView). Once a repo is open, TopBar renders the
-// equivalent inline, right after the "Sobre" button — see TopBar.tsx.
+// Floating corner indicator used only where there's no SideMenu to embed an
+// icon button into (InitialView). Once a repo is open, SideMenu renders the
+// equivalent as one of its items — see SideMenu.tsx.
 function UpdateBadge(): JSX.Element | null {
   const status = useUpdateStatus()
   const setView = useRepoStore((s) => s.setView)

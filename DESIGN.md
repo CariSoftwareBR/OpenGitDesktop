@@ -2,13 +2,14 @@
 name: OpenGitDesktop
 description: Design system for OpenGitDesktop — a cross-platform desktop Git client with supervised AI assistance.
 colors:
-  midnight-base: "#0a0a0b"
-  obsidian-panel: "#151518"
-  coal-raised: "#1f1f23"
+  window-frame: "#000000"
+  midnight-base: "#131417"
+  obsidian-panel: "#1a1b1f"
+  coal-raised: "#24262b"
   hover-overlay: "#ffffff0d"
   active-overlay: "#479ffa14"
   primary-text: "#ffffff"
-  secondary-text: "#868f97"
+  secondary-text: "#9aa2aa"
   tertiary-text: "#999999"
   default-border: "#ffffff14"
   focus-border: "#479ffa"
@@ -18,8 +19,8 @@ colors:
   attention-orange-soft: "#ffa16c1a"
   success-green: "#4ebe96"
   success-green-soft: "#4ebe961a"
-  danger-red: "#e15c5c"
-  danger-red-soft: "#261b1b"
+  danger-red: "#ec7070"
+  danger-red-soft: "#2c2022"
   danger-fill: "#c24848"
   danger-fill-hover: "#ad3e3e"
   on-danger: "#ffffff"
@@ -27,7 +28,7 @@ colors:
   diff-add-ink: "#4ebe96"
   diff-hunk-ink: "#479ffa"
   diff-meta-ink: "#999999"
-  diff-gutter-ink: "#858585"
+  diff-gutter-ink: "#94969a"
   warning-amber: "#f2b84b"
   warning-amber-soft: "#f2b84b1f"
   action-surface: "#e6e6e6"
@@ -40,6 +41,7 @@ themeVariants:
   # app logic (prefers-color-scheme + prefers-contrast + manual override),
   # not a design decision recorded here.
   light:
+    window-frame: "#e6e3dd"
     midnight-base: "#f6f5f3"
     obsidian-panel: "#ffffff"
     coal-raised: "#ececea"
@@ -71,6 +73,7 @@ themeVariants:
     action-surface: "#262b30"
     action-ink: "#ffffff"
   dark-hc:
+    window-frame: "#000000"
     midnight-base: "#000000"
     obsidian-panel: "#000000"
     coal-raised: "#0d0d0d"
@@ -102,6 +105,7 @@ themeVariants:
     action-surface: "#f0f0f0"
     action-ink: "#000000"
   light-hc:
+    window-frame: "#ffffff"
     midnight-base: "#ffffff"
     obsidian-panel: "#ffffff"
     coal-raised: "#f2f2f2"
@@ -183,6 +187,7 @@ rounded:
   sm: "6px"
   md: "10px"
   lg: "16px"
+  frame: "24px"
   button: "8px"
   pill: "99px"
 spacing:
@@ -265,15 +270,16 @@ The palette is restrained at rest and categorical in motion: neutrals carry the 
 
 ### Tertiary
 - **Success Green** (`#4ebe96`): communicates successful execution, additions in diffs, and healthy state.
-- **Danger Red** (`#e15c5c`): communicates destructive action, failed state, deletions in diffs, and conditions requiring intervention.
+- **Danger Red** (`#ec7070`): communicates destructive action, failed state, deletions in diffs, and conditions requiring intervention.
 - **Warning Amber** (`#f2b84b`): communicates caution, merge conflicts, and unresolved operational risk.
 
 ### Neutral
-- **Midnight Base** (`#0a0a0b`): the application canvas and recessed control background.
-- **Obsidian Panel** (`#151518`): the default panel, menu, and card surface.
-- **Coal Raised** (`#1f1f23`): the raised layer for selected blocks and secondary surfaces.
+- **Window Frame** (`#000000`): the frame around the work, which the side menu sits on. Nothing else uses it.
+- **Midnight Base** (`#131417`): the application canvas and recessed control background. Light enough for the work panel's rounded outline to read against the frame.
+- **Obsidian Panel** (`#1a1b1f`): the default panel, menu, and card surface.
+- **Coal Raised** (`#24262b`): the raised layer for selected blocks and secondary surfaces.
 - **Primary Text** (`#ffffff`): headings, key values, and active control content.
-- **Secondary Text** (`#868f97`): body copy, descriptions, and supporting data.
+- **Secondary Text** (`#9aa2aa`): body copy, descriptions, and supporting data.
 - **Tertiary Text** (`#999999`): compact metadata and placeholders where contrast remains compliant.
 - **Action Surface** (`#e6e6e6`): the default primary button surface with black action ink.
 
@@ -293,7 +299,7 @@ The palette is restrained at rest and categorical in motion: neutrals carry the 
 
 The dark palette above (`colors:`) is the default and the reference identity — every other variant is that same role set recomposed for a different canvas, never a mechanical color inversion:
 
-- **Light**: a warm near-white canvas (`#f6f5f3`, not sterile white) replaces Midnight Base; every semantic hue (Command Blue, Success Green, Danger Red, Warning Amber, Attention Orange) is deepened enough to still read as text at WCAG AA on that canvas — the same hue family, recomposed, never the raw dark-theme value lightened. The primary button flips from a light "ink" surface to a dark one (`#262b30`) so it stays the single strongest tonal object in the room, matching what Action Surface already does in the dark theme.
+- **Light**: a warm near-white canvas (`#f6f5f3`, not sterile white) replaces Midnight Base, set into a deeper warm frame (`#e6e3dd`); every semantic hue (Command Blue, Success Green, Danger Red, Warning Amber, Attention Orange) is deepened enough to still read as text at WCAG AA on that canvas — the same hue family, recomposed, never the raw dark-theme value lightened. The primary button flips from a light "ink" surface to a dark one (`#262b30`) so it stays the single strongest tonal object in the room, matching what Action Surface already does in the dark theme.
 - **Dark, high contrast** and **Light, high contrast**: pure black or pure white canvas. Every role that depended on a subtle tonal step (panel vs. raised) or a low-alpha overlay (borders, hover, active) instead depends on an always-visible border or a brightened/deepened, more saturated hue — subtlety is exactly what a high-contrast user cannot rely on. Text and semantic colors clear 6.5:1–14:1 against their canvas, well past the 4.5:1 floor the other two variants target.
 
 Full token values live in `themeVariants` in this file's frontmatter, and are mirrored as CSS custom-property overrides per `data-theme` value in `GitWeb/src/renderer/src/styles/global.css`. Selecting a variant (from `prefers-color-scheme`, `prefers-contrast`, or a manual override) is application logic, not a design decision this file makes.
@@ -328,7 +334,7 @@ Full token values live in `themeVariants` in this file's frontmatter, and are mi
 
 ## 4. Elevation
 
-OpenGitDesktop uses structural layering. Midnight Base, Obsidian Panel, and Coal Raised establish most depth; subtle borders separate adjacent surfaces. Shadows belong to floating menus, dialogs, toasts, and genuine overlays. Ambient card shadow must not be the default treatment for every panel.
+OpenGitDesktop uses structural layering. Midnight Base, Obsidian Panel, and Coal Raised establish most depth; tone and shape separate surfaces first, and a subtle border only where tone is not enough. Shadows belong to floating menus, dialogs, toasts, and genuine overlays. Ambient card shadow must not be the default treatment for every panel.
 
 ### Shadow Vocabulary
 - **Floating Surface** (`rgba(0, 0, 0, 0.8) 0 12px 44px -12px`): menus, dialogs, toasts, and overlays that must separate from the application shell.
@@ -340,14 +346,14 @@ OpenGitDesktop uses structural layering. Midnight Base, Obsidian Panel, and Coal
 
 - **View enter**: switching tabs brings the incoming view up 6px with a 3px de-blur over 280ms (expo ease-out). It uses `backwards` fill only, so no transform or filter lingers to trap `position: fixed` menus.
 - **List selection**: rows mark hover and selection with a short rounded accent pill on the leading edge that grows from the row's middle (`--row-accent` recolors it; conflicts use Warning Amber).
-- **Tab indicator**: the active tab's underline grows from its center.
+- **Side menu**: opening widens the menu and slides the work panel over in one 560ms movement (`cubic-bezier(0.32, 0.72, 0, 1)`); the labels come in just behind it, out of a short blur. Closing, they fade first.
 - **Assistant standby**: the empty-chat emblem breathes a soft Command Blue ring. Outside the Activity Sky, it is the only idle loop in the app.
 - **Activity Sky**: on Messages, the graph line draws itself once on entry, and a few dust points, new stars and the "now" marker keep moving quietly. Anything that loops lives on its own layer outside the SVG, so it never repaints the sky.
 - All of it collapses under `prefers-reduced-motion`.
 
 ### Named Rules
 
-**The Structural Layering Rule.** Use tonal surface changes and borders first. Add shadow only when an element physically floats above its context.
+**The Structural Layering Rule.** Use tonal surface changes first, and a border only where they are not enough. Add shadow only when an element physically floats above its context.
 
 **The No Ghost Card Rule.** Never pair a one-pixel border with a wide decorative drop shadow on ordinary cards or buttons.
 
@@ -382,7 +388,7 @@ Components are compact and decisive. Every control must expose a familiar afford
 - **State:** blue identifies selection or information, green success, red danger, orange attention, amber warning, and neutral metadata. Color must be reinforced by text or iconography.
 
 ### Cards / Containers
-- **Corner Style:** gently rounded (`16px` maximum for cards; `10px` for embedded blocks).
+- **Corner Style:** gently rounded (`16px` maximum for cards; `10px` for embedded blocks). The work panel inside the window frame uses the frame radius (`24px`), and it is the only surface that does.
 - **Background:** Obsidian Panel on Midnight Base; Coal Raised only for nested emphasis without creating a card inside a card.
 - **Shadow Strategy:** flat by default; use the Floating Surface shadow only for true overlays.
 - **Border:** one-pixel Default Border separates panels where tonal contrast is insufficient.
@@ -400,7 +406,15 @@ Components are compact and decisive. Every control must expose a familiar afford
 
 ### Navigation
 
-Desktop navigation is a compact top tab strip with labels — Changes, History, Stash, Pull Requests, and Settings. The active route uses Primary Text with a Command Blue underline. Hover reveals affordance without introducing new color. Repo, branch, and sync share one status cluster in the header; About lives in Settings, not as a competing header icon.
+The repository's views live in a side menu on the window's frame, black in the dark theme, and the work is a rounded panel set into that frame. No line separates the two.
+
+- **Closed or open:** closed, the menu is a `64px` column of icons, and each one names itself in a tooltip on its right. Open, it is `232px` with labels. It starts closed; the button at the top left of the work panel toggles it, and the choice is remembered.
+- **Order:** back to recents, then the views in the order of the daily path (Changes, History, Stash, Pull Requests, Actions, Collaborators, Dashboard, Messages); Settings and the GitHub account at the foot. About lives in Settings.
+- **State:** the current view takes Primary Text on a soft neutral fill. Counts sit on the icon when closed and at the end of the row when open; only the ones waiting on the user are Command Blue.
+- **Small windows:** with no room beside the work, the menu opens over it, and closes on a choice, a click outside, or Escape. That never changes the remembered choice.
+- **High contrast:** the work panel, the status cluster and the current view get a drawn edge, since tone alone separates nothing there.
+
+Repo, branch, and sync share one status cluster at the top of the work panel: one continuous shape, its parts told apart by icon and hover rather than dividers.
 
 ### Switches and Floating Menus
 
@@ -423,10 +437,10 @@ Switches use a `42px` by `24px` track with an `18px` thumb and explicit text lab
 - **Don't** turn OpenGitDesktop into glossy generic SaaS marketing with decorative gradients, hero-metric templates, or glass cards. The Activity Sky Exception is the only allowance, and only on Messages.
 - **Don't** use neon glows or speculative hype aesthetics. The restrained star glow inside the Activity Sky is the only exception.
 - **Don't** reduce the product to an undifferentiated CRUD admin panel; keep the daily Git path (changes → diff → commit) primary.
-- **Don't** compete with that path using equal-weight header cards or icon-only Settings/About buttons; Settings is a labeled tab, About lives inside it.
+- **Don't** compete with that path using equal-weight header cards. An icon alone is only for the closed side menu, where every icon has a tooltip and an accessible name, and one click brings the labels.
 - **Don't** use decorative grid backgrounds unless the surface is an actual charting or spatial canvas.
 - **Don't** use gradient text, colored side-stripe borders thicker than the list-row accent system, nested cards, or identical card grids as default structure.
-- **Don't** use `24px`, `28px`, or larger card radii; those values are implementation drift, not part of this system.
+- **Don't** use `24px`, `28px`, or larger radii on cards; `24px` belongs to the work panel alone.
 - **Don't** apply the Floating Surface shadow to ordinary bordered cards or buttons.
 - **Don't** leave the default OS scrollbar on any scrollable surface, restyle scrollbars per component, or hide a bar on content that still scrolls.
 - **Don't** put `overflow-y-auto` on a centered `max-w-*` column; the vertical bar must not float in the middle of the window.

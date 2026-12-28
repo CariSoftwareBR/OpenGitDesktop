@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { UpdateStatus } from '../../../shared/updates'
 import type { Messages } from '../../../shared/i18n'
 
-/** Shared by UpdateBadge (InitialView) and TopBar's inline update icon. */
+/** Shared by UpdateBadge (InitialView) and SideMenu's update item. */
 export function useUpdateStatus(): UpdateStatus {
   const [status, setStatus] = useState<UpdateStatus>({ state: 'idle' })
 

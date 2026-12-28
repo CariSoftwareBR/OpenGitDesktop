@@ -23,4 +23,7 @@ export function useMediaQuery(query: string): boolean {
 export const NARROW_LAYOUT_QUERY = '(max-width: 960px)'
 
 /** Below this, docked AI chat overlays instead of shrinking the main pane. */
-export const COMPACT_SHELL_QUERY = '(max-width: 1100px)'
+export const COMPACT_SHELL_QUERY = '(max-width: 1170px)'
+
+/** Below this, the open side menu goes over the work instead of squeezing it beside a docked chat. */
+export const DOCKED_CHAT_TIGHT_QUERY = '(max-width: 1360px)'

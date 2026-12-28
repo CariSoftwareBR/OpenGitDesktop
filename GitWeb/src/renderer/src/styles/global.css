@@ -13,13 +13,15 @@
   --font-sans: calibre, 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-midnight-base: #0a0a0b;
-  --color-obsidian-panel: #151518;
-  --color-coal-raised: #1f1f23;
+  /* The window's frame: the side menu sits on it, and the work is a rounded panel set into it. */
+  --color-window-frame: #000000;
+  --color-midnight-base: #131417;
+  --color-obsidian-panel: #1a1b1f;
+  --color-coal-raised: #24262b;
   --color-hover-overlay: #ffffff0d;
   --color-active-overlay: #479ffa14;
   --color-primary-text: #ffffff;
-  --color-secondary-text: #868f97;
+  --color-secondary-text: #9aa2aa;
   --color-tertiary-text: #999999;
   --color-default-border: #ffffff14;
   --color-focus-border: #479ffa;
@@ -29,8 +31,8 @@
   --color-attention-orange-soft: #ffa16c1a;
   --color-success-green: #4ebe96;
   --color-success-green-soft: #4ebe961a;
-  --color-danger-red: #e15c5c;
-  --color-danger-red-soft: #261b1b;
+  --color-danger-red: #ec7070;
+  --color-danger-red-soft: #2c2022;
   --color-warning-amber: #f2b84b;
   --color-warning-amber-soft: #f2b84b1f;
   --color-action-surface: #e6e6e6;
@@ -44,6 +46,8 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 16px;
+  /* The work panel inside the window's frame, and nothing else. */
+  --radius-frame: 24px;
   --radius-pill: 99px;
   /* Buttons: softened rectangle, not a pill — chips and badges keep the pill. */
   --radius-button: 8px;
@@ -102,7 +106,7 @@
   --color-diff-add-ink: #4ebe96;
   --color-diff-hunk-ink: #479ffa;
   --color-diff-meta-ink: #999999;
-  --color-diff-gutter-ink: #858585;
+  --color-diff-gutter-ink: #94969a;
   --color-danger-quiet: #c24848;
   --color-danger-quiet-hover: #ad3e3e;
   --color-on-danger: #ffffff;
@@ -130,6 +134,7 @@
    base; the primary button flips to a dark "ink" surface so it still
    reads as the strongest tonal object in the room. */
 [data-theme='light'] {
+  --color-window-frame: #e6e3dd;
   --color-midnight-base: #f6f5f3;
   --color-obsidian-panel: #ffffff;
   --color-coal-raised: #ececea;
@@ -180,6 +185,7 @@
    border or a brightened, more saturated hue instead, because that subtlety
    is exactly what a high-contrast user can't rely on. */
 [data-theme='dark-hc'] {
+  --color-window-frame: #000000;
   --color-midnight-base: #000000;
   --color-obsidian-panel: #000000;
   --color-coal-raised: #0d0d0d;
@@ -227,6 +233,7 @@
    principle, semantic hues driven dark enough to clear 6.5:1+ rather than
    the ~4.5–6:1 the plain light theme targets. */
 [data-theme='light-hc'] {
+  --color-window-frame: #ffffff;
   --color-midnight-base: #ffffff;
   --color-obsidian-panel: #ffffff;
   --color-coal-raised: #f2f2f2;
@@ -274,7 +281,7 @@
 /* Data-viz tokens (Dashboard only). Charts are the one place colour encodes
    identity rather than action/state, so they get their own categorical set —
    validated with the dataviz validator against the real panel surfaces
-   (#151518 dark: all checks pass; #ffffff light: pass, with three slots under
+   (#1a1b1f dark: all checks pass; #ffffff light: pass, with three slots under
    3:1, so every categorical mark ships with a visible text label). Dark and
    light are separate steps of the same hues, never an automatic flip. */
 :root {
@@ -930,28 +937,180 @@
     animation: rise-in 420ms var(--ease-out-expo) backwards;
   }
 
-  /* Tab strip indicator: a rounded bar that grows from the tab's center. */
-  .tab-indicator {
+  /* The window: a frame with the side menu on it, and the work as a rounded
+     panel set into it. Tone and shape separate the two, never a line. */
+  .app-frame {
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--color-window-frame);
+  }
+  .app-panel {
     position: relative;
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    overflow: hidden;
+    margin: 6px 6px 6px 0;
+    border-radius: var(--radius-frame);
+    background: var(--color-midnight-base);
   }
-  .tab-indicator::after {
-    content: '';
+
+  /* The slot keeps the menu's room; floating, it stays narrow and the menu opens over the work. */
+  .side-menu-slot {
+    --menu-ease: cubic-bezier(0.32, 0.72, 0, 1);
+    position: relative;
+    z-index: 40;
+    width: 64px;
+    flex: none;
+    transition: width 560ms var(--menu-ease);
+  }
+  .side-menu {
     position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: 0;
-    height: 2px;
-    border-radius: 99px 99px 0 0;
-    background-color: var(--color-command-blue);
-    transform: scaleX(0);
-    opacity: 0;
+    inset: 0 auto 0 0;
+    display: flex;
+    width: 64px;
+    flex-direction: column;
+    gap: 3px;
+    overflow: hidden auto;
+    padding: 12px;
+    background: var(--color-window-frame);
     transition:
-      transform 320ms var(--ease-out-expo),
-      opacity 160ms ease-out;
+      width 560ms var(--menu-ease),
+      border-radius 560ms var(--menu-ease),
+      box-shadow 300ms ease-out;
   }
-  .tab-indicator[aria-current='page']::after {
-    transform: scaleX(1);
+  .side-menu-slot[data-open]:not([data-floating]),
+  .side-menu-slot[data-open] .side-menu {
+    width: 232px;
+  }
+  .side-menu-slot[data-open][data-floating] .side-menu {
+    border-radius: 0 var(--radius-frame) var(--radius-frame) 0;
+    box-shadow: var(--shadow-floating);
+  }
+  .side-menu-brand,
+  .side-menu-item {
+    position: relative;
+    display: flex;
+    height: 40px;
+    width: 100%;
+    flex: none;
+    align-items: center;
+  }
+  .side-menu-brand {
+    margin-bottom: 6px;
+    color: var(--color-primary-text);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .side-menu-gap {
+    min-height: 10px;
+  }
+  .side-menu-icon {
+    display: grid;
+    width: 40px;
+    flex: none;
+    place-items: center;
+  }
+  .side-menu-item {
+    border-radius: 13px;
+    color: var(--color-secondary-text);
+    font-weight: 500;
+    text-align: left;
+    transition:
+      background-color 180ms ease-out,
+      color 180ms ease-out;
+  }
+  .side-menu-item:hover {
+    background: var(--color-hover-overlay);
+    color: var(--color-primary-text);
+  }
+  .side-menu-item:focus-visible {
+    outline: 2px solid var(--color-focus-border);
+    outline-offset: -2px;
+  }
+  .side-menu-item[aria-current='page'] {
+    background: color-mix(in srgb, var(--color-primary-text) 13%, transparent);
+    color: var(--color-primary-text);
+  }
+  /* Closing, the labels fade before the menu narrows; opening, they come in behind it. */
+  .side-menu-label {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    padding: 0 10px 0 6px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateX(-10px);
+    transition:
+      opacity 160ms ease-out,
+      filter 200ms ease-out,
+      transform 420ms var(--menu-ease);
+  }
+  /* Room for the count beside it. */
+  .side-menu-label:has(+ .side-menu-count) {
+    padding-right: 38px;
+  }
+  .side-menu-slot[data-open] .side-menu-label {
     opacity: 1;
+    filter: none;
+    transform: none;
+    transition-delay: 110ms;
+    transition-duration: 240ms, 280ms, 420ms;
+  }
+  .side-menu-count {
+    position: absolute;
+    top: 2px;
+    left: 23px;
+    transition:
+      left 560ms var(--menu-ease),
+      top 420ms var(--menu-ease);
+  }
+  .side-menu-slot[data-open] .side-menu-count {
+    top: 12px;
+    left: 180px;
+  }
+  .side-menu .side-menu-count.is-attention {
+    background: var(--color-command-blue);
+    color: var(--color-on-command);
+  }
+  .side-menu-count:not(.is-attention) {
+    background: color-mix(in srgb, var(--color-primary-text) 18%, var(--color-window-frame));
+    color: var(--color-primary-text);
+  }
+
+  /* Repo, branch and sync: one continuous shape, its parts told apart by icon and hover. */
+  .status-cluster {
+    display: flex;
+    height: 46px;
+    flex: none;
+    align-items: stretch;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--color-coal-raised);
+  }
+
+  /* High contrast: tone alone separates nothing on pure black or white, so the edges are drawn. */
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.app-panel, .status-cluster) {
+    border: 1px solid var(--color-default-border);
+  }
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) .side-menu-item[aria-current='page'] {
+    box-shadow: inset 0 0 0 1px var(--color-primary-text);
+  }
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) .side-menu-slot[data-open][data-floating] .side-menu {
+    border: 1px solid var(--color-default-border);
+    border-left: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .side-menu-slot,
+    .side-menu,
+    .side-menu-label,
+    .side-menu-count {
+      transition: none !important;
+    }
   }
 
   /* Start-screen action tiles. Two pointer-tracked layers sit under the
@@ -4675,11 +4834,11 @@
 
   /* Miniatures carry their own palette so each shows its theme whatever the app's. */
   .theme-mock {
-    --m-bg: #0a0a0b;
-    --m-panel: #151518;
-    --m-raised: #232327;
+    --m-bg: #131417;
+    --m-panel: #1a1b1f;
+    --m-raised: #282a2f;
     --m-line: #ffffff14;
-    --m-text: #868f97;
+    --m-text: #9aa2aa;
     --m-blue: #479ffa;
     --m-orange: #ffa16c;
     --m-node: #ffffff;

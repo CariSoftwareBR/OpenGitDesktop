@@ -1,28 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Archive,
-  ArrowLeft,
   Check,
   ChevronDown,
-  Clock,
   DownloadCloud,
-  FileDiff,
   FolderGit2,
   GitBranch,
   GitMerge,
-  GitPullRequest,
-  Workflow,
-  Inbox,
-  LayoutDashboard,
   Loader2,
+  PanelLeft,
   Pencil,
   Plus,
   RefreshCw,
-  Settings2,
   Trash2,
-  UploadCloud,
-  Users
+  UploadCloud
 } from 'lucide-react'
 import { basename, displayFolder } from '../lib/path'
 import DeleteBranchDialog from './DeleteBranchDialog'
@@ -30,13 +21,9 @@ import { sanitizeBranchInput, validateBranchName } from '../lib/branchName'
 import { useClickOutside } from '../lib/useClickOutside'
 import { useMenuKeyboard } from '../lib/useMenuKeyboard'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
-import { updateStatusLabel, useUpdateStatus } from '../lib/useUpdateStatus'
 import { useRepoStore } from '../store/repoStore'
-import { useGithubAuthStore } from '../store/githubAuthStore'
-import { pendingMessageCount, useInboxStore } from '../store/inboxStore'
 import ConfirmDialog, { PromptDialog } from './ConfirmDialog'
 import Github from './icons/Github'
-import { openSettings } from '../lib/openAiSettings'
 import { useT } from '../lib/i18n'
 import type { Messages } from '../../../shared/i18n'
 import PublishRepositoryDialog from './PublishRepositoryDialog'
@@ -658,97 +645,6 @@ function SyncCard({ compact }: { compact: boolean }): JSX.Element {
   )
 }
 
-function GithubUserCard({ compact }: { compact: boolean }): JSX.Element | null {
-  const user = useGithubAuthStore((s) => s.user)
-  const loadCurrentUser = useGithubAuthStore((s) => s.loadCurrentUser)
-  const t = useT().topBar
-
-  useEffect(() => {
-    void loadCurrentUser('github.com')
-  }, [loadCurrentUser])
-
-  if (!user) return null
-
-  const displayName = user.name?.trim() || user.login
-
-  // The photo leads: framed by a blue→green ring (the app's interaction and
-  // "connected" colors) that turns half a lap on hover. The panel-colored
-  // border between ring and photo keeps the two from bleeding together.
-  const avatar = (
-    <span className="relative z-10 size-11 shrink-0">
-      <span
-        className="absolute inset-0 rounded-full bg-[conic-gradient(from_200deg,var(--color-command-blue),var(--color-success-green),var(--color-command-blue))] opacity-80 transition-[transform,opacity] duration-700 ease-out group-hover/account:opacity-100 motion-safe:group-hover/account:rotate-180"
-        aria-hidden
-      />
-      <img
-        src={user.avatarUrl}
-        alt=""
-        className="absolute inset-[2px] size-10 rounded-full border-2 border-obsidian-panel bg-coal-raised object-cover"
-      />
-    </span>
-  )
-
-  if (compact) {
-    return (
-      <button
-        type="button"
-        className="group/account flex h-[46px] shrink-0 items-center rounded-pill transition-transform duration-100 active:scale-95"
-        onClick={() => openSettings('general')}
-        title={t.githubAccountTitle(displayName, user.login)}
-        aria-label={t.githubAccountAria(displayName)}
-      >
-        {avatar}
-      </button>
-    )
-  }
-
-  return (
-    <button
-      type="button"
-      className="group/account flex h-[46px] shrink-0 items-center text-left transition-transform duration-100 active:scale-[0.98]"
-      onClick={() => openSettings('general')}
-      title={t.githubAccountTitle(displayName, user.login)}
-      aria-label={t.githubAccountAria(displayName)}
-    >
-      {avatar}
-      {/* A name tag that starts from under the photo, so the photo seems to
-          sit on its end — one piece, not a picture beside a box. */}
-      <span className="-ml-[22px] flex h-9 min-w-0 flex-col justify-center gap-px rounded-r-pill border border-default-border/70 bg-coal-raised/60 pl-[30px] pr-4 leading-tight transition-[background-color,border-color] duration-200 group-hover/account:border-command-blue/40 group-hover/account:bg-hover-overlay">
-        <span className="max-w-40 truncate text-body font-semibold text-primary-text">{displayName}</span>
-        <span className="flex min-w-0 items-center gap-1 text-label font-normal text-tertiary-text transition-colors duration-200 group-hover/account:text-secondary-text">
-          <Github size={10} className="shrink-0" />
-          <span className="max-w-36 truncate">{user.login}</span>
-        </span>
-      </span>
-    </button>
-  )
-}
-
-// Only rendered — right after "Sobre" — while there's actually an update
-// to report; idle/checking/not-available/disabled/error stay invisible.
-function UpdateIconButton({ iconBtn }: { iconBtn: (active: boolean) => string }): JSX.Element | null {
-  const status = useUpdateStatus()
-  const setView = useRepoStore((s) => s.setView)
-
-  const label = updateStatusLabel(useT().about, status)
-  if (!label) return null
-
-  const ready = status.state === 'downloaded'
-
-  return (
-    <button
-      type="button"
-      className={`relative ${ready ? 'flex h-[42px] w-[42px] items-center justify-center rounded-md border border-command-blue bg-command-blue-soft text-command-blue transition-transform duration-100 active:scale-95' : iconBtn(false)} shrink-0`}
-      onClick={() => setView('about')}
-      title={label}
-      aria-label={label}
-    >
-      <DownloadCloud size={16} className={status.state === 'downloading' ? 'animate-pulse' : undefined} />
-      {ready && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-command-blue" aria-hidden />}
-    </button>
-  )
-}
-
 const MAX_BLOCKING_FILES_SHOWN = 8
 
 // Mounted once for the whole repo screen: any switch (menu, PR flow, post-merge
@@ -835,89 +731,38 @@ function WorktreeBlockedDialog(): JSX.Element {
   )
 }
 
-function TopBar(): JSX.Element {
-  const view = useRepoStore((s) => s.view)
-  const setView = useRepoStore((s) => s.setView)
-  const closeRepository = useRepoStore((s) => s.closeRepository)
-  const leaveView = useRepoStore((s) => s.leaveView)
+interface Props {
+  menuOpen: boolean
+  onToggleMenu: () => void
+}
+
+function TopBar({ menuOpen, onToggleMenu }: Props): JSX.Element {
   const t = useT().topBar
-  const messagesLabel = useT().inbox.title
-  const pendingMessages = useInboxStore(pendingMessageCount)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
-
-  const tabs: { id: typeof view; label: string; icon: typeof Inbox; count?: number }[] = [
-    { id: 'changes' as const, label: t.tabs.changes, icon: FileDiff },
-    { id: 'history' as const, label: t.tabs.history, icon: Clock },
-    { id: 'stash' as const, label: t.tabs.stash, icon: Archive },
-    { id: 'pullRequests' as const, label: t.tabs.pullRequests, icon: GitPullRequest },
-    { id: 'actions' as const, label: t.tabs.actions, icon: Workflow },
-    { id: 'collaborators' as const, label: t.tabs.collaborators, icon: Users },
-    { id: 'dashboard' as const, label: t.tabs.dashboard, icon: LayoutDashboard },
-    { id: 'messages' as const, label: messagesLabel, icon: Inbox, count: pendingMessages },
-    { id: 'settings' as const, label: t.tabs.settings, icon: Settings2 }
-  ]
-
-  const iconBtn = (active: boolean): string =>
-    active
-      ? 'flex h-[42px] w-[42px] items-center justify-center rounded-md border border-command-blue bg-command-blue-soft text-command-blue transition-transform duration-100 active:scale-95'
-      : 'flex h-[42px] w-[42px] items-center justify-center rounded-md border border-default-border bg-coal-raised text-secondary-text shadow-[var(--shadow-raised)] transition-[background-color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-95'
+  const menuLabel = menuOpen ? t.closeMenu : t.openMenu
 
   return (
     <>
-      <header className="flex items-center gap-2 overflow-x-auto bg-obsidian-panel px-3 pb-1.5 pt-2">
-        {/* Back, repo, branch and sync read as one cluster — the path from
-            "which project" to "what state it is in" — instead of loose tiles. */}
-        <div
-          className="flex h-[46px] shrink-0 items-stretch overflow-hidden rounded-md border border-default-border bg-coal-raised shadow-[var(--shadow-raised)]"
-          aria-label={t.repoBranchSync}
+      <header className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 pb-2 pt-3">
+        <button
+          type="button"
+          className="flex size-[46px] shrink-0 items-center justify-center rounded-full text-secondary-text transition-[background-color,color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-95"
+          onClick={onToggleMenu}
+          title={menuLabel}
+          aria-label={menuLabel}
+          aria-expanded={menuOpen}
         >
-          <button
-            type="button"
-            className="flex w-[46px] shrink-0 items-center justify-center text-secondary-text transition-[background-color,color] duration-100 hover:bg-hover-overlay hover:text-primary-text active:bg-primary-text/15 [&>svg]:transition-transform [&>svg]:duration-200 hover:[&>svg]:-translate-x-0.5"
-            onClick={() => leaveView(closeRepository)}
-            title={t.backToRecents}
-            aria-label={t.backToRecents}
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <span className="w-px self-stretch bg-default-border" aria-hidden />
+          <PanelLeft size={17} aria-hidden />
+        </button>
+        {/* Repo, branch and sync read as one cluster — the path from "which
+            project" to "what state it is in" — instead of loose tiles. */}
+        <div className="status-cluster" aria-label={t.repoBranchSync}>
           <RepoCard compact={narrow} />
-          <span className="w-px self-stretch bg-default-border" aria-hidden />
           <BranchCard compact={narrow} />
-          <span className="w-px self-stretch bg-default-border" aria-hidden />
           <SyncCard compact={narrow} />
           <UpstreamSyncCard compact={narrow} />
         </div>
-        <span className="min-w-2 flex-1" />
-        <GithubUserCard compact={narrow} />
-        <UpdateIconButton iconBtn={iconBtn} />
       </header>
-
-      <nav className="flex gap-1 overflow-x-auto border-b border-default-border bg-obsidian-panel px-3" aria-label={t.repoViews}>
-        {tabs.map((tab) => {
-          const Icon = tab.icon
-          const active = view === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setView(tab.id)}
-              title={tab.label}
-              aria-label={tab.count ? `${tab.label} (${tab.count})` : tab.label}
-              aria-current={active ? 'page' : undefined}
-              className={
-                active
-                  ? `tab-indicator flex shrink-0 items-center gap-1.5 ${narrow ? 'px-2.5' : 'px-3'} py-2.5 text-body font-medium text-primary-text [&>svg]:text-command-blue`
-                  : `tab-indicator group/tab flex shrink-0 items-center gap-1.5 ${narrow ? 'px-2.5' : 'px-3'} py-2.5 text-body text-secondary-text transition-colors duration-150 hover:text-primary-text`
-              }
-            >
-              <Icon size={14} aria-hidden />
-              {!narrow && tab.label}
-              {Boolean(tab.count) && <span className="count-badge is-attention">{tab.count}</span>}
-            </button>
-          )
-        })}
-      </nav>
       <SwitchBlockedDialog />
       <WorktreeBlockedDialog />
     </>
