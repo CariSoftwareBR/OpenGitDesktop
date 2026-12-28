@@ -69,7 +69,7 @@ src/
 └─ renderer/
    └─ src/
       ├─ views/       # Initial, Changes, History, Stashes, PullRequests, Collaborators, Dashboard, Messages, Settings, About, AiChat, Welcome
-      ├─ components/  # TopBar, DiffViewer, ConflictResolver, …
+      ├─ components/  # SideMenu, TopBar, DiffViewer, ConflictResolver, …
       ├─ store/       # estado global (zustand): repo, pull requests, colaboradores, sesión de GitHub, mensajes, configuración, IA
       └─ lib/         # github.ts (tipos y lectura de remotes; la API corre en src-tauri/src/github/), ai/ (providers, tools, commit message, skills/)
 ```

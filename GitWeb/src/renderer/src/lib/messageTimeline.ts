@@ -39,3 +39,16 @@ export function buildTimeline(notifications: GitHubNotification[], stars: Reposi
     (group) => group.items.length > 0
   )
 }
+
+/** The thread through the list: straight down between two messages, a curve into and out of each day. */
+export function linePath(points: { x: number; y: number }[]): string {
+  return points
+    .map((to, i) => {
+      if (i === 0) return `M${to.x} ${to.y}`
+      const from = points[i - 1]
+      if (from.x === to.x) return `V${to.y}`
+      const middle = (from.y + to.y) / 2
+      return `C${from.x} ${middle} ${to.x} ${middle} ${to.x} ${to.y}`
+    })
+    .join('')
+}

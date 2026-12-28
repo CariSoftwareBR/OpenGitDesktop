@@ -13,11 +13,11 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err)
 }
 
-const STATUS_LOOK: Record<DiagnosticStatus, { icon: typeof Info; tone: string; ring: string }> = {
-  ok: { icon: CheckCircle2, tone: 'text-success-green bg-success-green-soft', ring: '' },
-  info: { icon: Info, tone: 'text-command-blue bg-command-blue-soft', ring: '' },
-  warn: { icon: AlertTriangle, tone: 'text-warning-amber bg-warning-amber-soft', ring: 'shadow-[inset_3px_0_0_var(--color-warning-amber)]' },
-  error: { icon: XCircle, tone: 'text-danger-red bg-danger-red-soft', ring: 'shadow-[inset_3px_0_0_var(--color-danger-red)]' }
+const STATUS_LOOK: Record<DiagnosticStatus, { icon: typeof Info; tone: string }> = {
+  ok: { icon: CheckCircle2, tone: 'text-success-green bg-success-green-soft' },
+  info: { icon: Info, tone: 'text-command-blue bg-command-blue-soft' },
+  warn: { icon: AlertTriangle, tone: 'text-warning-amber bg-warning-amber-soft' },
+  error: { icon: XCircle, tone: 'text-danger-red bg-danger-red-soft' }
 }
 
 function CheckRow({
@@ -37,15 +37,15 @@ function CheckRow({
   const look = STATUS_LOOK[status]
   const Icon = look.icon
   return (
-    <li className={`settings-row flex items-start gap-3.5 ${look.ring}`}>
-      <span className={`flex size-[34px] shrink-0 items-center justify-center rounded-[10px] ${look.tone}`}>
+    <li className="settings-row flex items-start gap-3.5">
+      <span className={`flex size-[34px] shrink-0 items-center justify-center rounded-md ${look.tone}`}>
         <Icon size={16} aria-label={t.statusLabel[status]} />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-body font-semibold text-primary-text">{title}</span>
           {value && (
-            <span className="max-w-full truncate rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 font-mono text-label text-secondary-text" title={value}>
+            <span className="max-w-full truncate rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 font-mono text-meta text-secondary-text" title={value}>
               {value}
             </span>
           )}
@@ -61,7 +61,7 @@ function FixBox({ command, busy, onFix }: { command: string; busy: boolean; onFi
   const t = useT().settings.diagnostics
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-2">
-      <code className="min-w-0 flex-1 truncate rounded-md border border-default-border bg-midnight-base px-2.5 py-1.5 font-mono text-label text-primary-text" title={`${t.willRun}: ${command}`}>
+      <code className="min-w-0 flex-1 truncate rounded-md border border-default-border bg-midnight-base px-2.5 py-1.5 font-mono text-meta text-primary-text" title={`${t.willRun}: ${command}`}>
         <span className="mr-1.5 select-none text-tertiary-text">$</span>
         {command}
       </code>

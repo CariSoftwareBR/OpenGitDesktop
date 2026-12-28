@@ -41,11 +41,51 @@ function StatePill({ entry }: { entry: WorkflowEntry }): JSX.Element {
   return <span className={`pr-state ${toneOf(entry)}`}>{label}</span>
 }
 
-export function WorkflowList({ onSelect, onNew }: { onSelect: (path: string) => void; onNew: () => void }): JSX.Element {
+/** Why the list has nothing in it: still loading, failed, or no workflow yet. */
+export function WorkflowsNotice({ onNew }: { onNew: () => void }): JSX.Element {
+  const t = useT().actions
+  const workflows = useActionsStore((s) => s.workflows)
+  const error = useActionsStore((s) => s.workflowsError)
+  const loadWorkflows = useActionsStore((s) => s.loadWorkflows)
+
+  if (error && !workflows) {
+    return (
+      <EmptyState icon={CircleX} tone="danger" title={t.workflowsFailedTitle} hint={error}>
+        <button type="button" onClick={() => void loadWorkflows()} className="btn-secondary mt-3">
+          {t.retry}
+        </button>
+      </EmptyState>
+    )
+  }
+  if (!workflows) {
+    return (
+      <p className="flex items-center justify-center gap-2 text-caption text-tertiary-text">
+        <Loader2 size={14} className="animate-spin" aria-hidden /> {t.workflowsLoading}
+      </p>
+    )
+  }
+  return (
+    <EmptyState icon={FileCode2} tone="command" title={t.noWorkflowsTitle} hint={t.noWorkflowsHint}>
+      <button type="button" onClick={onNew} className="btn-secondary mt-3">
+        <Plus size={14} aria-hidden /> {t.newWorkflow}
+      </button>
+    </EmptyState>
+  )
+}
+
+export function WorkflowList({
+  onSelect,
+  onNew,
+  showNotice
+}: {
+  onSelect: (path: string) => void
+  onNew: () => void
+  /** False while the pane beside it shows the notice. */
+  showNotice: boolean
+}): JSX.Element {
   const t = useT().actions
   const workflows = useActionsStore((s) => s.workflows)
   const loading = useActionsStore((s) => s.workflowsLoading)
-  const error = useActionsStore((s) => s.workflowsError)
   const selected = useActionsStore((s) => s.selectedWorkflowPath)
   const loadWorkflows = useActionsStore((s) => s.loadWorkflows)
 
@@ -63,22 +103,12 @@ export function WorkflowList({ onSelect, onNew }: { onSelect: (path: string) => 
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {error && !workflows ? (
-          <EmptyState icon={CircleX} tone="danger" title={t.workflowsFailedTitle} hint={error} className="py-10">
-            <button type="button" onClick={() => void loadWorkflows()} className="btn-secondary mt-3">
-              {t.retry}
-            </button>
-          </EmptyState>
-        ) : !workflows ? (
-          <p className="flex items-center justify-center gap-2 py-10 text-caption text-tertiary-text">
-            <Loader2 size={14} className="animate-spin" aria-hidden /> {t.workflowsLoading}
-          </p>
-        ) : workflows.length === 0 ? (
-          <EmptyState icon={FileCode2} tone="command" title={t.noWorkflowsTitle} hint={t.noWorkflowsHint} className="py-10">
-            <button type="button" onClick={onNew} className="btn-secondary mt-3">
-              <Plus size={14} aria-hidden /> {t.newWorkflow}
-            </button>
-          </EmptyState>
+        {!workflows?.length ? (
+          showNotice && (
+            <div className="py-10">
+              <WorkflowsNotice onNew={onNew} />
+            </div>
+          )
         ) : (
           <ul className="flex flex-col gap-0.5">
             {workflows.map((entry) => (
@@ -366,7 +396,7 @@ function CodeArea({
   const bandsRef = useRef<HTMLDivElement>(null)
   const lineCount = value.split('\n').length
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-default-border bg-midnight-base font-mono text-[12.5px] focus-within:border-command-blue">
+    <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-default-border bg-midnight-base font-mono text-[13px] focus-within:border-command-blue">
       <div ref={gutterRef} className="shrink-0 overflow-hidden py-2 text-right" aria-hidden>
         {Array.from({ length: lineCount }, (_, i) => (
           <div

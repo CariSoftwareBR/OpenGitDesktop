@@ -22,7 +22,7 @@ const ptBR = {
   dropAria: (ref: string) => `Descartar stash ${ref}`,
   loadingContent: 'Carregando conteúdo…',
   noTextDiff: 'Este stash não tem diferenças de texto para mostrar.',
-  empty: 'Nenhuma stash salva.',
+  empty: 'Nenhum stash salvo.',
   popDialogTitle: 'Restaurar e remover stash?',
   popDialogMessage: (ref: string) =>
     `Restaurar "${ref}" na árvore de trabalho e apagar essa entrada do stash? Se houver conflito, o stash pode permanecer.`,

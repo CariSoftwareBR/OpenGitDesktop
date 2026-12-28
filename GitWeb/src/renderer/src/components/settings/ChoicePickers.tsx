@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Check, Monitor } from 'lucide-react'
 import { GitinFace } from '../Gitin'
 import { useT } from '../../lib/i18n'
+import { PULL_REQUEST_LAYOUTS, type PullRequestLayout } from '../../lib/pullRequestList'
 import { GITIN_LOOKS, type ColorSchemePreference, type GitinLook } from '../../../../shared/settings'
 import { LOCALE_NATIVE_NAMES, SUPPORTED_LOCALES, type LanguagePreference } from '../../../../shared/i18n/locales'
 
@@ -84,6 +85,62 @@ export function ThemePicker({
             <span className="text-body font-medium text-primary-text">{option.label}</span>
             <TileCheck />
           </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Each layout of the Pull Requests list in miniature: what leads the rows, and the text as bars. */
+const LAYOUT_MOCKS: Record<PullRequestLayout, JSX.Element> = {
+  tree: (
+    <>
+      <path d="M 22 15 V 68 Q 22 74 28 74 H 34 M 22 24 Q 22 32 28 32 H 34 M 38 36 V 47 Q 38 53 44 53 H 50" className="plm-line" />
+      <circle cx="22" cy="12" r="3" className="plm-trunk" />
+      <circle cx="38" cy="32" r="4" className="plm-open" />
+      <circle cx="54" cy="53" r="4" className="plm-open" />
+      <circle cx="38" cy="74" r="4" className="plm-open" />
+      <path d="M 50 32 H 122 M 66 53 H 132 M 50 74 H 108" className="plm-title" />
+    </>
+  ),
+  plain: (
+    <>
+      <circle cx="26" cy="19" r="7" className="plm-face" />
+      <circle cx="26" cy="45" r="7" className="plm-face" />
+      <circle cx="26" cy="71" r="7" className="plm-face" />
+      <circle cx="32" cy="25" r="3.5" className="plm-open" />
+      <circle cx="32" cy="51" r="3.5" className="plm-open" />
+      <circle cx="32" cy="77" r="3.5" className="plm-open" />
+      <path d="M 46 16 H 124 M 46 42 H 110 M 46 68 H 130" className="plm-title" />
+      <path d="M 46 24 H 82 M 46 50 H 92 M 46 76 H 78" className="plm-meta" />
+    </>
+  ),
+  grouped: (
+    <>
+      <path d="M 20 13 H 42 M 20 58 H 58" className="plm-meta" />
+      <circle cx="24" cy="27" r="3.5" className="plm-open" />
+      <circle cx="24" cy="42" r="3.5" className="plm-open" />
+      <circle cx="24" cy="74" r="3.5" className="plm-open" />
+      <path d="M 36 27 H 116 M 36 42 H 100 M 36 74 H 124" className="plm-title" />
+    </>
+  )
+}
+
+/** How the Pull Requests list is drawn. */
+export function PullRequestLayoutPicker({ value, onChange }: { value: PullRequestLayout; onChange: (value: PullRequestLayout) => void }): JSX.Element {
+  const t = useT().settings.appearance
+  return (
+    <div role="radiogroup" aria-label={t.prLayout} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {PULL_REQUEST_LAYOUTS.map((option) => (
+        <button key={option} type="button" role="radio" aria-checked={value === option} onClick={() => onChange(option)} className="choice-tile">
+          <svg viewBox="0 0 144 90" className="pr-layout-mock" aria-hidden>
+            {LAYOUT_MOCKS[option]}
+          </svg>
+          <span className="flex items-center justify-between gap-2 px-1 pt-2.5">
+            <span className="text-body font-medium text-primary-text">{t.prLayouts[option].name}</span>
+            <TileCheck />
+          </span>
+          <span className="px-1 pt-0.5 text-caption text-secondary-text">{t.prLayouts[option].hint}</span>
         </button>
       ))}
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
+import { leaveCopy } from './leaveCopy'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -31,6 +32,13 @@ export function useFocusTrap(
   useLayoutEffect(() => {
     onEscapeRef.current = onEscape
   })
+
+  // Layout, so the copy is there in the same frame the dialog is gone.
+  useLayoutEffect(() => {
+    const scrim = active ? containerRef.current?.closest<HTMLElement>('.bg-modal-scrim') : null
+    if (!scrim) return
+    return () => leaveCopy(scrim, 150)
+  }, [active, containerRef])
 
   useEffect(() => {
     if (!active) return

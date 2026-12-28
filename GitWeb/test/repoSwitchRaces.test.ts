@@ -101,7 +101,10 @@ describe('openRepository', () => {
     status.mockReturnValueOnce(slow.promise)
     const opening = useRepoStore.getState().openRepository('/big')
     await vi.waitFor(() => expect(useRepoStore.getState().currentRepoPath).toBe('/big'))
+    useRepoStore.setState({ view: 'messages' })
     useRepoStore.getState().closeRepository()
+    // Going back lands on the recent repositories, whatever was open.
+    expect(useRepoStore.getState().view).toBe('changes')
     slow.resolve(repoStatus('main', null))
     await opening
     expect(useRepoStore.getState().isBusy).toBe(false)

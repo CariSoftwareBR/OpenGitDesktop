@@ -13,6 +13,9 @@ const ptBR = {
   resizeAiChat: 'Redimensionar chat de IA',
   aiChat: 'Chat de IA',
   openAiChat: 'Conversar com o Gitin',
+  translate: 'Traduzir com a IA',
+  showOriginal: 'Ver o original',
+  translatedByAi: 'traduzido pela IA',
   // Gitin (said "guitin"), the assistant: friendly, warm and welcoming, like a friend at your side.
   gitin: {
     name: 'Gitin',
@@ -47,6 +50,9 @@ const en: M = {
   resizeAiChat: 'Resize AI chat',
   aiChat: 'AI chat',
   openAiChat: 'Talk to Gitin',
+  translate: 'Translate with AI',
+  showOriginal: 'See the original',
+  translatedByAi: 'translated by AI',
   gitin: {
     name: 'Gitin',
     hello: (hour) =>
@@ -78,6 +84,9 @@ const es: M = {
   resizeAiChat: 'Redimensionar chat de IA',
   aiChat: 'Chat de IA',
   openAiChat: 'Hablar con Gitin',
+  translate: 'Traducir con la IA',
+  showOriginal: 'Ver el original',
+  translatedByAi: 'traducido por la IA',
   gitin: {
     name: 'Gitin',
     hello: (hour) =>

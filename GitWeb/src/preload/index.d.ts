@@ -85,6 +85,7 @@ import type {
   PublishRepositoryResult,
   AddCollaboratorResult,
   GitHubNotification,
+  NotificationMessage,
   GitHubUserSearchResult,
   GitHubUserSuggestion,
   ReceivedInvitation,
@@ -284,6 +285,7 @@ export interface Api {
     declineInvitation: (host: string, invitationId: number) => Promise<void>
     /** Unread GitHub notifications; null when not signed in on that host. */
     getNotifications: (host: string) => Promise<GitHubNotification[] | null>
+    getNotificationMessage: (host: string, threadId: string) => Promise<NotificationMessage | null>
     markNotificationRead: (host: string, threadId: string) => Promise<void>
     markAllNotificationsRead: (host: string, lastReadAt: string) => Promise<void>
     /** Recent stars on this account's repositories; null when not signed in on that host. */

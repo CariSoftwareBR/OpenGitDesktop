@@ -41,7 +41,7 @@ import { readConflictedFile } from '../lib/conflicts'
 import { displayFolder, isInsidePath, joinPath, pathKey } from '../lib/path'
 import { extractHunkPatch, parseFileDiff } from '../../../shared/patch'
 
-type ViewName = 'changes' | 'history' | 'stash' | 'pullRequests' | 'actions' | 'collaborators' | 'dashboard' | 'messages' | 'settings' | 'about'
+export type ViewName = 'changes' | 'history' | 'stash' | 'pullRequests' | 'actions' | 'collaborators' | 'dashboard' | 'messages' | 'settings' | 'about'
 
 interface SelectedFile {
   path: string
@@ -657,6 +657,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       // finally only clears isBusy for the current generation.
       isBusy: false,
       currentRepoPath: null,
+      // Messages and Settings also open without a repository: left as they are, they would cover the recent ones.
+      view: 'changes',
       status: null,
       branches: [],
       remoteBranches: [],

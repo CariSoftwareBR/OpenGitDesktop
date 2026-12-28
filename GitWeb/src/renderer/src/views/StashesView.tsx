@@ -68,11 +68,10 @@ function StashesView(): JSX.Element {
   }
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-8 py-10">
-      <header className="flex items-center justify-between gap-4">
+    <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-8 pb-24 pt-6">
+      <header className="flex items-start justify-between gap-4">
         <h1 className="flex items-center gap-2.5 text-headline font-semibold text-primary-text">
-          <Archive size={20} aria-hidden />
           Stash
           {stashes.length > 0 && <span className="count-badge">{stashes.length}</span>}
         </h1>

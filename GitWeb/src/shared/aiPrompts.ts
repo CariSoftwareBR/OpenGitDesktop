@@ -32,6 +32,10 @@ export function workflowCommentsLanguageInstruction(language: AiLanguage): strin
   return `Write any comments in the YAML in ${LANGUAGE_NAME[language]}.`
 }
 
+export function translationLanguageInstruction(language: AiLanguage): string {
+  return `Translate it into ${LANGUAGE_NAME[language]}.`
+}
+
 export function conflictSummaryLanguageInstruction(language: AiLanguage): string {
   return `Write "summary" in ${LANGUAGE_NAME[language]}.`
 }
@@ -1366,7 +1370,7 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       proposeFix: 'Propose fix',
       preparingFix: 'Preparing fix…',
       generateCommitTitle: 'Generate commit message from staged diff with the agent',
-      generateCommit: 'Generate with Agent',
+      generateCommit: 'Generate message',
       generatingCommit: 'Generating…',
       explainDiff: 'Explain diff',
       explainDiffAria: (path) => `Explain the diff for ${path}`,
@@ -1453,7 +1457,7 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
       proposeFix: 'Proponer corrección',
       preparingFix: 'Preparando corrección…',
       generateCommitTitle: 'Generar el mensaje con el agente a partir del diff en stage',
-      generateCommit: 'Generar con Agente',
+      generateCommit: 'Generar mensaje',
       generatingCommit: 'Generando…',
       explainDiff: 'Explicar diff',
       explainDiffAria: (path) => `Explicar el diff de ${path}`,
@@ -1539,7 +1543,7 @@ export function aiUiStrings(language: AiLanguage): AiUiStrings {
     proposeFix: 'Propor correção',
     preparingFix: 'Preparando correção…',
     generateCommitTitle: 'Gerar a mensagem com o agente a partir do diff staged',
-    generateCommit: 'Gerar com Agente',
+    generateCommit: 'Gerar mensagem',
     generatingCommit: 'Gerando…',
     explainDiff: 'Explicar diff',
     explainDiffAria: (path) => `Explicar o diff de ${path}`,

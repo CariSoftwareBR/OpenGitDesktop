@@ -26,8 +26,9 @@ interface Tip {
 interface Position {
   left: number
   top: number
-  placement: 'top' | 'bottom'
-  arrowX: number
+  placement: 'top' | 'bottom' | 'right'
+  /** Along the edge that faces the control. */
+  arrow: number
 }
 
 function findTarget(node: EventTarget | null): Element | null {
@@ -190,18 +191,25 @@ export default function TooltipLayer(): JSX.Element | null {
   }, [tooltipId])
 
   // Above the control when there's room, below otherwise (the header row);
-  // slid sideways to stay on screen, with the arrow still on the control.
+  // slid sideways to stay on screen, with the arrow still on the control. The
+  // side menu's items ask for the right side: above, it would cover the next one.
   useLayoutEffect(() => {
     const node = tipRef.current
     if (!tip || !node) return
     const target = tip.target.getBoundingClientRect()
     const { width, height } = node.getBoundingClientRect()
+    if (tip.target.getAttribute('data-tooltip-side') === 'right') {
+      const middle = target.top + target.height / 2
+      const top = Math.min(Math.max(middle - height / 2, VIEWPORT_MARGIN), window.innerHeight - height - VIEWPORT_MARGIN)
+      setPos({ left: target.right + GAP, top, placement: 'right', arrow: middle - top })
+      return
+    }
     const placement = target.top - GAP - height >= VIEWPORT_MARGIN ? 'top' : 'bottom'
     const top = placement === 'top' ? target.top - GAP - height : target.bottom + GAP
     const center = target.left + target.width / 2
     const left = Math.min(Math.max(center - width / 2, VIEWPORT_MARGIN), window.innerWidth - width - VIEWPORT_MARGIN)
-    const arrowX = Math.min(Math.max(center - left, 10), width - 10)
-    setPos({ left, top, placement, arrowX })
+    const arrow = Math.min(Math.max(center - left, 10), width - 10)
+    setPos({ left, top, placement, arrow })
   }, [tip])
 
   if (!tip) return null
@@ -228,9 +236,9 @@ export default function TooltipLayer(): JSX.Element | null {
         <span
           aria-hidden
           className={`absolute size-2 rotate-45 border-default-border bg-coal-raised ${
-            pos.placement === 'top' ? '-bottom-[5px] border-b border-r' : '-top-[5px] border-l border-t'
+            { top: '-bottom-[5px] border-b border-r', bottom: '-top-[5px] border-l border-t', right: '-left-[5px] border-b border-l' }[pos.placement]
           }`}
-          style={{ left: pos.arrowX - 4 }}
+          style={pos.placement === 'right' ? { top: pos.arrow - 4 } : { left: pos.arrow - 4 }}
         />
       )}
     </div>,

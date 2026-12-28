@@ -43,7 +43,7 @@ function Avatar({ name, size = 22 }: { name: string; size?: number }): JSX.Eleme
   return (
     <span
       aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+      className="flex shrink-0 items-center justify-center rounded-full text-meta font-semibold"
       style={{
         width: size,
         height: size,
@@ -86,7 +86,7 @@ function ShowInHistoryButton({ hash }: { hash: string }): JSX.Element {
       onClick={() => void focus(hash)}
       title={t.openInHistory}
       aria-label={t.openInHistory}
-      className="hit-area shrink-0 rounded-sm p-1 text-tertiary-text opacity-0 transition-opacity duration-100 group-hover/vrow:opacity-100 hover:bg-hover-overlay hover:text-command-blue focus-visible:opacity-100"
+      className="hit-area shrink-0 rounded-sm p-1 text-tertiary-text opacity-0 transition-opacity duration-100 group-hover/vrow:opacity-100 touch:opacity-100 hover:bg-hover-overlay hover:text-command-blue focus-visible:opacity-100"
     >
       <LocateFixed size={13} aria-hidden />
     </button>
@@ -122,7 +122,7 @@ function CommitRow({
           </span>
           <span className="hidden shrink-0 font-mono @[24rem]:inline">{commit.shortHash}</span>
           {local && (
-            <span className="ml-0.5 shrink-0 rounded-pill bg-attention-orange-soft px-1.5 text-[10px] text-attention-orange" title={t.localOnly}>
+            <span className="ml-0.5 shrink-0 rounded-sm bg-attention-orange-soft px-1.5 text-meta text-attention-orange" title={t.localOnly}>
               local
             </span>
           )}
@@ -207,7 +207,7 @@ function CommitCard({ visual }: { visual: Extract<ToolVisual, { kind: 'commit' }
                 key={f.path}
                 className={`flex min-w-0 items-center gap-2 rounded-sm px-1.5 py-0.5 ${f.path === visual.focusPath ? 'bg-command-blue-soft' : ''}`}
               >
-                <span className="w-3 shrink-0 text-center font-mono text-[10px] text-tertiary-text">{f.status[0]}</span>
+                <span className="w-3 shrink-0 text-center font-mono text-meta text-tertiary-text">{f.status[0]}</span>
                 <FileCode2 size={12} className="shrink-0 text-tertiary-text" aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-caption text-primary-text" title={f.path}>
                   {f.path}
@@ -252,31 +252,31 @@ function ReposCard({ visual }: { visual: Extract<ToolVisual, { kind: 'repos' }> 
                 </p>
               ) : (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1 text-meta">
-                  <span className="flex max-w-[9rem] items-center gap-1 rounded-pill border border-default-border px-1.5 text-secondary-text">
+                  <span className="flex max-w-[9rem] items-center gap-1 rounded-sm border border-default-border px-1.5 text-secondary-text">
                     <GitBranch size={10} className="shrink-0" aria-hidden />
                     <span className="truncate">{r.branch ?? t.noBranch}</span>
                   </span>
                   {r.ahead > 0 && (
-                    <span className="flex items-center rounded-pill bg-command-blue-soft px-1.5 text-command-blue" title={t.aheadTitle(r.ahead)}>
+                    <span className="flex items-center rounded-sm bg-command-blue-soft px-1.5 text-command-blue" title={t.aheadTitle(r.ahead)}>
                       <ArrowUp size={10} aria-hidden />
                       {r.ahead}
                     </span>
                   )}
                   {r.behind > 0 && (
-                    <span className="flex items-center rounded-pill bg-command-blue-soft px-1.5 text-command-blue" title={t.behindTitle(r.behind)}>
+                    <span className="flex items-center rounded-sm bg-command-blue-soft px-1.5 text-command-blue" title={t.behindTitle(r.behind)}>
                       <ArrowDown size={10} aria-hidden />
                       {r.behind}
                     </span>
                   )}
                   {r.incoming && (
-                    <span className="flex items-center gap-0.5 rounded-pill bg-command-blue-soft px-1.5 text-command-blue">
+                    <span className="flex items-center gap-0.5 rounded-sm bg-command-blue-soft px-1.5 text-command-blue">
                       <Cloud size={10} aria-hidden /> {t.incoming}
                     </span>
                   )}
                   {r.dirty > 0 ? (
-                    <span className="rounded-pill bg-attention-orange-soft px-1.5 text-attention-orange">{t.dirty(r.dirty)}</span>
+                    <span className="rounded-sm bg-attention-orange-soft px-1.5 text-attention-orange">{t.dirty(r.dirty)}</span>
                   ) : (
-                    !r.incoming && r.behind === 0 && <span className="rounded-pill bg-success-green-soft px-1.5 text-success-green">{t.clean}</span>
+                    !r.incoming && r.behind === 0 && <span className="rounded-sm bg-success-green-soft px-1.5 text-success-green">{t.clean}</span>
                   )}
                 </div>
               )}
@@ -312,7 +312,7 @@ function PrStatusCard({ visual }: { visual: Extract<ToolVisual, { kind: 'prStatu
   return (
     <Frame className="p-3">
       <div className="flex min-w-0 items-start gap-2">
-        <span className={`shrink-0 rounded-pill px-2 py-0.5 text-meta font-medium ${stateTone}`}>{t.prState[state] ?? state}</span>
+        <span className={`shrink-0 rounded-sm px-2 py-0.5 text-meta font-medium ${stateTone}`}>{t.prState[state] ?? state}</span>
         <span className="min-w-0 flex-1 text-caption font-medium text-primary-text [overflow-wrap:anywhere]">
           #{pr.number} {pr.title}
         </span>
@@ -345,7 +345,7 @@ function PrStatusCard({ visual }: { visual: Extract<ToolVisual, { kind: 'prStatu
                     <XCircle size={13} className="shrink-0 text-danger-red" aria-hidden />
                   )}
                   <span className="min-w-0 flex-1 truncate text-primary-text">{c.name}</span>
-                  {required.has(c.name) && <span className="shrink-0 text-[10px] text-tertiary-text">{t.required}</span>}
+                  {required.has(c.name) && <span className="shrink-0 text-meta text-tertiary-text">{t.required}</span>}
                 </li>
               )
             })}
@@ -361,7 +361,7 @@ function PrStatusCard({ visual }: { visual: Extract<ToolVisual, { kind: 'prStatu
         {reviews.slice(0, 6).map((r) => (
           <span
             key={r.authorLogin}
-            className={`flex items-center gap-1 rounded-pill border px-1.5 text-meta ${
+            className={`flex items-center gap-1 rounded-sm border px-1.5 text-meta ${
               r.state === 'APPROVED'
                 ? 'border-success-green/40 text-success-green'
                 : r.state === 'CHANGES_REQUESTED'
@@ -400,7 +400,7 @@ function FlowCard({ visual }: { visual: Extract<ToolVisual, { kind: 'flow' }> })
       {/* Stacked (source ↓ target) in a narrow chat, side by side when there is room. */}
       <div className="flex min-w-0 flex-col items-start gap-1 text-caption @[26rem]:flex-row @[26rem]:items-center @[26rem]:gap-1.5">
         <span
-          className="flex min-w-0 max-w-full items-center gap-1 rounded-pill border border-[var(--graph-1)] px-2 py-0.5 text-[var(--graph-1)] @[26rem]:max-w-[45%]"
+          className="flex min-w-0 max-w-full items-center gap-1 rounded-sm border border-[var(--graph-1)] px-2 py-0.5 text-[var(--graph-1)] @[26rem]:max-w-[45%]"
           title={visual.source}
         >
           <GitBranch size={11} className="shrink-0" aria-hidden />
@@ -408,7 +408,7 @@ function FlowCard({ visual }: { visual: Extract<ToolVisual, { kind: 'flow' }> })
         </span>
         <ArrowRight size={13} className="ml-2.5 shrink-0 rotate-90 text-tertiary-text @[26rem]:ml-0 @[26rem]:rotate-0" aria-hidden />
         <span
-          className="flex min-w-0 max-w-full items-center gap-1 rounded-pill bg-command-blue px-2 py-0.5 text-on-command @[26rem]:max-w-[45%]"
+          className="flex min-w-0 max-w-full items-center gap-1 rounded-sm bg-command-blue px-2 py-0.5 text-on-command @[26rem]:max-w-[45%]"
           title={visual.target}
         >
           {visual.newBranch ? <Cloud size={11} className="shrink-0" aria-hidden /> : <GitBranch size={11} className="shrink-0" aria-hidden />}
@@ -562,7 +562,7 @@ export function RebasePlanPicture({ before, steps }: { before: CommitSummary[]; 
               const action = actionOf.get(c.hash) ?? 'pick'
               return (
                 <li key={c.hash} className="flex min-w-0 items-center gap-1.5 text-caption">
-                  <span className={`shrink-0 rounded-pill border px-1.5 text-[10px] ${ACTION_TONE[action]}`} title={t.actionLabel[action]}>
+                  <span className={`shrink-0 rounded-sm border px-1.5 text-meta ${ACTION_TONE[action]}`} title={t.actionLabel[action]}>
                     {t.actionShort[action]}
                   </span>
                   <span className={`min-w-0 truncate ${action === 'drop' ? 'text-tertiary-text line-through' : 'text-primary-text'}`} title={c.summary}>

@@ -12,9 +12,10 @@ use serde_json::{json, Map, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-use super::client::{ApiError, ApiResult, GitHub};
+use super::client::{parse, ApiError, ApiResult, GitHub};
 use crate::js;
 use crate::error::AppResult;
+use crate::http::is_same_origin;
 use crate::msg;
 
 /// Runs `read` with the stored token. None means there is no working
@@ -116,6 +117,7 @@ struct ApiSubject {
     #[serde(rename = "type")]
     kind: String,
     url: Option<String>,
+    latest_comment_url: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -194,6 +196,64 @@ pub async fn get_notifications(gh: &GitHub) -> AppResult<Option<Vec<GitHubNotifi
             .collect())
     })
     .await
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ApiAuthor {
+    login: String,
+    avatar_url: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ApiCommitText {
+    message: String,
+}
+
+/// What a subject's address answers with: an issue, a pull request, a comment, a release or a commit.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ApiMessage {
+    /// Issues, pull requests and comments.
+    user: Option<ApiAuthor>,
+    /// Releases and commits.
+    author: Option<ApiAuthor>,
+    body: Option<String>,
+    commit: Option<ApiCommitText>,
+    html_url: Option<String>,
+}
+
+/// What was written in the subject of a notification, and by whom.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct NotificationMessage {
+    /// GitHub can leave this out, for instance when the account was deleted.
+    pub author: Option<String>,
+    pub avatar_url: Option<String>,
+    /// Markdown, as it was written.
+    pub text: String,
+    /// The page of the message itself, such as the comment.
+    pub html_url: Option<String>,
+}
+
+/// The message behind a notification: the latest comment, or the description
+/// when a review was asked for or nobody commented yet. None when GitHub gives
+/// no address for it (discussions, CI).
+pub async fn get_notification_message(gh: &GitHub, thread_id: &str) -> AppResult<Option<NotificationMessage>> {
+    let token = gh.require_token().await?;
+    let thread: ApiNotification = gh.get(format!("/notifications/threads/{}", js::encode_uri_component(thread_id)), &token).await?;
+    let (subject, latest) = (thread.subject.url, thread.subject.latest_comment_url);
+    let address = if thread.reason == "review_requested" { subject.or(latest) } else { latest.or(subject) };
+    // The token rides along, so only an address on the API host asked for is followed.
+    let base = gh.rest_base()?;
+    let Some(url) = address.filter(|url| is_same_origin(url, &base)) else { return Ok(None) };
+    let message: ApiMessage = parse(gh.send(Method::GET, &url, &token, None, None).await?.0)?;
+    let author = message.user.or(message.author).filter(|author| !author.login.is_empty());
+    let (author, avatar_url) = author.map_or((None, None), |author| (Some(author.login), author.avatar_url));
+    let text = message.body.or(message.commit.map(|commit| commit.message)).unwrap_or_default();
+    Ok(Some(NotificationMessage { author, avatar_url, text, html_url: message.html_url }))
 }
 
 pub async fn mark_notification_read(gh: &GitHub, thread_id: &str) -> AppResult<()> {

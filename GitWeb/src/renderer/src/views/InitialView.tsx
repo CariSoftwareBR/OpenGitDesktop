@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import CreateRepositoryDialog from '../components/CreateRepositoryDialog'
 import {
   AlertCircle,
@@ -12,18 +12,14 @@ import {
   Folder,
   FolderInput,
   GitBranch,
-  GitCommitHorizontal,
   Pencil,
   CloudOff,
   Server,
   DownloadCloud,
   FolderOpen,
   FolderPlus,
-  Inbox,
-  Info,
   Loader2,
   Search,
-  Settings2,
   Trash2,
   X,
   type LucideIcon
@@ -31,7 +27,6 @@ import {
 import Github from '../components/icons/Github'
 import { useRepoStore } from '../store/repoStore'
 import { useGithubAuthStore } from '../store/githubAuthStore'
-import { pendingMessageCount, useInboxStore } from '../store/inboxStore'
 import GithubLoginModal from '../components/GithubLoginModal'
 import RepoPickerModal from '../components/RepoPickerModal'
 import CloneModal from '../components/CloneModal'
@@ -51,8 +46,8 @@ import type {
 import type { Messages } from '../../../shared/i18n'
 import { useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
-import RepoLane, { LaneMark } from '../components/RepoLane'
-import BenchPulse, { WINDOW_DAYS } from '../components/BenchPulse'
+import RepoLane from '../components/RepoLane'
+import HoverGlass from '../components/HoverGlass'
 import ProgressBar from '../components/ProgressBar'
 
 type InitialMessages = Messages['initial']
@@ -90,15 +85,23 @@ function FetchCheckBadge({ check }: { check?: RepoUpdateStatus }): JSX.Element |
   }
 }
 
-/** The header summary's dot colours, for one repo: the same legend, reused. */
-function railTone(check?: RepoUpdateStatus): string {
-  if (!check || check.state === 'checking') return 'bg-tertiary-text/50'
-  if (check.state === 'failed') return 'bg-danger-red'
-  if (check.state === 'diverged') return 'bg-warning-amber'
-  if (check.state === 'behind') return 'bg-attention-orange'
-  if (check.localChanges > 0) return 'bg-command-blue'
-  if (check.state === 'upToDate') return 'bg-success-green'
-  return 'bg-tertiary-text/50'
+type RepoState = 'behind' | 'diverged' | 'changes' | 'failed' | 'ok'
+
+/** What a repository is waiting for: the summary counts these, and pressing one points out its repositories. */
+function repoStates(check?: RepoUpdateStatus): RepoState[] {
+  if (!check) return []
+  const states: RepoState[] = []
+  if (check.state === 'behind' || check.state === 'diverged' || check.state === 'failed') states.push(check.state)
+  if (check.state !== 'checking' && check.localChanges > 0) states.push('changes')
+  else if (check.state === 'upToDate') states.push('ok')
+  return states
+}
+
+/** The light on a highlighted repository's pane: the first thing it is waiting for. */
+function repoTone(check?: RepoUpdateStatus): RepoState | 'idle' {
+  const first = repoStates(check)[0]
+  if (check && check.ahead > 0 && (!first || first === 'ok')) return 'changes'
+  return first ?? 'idle'
 }
 
 interface StatusChip {
@@ -106,8 +109,8 @@ interface StatusChip {
   value: string
   /** Full sentence, shown on hover and to screen readers. */
   title: string
+  tone: string
 }
-
 
 /**
  * Per-repo status as icon + number only. Words here repeat on every card and
@@ -124,13 +127,15 @@ function repoStatusChips(t: InitialMessages, check: RepoUpdateStatus): StatusChi
     chips.push({
       icon: GitBranch,
       value: `↑${check.localDefaultAhead} ↓${check.localDefaultBehind}`,
-      title: t.chipDiverged(def, commits(check.localDefaultAhead), commits(check.localDefaultBehind))
+      title: t.chipDiverged(def, commits(check.localDefaultAhead), commits(check.localDefaultBehind)),
+      tone: 'text-warning-amber'
     })
   } else if (check.state === 'behind') {
     chips.push({
       icon: ArrowDown,
       value: String(check.behindDefault),
-      title: t.chipBehind(commits(check.behindDefault), def)
+      title: t.chipBehind(commits(check.behindDefault), def),
+      tone: 'text-attention-orange'
     })
     // On another branch the headline number is not what a pull would fix, so
     // the local default branch gets its own chip.
@@ -138,7 +143,8 @@ function repoStatusChips(t: InitialMessages, check: RepoUpdateStatus): StatusChi
       chips.push({
         icon: GitBranch,
         value: String(check.localDefaultBehind),
-        title: t.chipLocalDefaultBehind(def, commits(check.localDefaultBehind))
+        title: t.chipLocalDefaultBehind(def, commits(check.localDefaultBehind)),
+        tone: 'text-attention-orange'
       })
     } else if (!check.hasLocalDefault) {
       // No local default branch means no checkbox and no batch update for this
@@ -147,7 +153,8 @@ function repoStatusChips(t: InitialMessages, check: RepoUpdateStatus): StatusChi
       chips.push({
         icon: GitBranch,
         value: t.chipNoLocalDefault(def),
-        title: t.chipNoLocalDefaultTitle(def)
+        title: t.chipNoLocalDefaultTitle(def),
+        tone: 'text-attention-orange'
       })
     }
   }
@@ -156,14 +163,16 @@ function repoStatusChips(t: InitialMessages, check: RepoUpdateStatus): StatusChi
     chips.push({
       icon: ArrowUp,
       value: String(check.ahead),
-      title: t.chipAhead(commits(check.ahead))
+      title: t.chipAhead(commits(check.ahead)),
+      tone: 'text-command-blue'
     })
   }
   if (check.localChanges > 0) {
     chips.push({
       icon: Pencil,
       value: String(check.localChanges),
-      title: t.chipLocalChanges(check.localChanges)
+      title: t.chipLocalChanges(check.localChanges),
+      tone: 'text-secondary-text'
     })
   }
 
@@ -251,8 +260,6 @@ const OWNER_READ_CONCURRENCY = 4
 const OWNER_FLUSH_MS = 250
 
 function InitialView(): JSX.Element {
-  const pendingMessages = useInboxStore(pendingMessageCount)
-  const messagesLabel = useT().inbox.title
   const recentRepos = useRepoStore((s) => s.recentRepos)
   const recentRepoChecks = useRepoStore((s) => s.recentRepoChecks)
   const selectedRepoPaths = useRepoStore((s) => s.selectedRepoPaths)
@@ -280,7 +287,6 @@ function InitialView(): JSX.Element {
   const pullRecentRepo = useRepoStore((s) => s.pullRecentRepo)
   const clearError = useRepoStore((s) => s.clearError)
   const setError = useRepoStore((s) => s.setError)
-  const setView = useRepoStore((s) => s.setView)
   const messages = useT()
   const t = messages.initial
   const locale = useLocale()
@@ -416,9 +422,6 @@ function InitialView(): JSX.Element {
   const selectedCount = selectedRepoPaths.filter(canUpdate).length
   const allUpdatableSelected = updatablePaths.length > 0 && selectedCount === updatablePaths.length
   const batchSummary = summarizeBatch(t, batchUpdateResults)
-  // Kept visible during and after a run: `canFastForward` flips to false as
-  // repos get updated, and the column vanishing mid-run would shift the layout.
-  const showSelection = updatablePaths.length > 0 || isBatchUpdating || batchSummary !== null
 
   const reposByGroup = new Map<string, RecentRepository[]>()
   const ungrouped: RecentRepository[] = []
@@ -480,11 +483,7 @@ function InitialView(): JSX.Element {
 
   // One line that says how the whole bench is doing, before any row is read.
   const summary = (() => {
-    let behind = 0
-    let diverged = 0
-    let changes = 0
-    let ok = 0
-    let failed = 0
+    const counts: Record<RepoState, number> = { behind: 0, diverged: 0, changes: 0, failed: 0, ok: 0 }
     let checking = false
     // A row that only has its local answer counts half: the remote one is still coming.
     let progress = 0
@@ -496,14 +495,13 @@ function InitialView(): JSX.Element {
       if (!check || check.state === 'checking' || check.refreshing) checking = true
       if (!check || check.state === 'checking') continue
       progress += check.refreshing ? 0.5 : 1
-      if (check.state === 'behind') behind++
-      else if (check.state === 'diverged') diverged++
-      else if (check.state === 'failed') failed++
-      if (check.localChanges > 0) changes++
-      else if (check.state === 'upToDate') ok++
+      for (const state of repoStates(check)) counts[state]++
     }
-    return { behind, diverged, changes, ok, failed, checking, progress, total }
+    return { counts, checking, progress, total }
   })()
+  const [pressedState, setPressedState] = useState<RepoState | null>(null)
+  // The last one of a kind can be solved while it is pressed.
+  const pointedState = pressedState !== null && summary.counts[pressedState] > 0 ? pressedState : null
 
   // When the check ends the bar stays a moment, full and green, then fades out.
   const [scanFinishing, setScanFinishing] = useState(false)
@@ -525,6 +523,7 @@ function InitialView(): JSX.Element {
     const chips = check && check.state !== 'checking' ? repoStatusChips(t, check) : []
     const laneTitle = chips.length > 0 ? chips.map((c) => c.title).join('\n') : check?.message
     const lastCommit = check?.lastCommit ?? null
+    const note = check?.state === 'failed' ? check.message : lastCommit?.subject
 
     return (
       // The row click is a pointer convenience only: keyboard users open the
@@ -547,22 +546,22 @@ function InitialView(): JSX.Element {
           if (!isBusy && !repo.missing) openRepository(repo.path)
         }}
         style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }}
-        className={`workbench-row workbench-row-enter group flex ${repo.missing ? 'cursor-grab' : 'cursor-pointer'} items-center gap-1 py-1.5 pl-2 pr-1.5 ${repo.missing ? 'opacity-60' : ''}`}
+        data-glass
+        className={`workbench-row group ${repo.missing ? 'cursor-grab' : 'cursor-pointer'} ${pointedState !== null && !repoStates(check).includes(pointedState) ? 'is-aside' : ''}`}
       >
-        {showSelection && (
-          <span className="flex w-6 shrink-0 items-center justify-start">
-            {selectable && (
-              <input
-                type="checkbox"
-                className="file-check"
-                checked={selectedRepoPaths.includes(repo.path)}
-                onChange={() => toggleRepoSelection(repo.path)}
-                disabled={isBusy}
-                aria-label={t.selectToUpdate(repo.name)}
-              />
-            )}
-          </span>
-        )}
+        <span className="flex w-5 shrink-0 items-center">
+          {selectable && (
+            <input
+              type="checkbox"
+              // At rest only a selection keeps the boxes on screen.
+              className={`file-check transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 ${selectedCount > 0 ? '' : 'opacity-0'}`}
+              checked={selectedRepoPaths.includes(repo.path)}
+              onChange={() => toggleRepoSelection(repo.path)}
+              disabled={isBusy}
+              aria-label={t.selectToUpdate(repo.name)}
+            />
+          )}
+        </span>
         <button
           onClick={() => openRepository(repo.path)}
           disabled={isBusy || repo.missing}
@@ -570,24 +569,17 @@ function InitialView(): JSX.Element {
         >
           <RepoLane check={check} missing={repo.missing} title={laneTitle} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-body font-semibold text-primary-text">{repo.name}</span>
+            <span title={repo.name} className={`truncate text-body font-semibold leading-5 ${repo.missing ? 'text-secondary-text' : 'text-primary-text'}`}>{repo.name}</span>
+            <span className="truncate text-caption text-secondary-text" title={repo.path}>
               {check?.branch && (
-                <span className="inline-flex min-w-0 shrink items-center gap-1 rounded-pill border border-default-border bg-coal-raised px-1.5 py-px font-mono text-meta leading-4 text-secondary-text">
-                  <GitBranch size={10} className="shrink-0" aria-hidden />
-                  <span className="truncate">{check.branch}</span>
-                </span>
+                <>
+                  <span className="font-mono text-meta">{check.branch}</span>
+                  {' · '}
+                </>
               )}
-            </span>
-            <span className="truncate text-caption text-tertiary-text" title={repo.path}>
+              {repo.missing && <span className="text-attention-orange">{`${t.folderNotFound} · `}</span>}
               {repo.path}
             </span>
-            {repo.missing && (
-              <span className="flex items-center gap-1 text-caption text-attention-orange">
-                <AlertTriangle size={12} aria-hidden />
-                {t.folderNotFound}
-              </span>
-            )}
             {result && (
               <span className={`text-caption ${outcomeClass(result.outcome)}`}>
                 {t.outcome[result.outcome]}: {result.message}
@@ -596,51 +588,37 @@ function InitialView(): JSX.Element {
           </span>
         </button>
 
-        {/* State, said in numbers: the lane draws it, these count it. A healthy
-            repo has nothing to count, so the column tells what last happened
-            in it instead — the one thing that tells two green rows apart. */}
-        {!repo.missing && (
-          <span className="hidden w-[280px] shrink-0 flex-col justify-center gap-0.5 overflow-hidden md:flex">
-            {chips.length > 0 ? (
-              <span className="flex items-center gap-1">
-                {chips.map((chip) => (
-                  <span
-                    key={chip.title}
-                    className="inline-flex items-center gap-1 rounded-pill bg-attention-orange-soft px-1.5 py-px text-meta font-semibold leading-4 tabular-nums text-attention-orange"
-                    title={chip.title}
-                    aria-label={chip.title}
-                  >
-                    <chip.icon size={11} aria-hidden />
-                    {chip.value}
-                  </span>
-                ))}
-              </span>
-            ) : check?.state === 'failed' || !lastCommit ? (
-              <span
-                className={`truncate text-meta leading-4 ${check?.state === 'failed' ? 'text-danger-red' : 'text-tertiary-text'}`}
-                title={check?.message}
-              >
-                {check?.message ?? ''}
-              </span>
-            ) : (
-              <span className="flex min-w-0 items-center gap-1.5" title={lastCommit.subject}>
-                <GitCommitHorizontal size={13} className="shrink-0 text-tertiary-text" aria-hidden />
-                <span className="truncate text-caption leading-4 text-secondary-text">{lastCommit.subject}</span>
-              </span>
-            )}
-            {lastCommit && (
-              <time
-                dateTime={lastCommit.date}
-                title={new Date(lastCommit.date).toLocaleString(locale)}
-                className={`truncate text-meta leading-4 tabular-nums text-tertiary-text ${chips.length > 0 || check?.state === 'failed' ? '' : 'pl-[19px]'}`}
-              >
-                {relativeTime(locale, lastCommit.date)}
-              </time>
-            )}
-          </span>
-        )}
+        {/* What last happened in it, or why it could not be read. */}
+        <span className={`hidden min-w-0 flex-[0.8] truncate text-caption lg:block ${check?.state === 'failed' ? 'text-danger-red' : 'text-secondary-text'}`} title={note}>
+          {note}
+        </span>
 
-        <span className="workbench-row-actions pointer-events-none absolute right-8 top-1/2 flex -translate-y-1/2 items-center justify-end rounded-r-md py-1 pl-8 opacity-0 transition-opacity duration-100 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+        {/* State, said in numbers: the lane draws it, these count it. */}
+        <span className="flex w-[104px] shrink-0 items-center gap-2.5 max-sm:hidden lg:w-[132px]">
+          {chips.map((chip) => (
+            <span key={chip.title} className={`inline-flex items-center gap-0.5 text-caption font-semibold tabular-nums ${chip.tone}`} title={chip.title} aria-label={chip.title}>
+              <chip.icon size={13} aria-hidden />
+              {chip.value}
+            </span>
+          ))}
+          {(chips.length === 0 || check?.refreshing) && (
+            <span title={check?.message}>
+              <FetchCheckBadge check={check} />
+            </span>
+          )}
+        </span>
+
+        <span className="relative flex w-[132px] shrink-0 items-center justify-end touch:w-[212px] touch:gap-3">
+          {lastCommit && (
+            <time
+              dateTime={lastCommit.date}
+              title={new Date(lastCommit.date).toLocaleString(locale)}
+              className="truncate text-caption tabular-nums text-secondary-text transition-opacity duration-150 group-focus-within:opacity-0 group-hover:opacity-0"
+            >
+              {relativeTime(locale, lastCommit.date)}
+            </time>
+          )}
+        <span className="pointer-events-none absolute right-0 flex items-center opacity-0 transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 touch:pointer-events-auto touch:static touch:opacity-100">
           {/* Keyboard-reachable equivalent of dragging the row; folders are only the manual mode's. */}
           {grouping === 'manual' && (
             <button
@@ -689,8 +667,6 @@ function InitialView(): JSX.Element {
           </button>
         </span>
 
-        <span className="flex w-6 shrink-0 items-center justify-center" title={check?.message}>
-          <FetchCheckBadge check={check} />
         </span>
 
         {grouping === 'manual' && moveTarget === repo.path && (
@@ -713,170 +689,192 @@ function InitialView(): JSX.Element {
     setCreateOpen(true)
   }
 
+  // The store keeps recents most-recently-opened first: the head is the one that was just left.
   const recentlyOpened = recentRepos.filter((r) => !r.missing).slice(0, 3)
-  const pulsePoints = recentRepos.flatMap((r) => {
-    const last = r.missing ? null : recentRepoChecks[r.path]?.lastCommit
-    return last ? [{ name: r.name, date: last.date }] : []
-  })
 
-  const summaryParts: { tone: string; text: string }[] = [
-    summary.behind > 0 && { tone: 'bg-attention-orange', text: t.summaryBehind(summary.behind) },
-    summary.diverged > 0 && { tone: 'bg-warning-amber', text: t.summaryDiverged(summary.diverged) },
-    summary.changes > 0 && { tone: 'bg-command-blue', text: t.summaryChanges(summary.changes) },
-    summary.failed > 0 && { tone: 'bg-danger-red', text: t.summaryFailed(summary.failed) },
-    summary.ok > 0 && { tone: 'bg-success-green', text: t.summaryOk(summary.ok) }
-  ].filter(Boolean) as { tone: string; text: string }[]
+  /** What the two lanes are, said at their ends. */
+  function laneLabels(check: RepoUpdateStatus): ComponentProps<typeof RepoLane>['labels'] {
+    const hasRemote = check.state !== 'noRemote' && check.state !== 'noDefaultBranch'
+    const diverged = check.state === 'diverged'
+    const behind = diverged ? check.localDefaultBehind : check.behindDefault
+    const ahead = diverged ? check.localDefaultAhead : check.ahead
+    const local = [ahead > 0 && t.laneToPush(ahead), check.localChanges > 0 && t.laneChanged(check.localChanges)].filter(Boolean)
+    return {
+      remote: hasRemote
+        ? { title: `origin/${check.defaultBranch ?? ''}`, detail: behind > 0 ? t.laneToPull(behind) : t.laneNothingNew }
+        : { title: t.noRemoteOwner, detail: t.laneOnlyHere },
+      local: { title: (diverged ? check.defaultBranch : check.branch) ?? '', detail: local.join(' · ') || t.laneNothingToPush }
+    }
+  }
 
-  const messagesLink = (
-    <button
-      type="button"
-      onClick={() => setView('messages')}
-      aria-label={pendingMessages > 0 ? `${messagesLabel} (${pendingMessages})` : messagesLabel}
-      className="flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-caption text-tertiary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text"
-    >
-      <Inbox size={13} aria-hidden />
-      {messagesLabel}
-      {pendingMessages > 0 && <span className="count-badge is-attention">{pendingMessages}</span>}
-    </button>
-  )
+  function renderRecent(repo: RecentRepository, index: number): JSX.Element {
+    const check = recentRepoChecks[repo.path]
+    const lastCommit = check?.lastCommit ?? null
+    const when = lastCommit && relativeTime(locale, lastCommit.date)
+    if (index > 0) {
+      return (
+        <button
+          key={repo.path}
+          type="button"
+          onClick={() => openRepository(repo.path)}
+          disabled={isBusy}
+          title={repo.path}
+          aria-label={t.openRecent(repo.name)}
+          data-tone={repoTone(check)}
+          className="lit-pane start-next group/next"
+        >
+          <RepoLane check={check} missing={false} size="card" />
+          <span className="flex w-full items-end gap-3">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-title font-semibold text-primary-text">{repo.name}</span>
+              <span className="start-ink block truncate text-caption">{[check?.branch, when].filter(Boolean).join(' · ')}</span>
+            </span>
+            <ArrowRight size={17} className="start-ink mb-0.5 shrink-0 transition-transform duration-300 group-hover/next:translate-x-1" aria-hidden />
+          </span>
+        </button>
+      )
+    }
+    return (
+      <article key={repo.path} data-tone={repoTone(check)} className="lit-pane start-current">
+        <RepoLane check={check} missing={false} size="hero" labels={check && laneLabels(check)} />
+        <div className="min-w-0">
+          <h2 className="start-name" title={repo.path}>
+            {repo.name}
+          </h2>
+          <p className={`mt-1.5 line-clamp-2 text-body ${check?.state === 'failed' ? 'text-danger-red' : 'start-ink'}`}>
+            {check?.state === 'failed' ? check.message : [lastCommit?.subject, when].filter(Boolean).join(' · ') || repo.path}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" onClick={() => openRepository(repo.path)} disabled={isBusy} className="btn-primary" aria-label={t.openRecent(repo.name)}>
+              <ArrowRight size={15} aria-hidden />
+              {t.resume}
+            </button>
+            {(check?.behind ?? 0) > 0 && (
+              <button type="button" onClick={() => setPullTarget({ path: repo.path, name: repo.name })} disabled={isBusy} className="btn-secondary" aria-label={t.pullAria(repo.name)}>
+                <ArrowDownToLine size={15} aria-hidden />
+                {t.pull}
+              </button>
+            )}
+          </div>
+        </div>
+      </article>
+    )
+  }
+
+  const stateLabels: { state: RepoState; tone: string; label: (n: number) => string }[] = [
+    { state: 'behind', tone: 'bg-attention-orange', label: t.summaryBehind },
+    { state: 'diverged', tone: 'bg-warning-amber', label: t.summaryDiverged },
+    { state: 'changes', tone: 'bg-command-blue', label: t.summaryChanges },
+    { state: 'failed', tone: 'bg-danger-red', label: t.summaryFailed },
+    { state: 'ok', tone: 'bg-success-green', label: t.summaryOk }
+  ]
 
   return (
-    <main className="flex h-screen w-full flex-col overflow-hidden bg-midnight-base lg:flex-row">
-      {/* The bench: who you are, and the three ways in. Stays put while the
-          repository list scrolls beside it. */}
-      <aside className="flex shrink-0 flex-col border-b border-default-border bg-obsidian-panel lg:h-full lg:w-[340px] lg:border-b-0 lg:border-r">
-        <div className="flex flex-col gap-6 px-6 pb-5 pt-6 lg:flex-1 lg:gap-7 lg:overflow-y-auto lg:pt-9">
-          <div className="rise-in flex items-center gap-3.5">
-            <span className="flex size-[52px] shrink-0 items-center justify-center rounded-lg border border-default-border bg-midnight-base shadow-[var(--shadow-raised)]">
-              <LaneMark size={34} />
-            </span>
-            <h1 className="min-w-0 truncate text-headline font-semibold text-primary-text">OpenGitDesktop</h1>
-          </div>
-
-          <nav aria-label={t.repositories} className="rise-in grid gap-2 [animation-delay:60ms] sm:grid-cols-3 lg:grid-cols-1">
-            <button
-              type="button"
-              onClick={handleOpen}
-              disabled={isBusy || isScanningFolder}
-              className="group/open flex h-auto flex-col items-start gap-1 rounded-lg bg-action-surface px-4 py-3.5 text-left text-action-ink shadow-[var(--shadow-button)] transition-[filter,transform] duration-150 [transition-timing-function:var(--ease-out-expo)] hover:brightness-110 active:scale-[0.98] disabled:opacity-60 sm:col-span-3 lg:col-span-1"
-            >
-              <span className="flex w-full items-center gap-2.5 text-title font-semibold">
-                {isScanningFolder ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <FolderOpen size={18} aria-hidden />}
-                {t.openRepository}
-                <ArrowRight
-                  size={16}
-                  className="ml-auto transition-transform duration-200 [transition-timing-function:var(--ease-out-expo)] group-hover/open:translate-x-1"
-                  aria-hidden
-                />
-              </span>
-              <span className="text-caption opacity-70">{t.openHint}</span>
-            </button>
-            <RailAction icon={DownloadCloud} label={t.clone} description={t.cloneHint} onClick={() => setShowClone(true)} disabled={isBusy} active={showClone} />
-            <RailAction icon={FolderPlus} label={t.create} description={t.createHint} onClick={handleCreate} disabled={isBusy} />
-            <CreateRepositoryDialog
-              open={createOpen}
-              onClose={() => setCreateOpen(false)}
-              onCreate={(path, options) => {
-                setCreateOpen(false)
-                void createRepository(path, options)
-              }}
-            />
+    <div className="relative h-full">
+      <section ref={scrollRef} className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="start">
+          <header className="flex flex-wrap items-center gap-2">
+            <h1 className="start-title mr-auto text-[26px] font-semibold leading-9 tracking-[-0.03em] text-primary-text">
+              {recentRepos.length > 0 ? t.resumeTitle : t.repositories}
+            </h1>
             {hasGithubAccount === false && (
-              <RailAction icon={Github} label={t.signInGithub} description={t.signInGithubHint} onClick={() => setLoginModalOpen(true)} disabled={isBusy} />
+              <button type="button" onClick={() => setLoginModalOpen(true)} disabled={isBusy} title={t.signInGithubHint} className="btn-ghost">
+                <Github size={15} />
+                {t.signInGithub}
+              </button>
             )}
-          </nav>
+            <button type="button" onClick={handleOpen} disabled={isBusy || isScanningFolder} title={t.openHint} className="btn-primary">
+              {isScanningFolder ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <FolderOpen size={15} aria-hidden />}
+              {t.openRepository}
+            </button>
+            <button type="button" onClick={() => setShowClone(true)} disabled={isBusy} title={t.cloneHint} className="btn-secondary">
+              <DownloadCloud size={15} aria-hidden />
+              {t.clone}
+            </button>
+            <button type="button" onClick={handleCreate} disabled={isBusy} title={t.createHint} className="btn-secondary">
+              <FolderPlus size={15} aria-hidden />
+              {t.create}
+            </button>
+          </header>
 
-          {/* The list on the right is filed by folder; this is the other way
-              people look for a repo — "the one I was just in". The store keeps
-              recents most-recently-opened first, so the head is exactly that. */}
+          {/* While cloning, the modal shows this same error inside itself. */}
+          {error && !showClone && (
+            <div className="flex w-full items-center gap-2 rounded-md bg-danger-red-soft px-4 py-2.5 text-body text-danger-red" role="alert">
+              <AlertCircle size={14} className="shrink-0" aria-hidden />
+              <span className="flex-1">{error}</span>
+              <button type="button" className="hit-area rounded-sm p-1 hover:bg-hover-overlay" onClick={clearError} aria-label={messages.common.dismissError}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {recentlyOpened.length > 0 && (
-            <section aria-labelledby="rail-recent" className="rise-in hidden flex-col gap-1.5 [animation-delay:120ms] lg:flex">
-              <h2 id="rail-recent" className="flex items-center gap-2 px-1 pb-1">
-                <span className="text-label uppercase tracking-wide text-secondary-text">{t.recentlyOpened}</span>
-                <span className="h-px flex-1 bg-default-border" aria-hidden />
-              </h2>
-              <ul className="flex flex-col gap-0.5">
-                {recentlyOpened.map((repo) => {
-                  const check = recentRepoChecks[repo.path]
-                  const when = check?.lastCommit ? relativeTime(locale, check.lastCommit.date) : null
-                  return (
-                    <li key={repo.path}>
-                      <button
-                        type="button"
-                        onClick={() => openRepository(repo.path)}
-                        disabled={isBusy}
-                        title={repo.path}
-                        aria-label={t.openRecent(repo.name)}
-                        className="list-row w-full gap-3 px-2.5 py-2 text-left disabled:cursor-default disabled:opacity-60"
-                      >
-                        <span className={`size-1.5 shrink-0 rounded-full ${railTone(check)}`} aria-hidden />
-                        <span className="min-w-0 flex-1 truncate text-body text-primary-text">{repo.name}</span>
-                        {when && <span className="shrink-0 text-meta tabular-nums text-tertiary-text">{when}</span>}
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
+            <section aria-label={t.recentlyOpened} className="start-recent">
+              {recentlyOpened.map(renderRecent)}
             </section>
           )}
-        </div>
 
-        {/* Who is signed in — drawn as HEAD, with the bench's recent commits
-            trailing off its branch. The three places outside the bench ride
-            quietly at the end of that same row instead of a block of their own. */}
-        <footer className="hidden border-t border-default-border px-5 pb-4 pt-4 lg:block">
-          <div className="flex flex-col px-1">
-            <div className="flex min-w-0 items-center gap-3">
-              {user && (
-                <span className="flex min-w-0 flex-1 items-center gap-3" title={`${t.githubAccount(user.login)} · ${t.githubConnected}`}>
-                  <span className="relative shrink-0">
-                    <img src={user.avatarUrl} alt="" className="size-9 rounded-full object-cover ring-1 ring-default-border" />
-                    <span className="absolute -bottom-px -right-px size-3 rounded-full border-2 border-obsidian-panel bg-success-green" aria-hidden />
-                  </span>
-                  <span className="flex min-w-0 flex-col gap-0.5">
-                    <span className="truncate text-body font-semibold leading-5 text-primary-text">{user.name || user.login}</span>
-                    <span className="flex min-w-0 items-center gap-1.5 text-meta leading-4 text-tertiary-text">
-                      <Github size={11} className="shrink-0" />
-                      <span className="truncate">{user.login}</span>
-                      <span className="sr-only">· {t.githubConnected}</span>
-                    </span>
-                  </span>
-                </span>
-              )}
-              <nav className="ml-auto flex shrink-0 items-center">
-                <FooterIcon icon={Inbox} label={messagesLabel} badge={pendingMessages} onClick={() => setView('messages')} />
-                <FooterIcon icon={Settings2} label={t.settings} onClick={() => setView('settings')} />
-                <FooterIcon icon={Info} label={t.about} onClick={() => setView('about')} />
-              </nav>
-            </div>
-            {user && (
-              <BenchPulse points={pulsePoints} locale={locale} windowLabel={t.pulseWindow(WINDOW_DAYS)} title={t.pulseTitle(WINDOW_DAYS)} />
-            )}
-          </div>
-        </footer>
-      </aside>
+          {recentRepos.length === 0 ? (
+            <EmptyBench title={t.emptyTitle} body={t.emptyBody} />
+          ) : (
+            <section aria-labelledby="start-repositories" className="mt-3 flex flex-col gap-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                <h2 id="start-repositories" className="mr-auto flex items-baseline gap-2 text-headline font-semibold text-primary-text">
+                  {t.repositories}
+                  <span className="text-title font-medium tabular-nums text-secondary-text">{recentRepos.length}</span>
+                </h2>
+                <div className="-mr-2.5 flex flex-wrap">
+                  {stateLabels.map(
+                    ({ state, tone, label }) =>
+                      summary.counts[state] > 0 && (
+                        <button key={state} type="button" aria-pressed={pointedState === state} onClick={() => setPressedState(pointedState === state ? null : state)} className="start-state">
+                          <span className={`size-2 rounded-full ${tone}`} aria-hidden />
+                          {label(summary.counts[state])}
+                        </button>
+                      )
+                  )}
+                </div>
+              </div>
 
-      {/* The full-width scroller, so its thumb rides the window's right edge. */}
-      <section ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[1080px] flex-col gap-5 px-5 pb-12 pt-6 sm:px-8 lg:px-10 lg:pt-10">
-          <header className="flex items-start gap-4">
-            <div className="min-w-0 flex-1">
-              <h2 className="flex items-baseline gap-2.5 text-headline font-semibold text-primary-text">
-                {t.repositories}
-                {recentRepos.length > 0 && <span className="text-title font-medium tabular-nums text-tertiary-text">{recentRepos.length}</span>}
-              </h2>
-              {recentRepos.length > 0 && (
-                <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-secondary-text" aria-live="polite">
-                  {summaryParts.map((part) => (
-                    <span key={part.text} className="flex items-center gap-1.5">
-                      <span className={`size-2 rounded-full ${part.tone}`} aria-hidden />
-                      {part.text}
-                    </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="start-search">
+                  <Search size={15} aria-hidden />
+                  <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t.filterPlaceholder} aria-label={t.filterAria} />
+                </label>
+                <div className="clone-segmented" role="radiogroup" aria-label={t.groupingAria}>
+                  <SegmentThumb activeKey={grouping} />
+                  {(['manual', 'auto'] as const).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={grouping === value}
+                      title={value === 'auto' ? t.groupingAutoHint : undefined}
+                      onClick={() => {
+                        setGrouping(value)
+                        saveRepoGrouping(value)
+                      }}
+                      className="clone-segment"
+                    >
+                      {value === 'manual' ? t.groupingManual : t.groupingAuto}
+                    </button>
                   ))}
-                </p>
-              )}
+                </div>
+                {grouping === 'manual' && (
+                  <button type="button" onClick={() => void handleCreateGroup()} disabled={isBusy} className="btn-ghost gap-1.5 text-caption">
+                    <FolderPlus size={14} aria-hidden />
+                    {t.newFolder}
+                  </button>
+                )}
+                {updatablePaths.length > 0 && !allUpdatableSelected && (
+                  <button type="button" onClick={selectAllUpdatableRepos} disabled={isBusy} className="btn-ghost text-caption text-command-blue">
+                    {t.selectOutdated(updatablePaths.length)}
+                  </button>
+                )}
+              </div>
+
               {(summary.checking || scanFinishing) && summary.total > 0 && (
-                <div className={`progress-reveal mt-3 max-w-md${summary.checking ? '' : ' is-leaving'}`}>
+                <div className={`progress-reveal max-w-md${summary.checking ? '' : ' is-leaving'}`}>
                   <div className="mb-1.5 flex items-baseline justify-between gap-3 text-caption">
                     <span className={summary.checking ? 'agent-busy-shimmer' : 'text-secondary-text'}>{t.summaryChecking}</span>
                     <span className="tabular-nums text-tertiary-text">
@@ -891,195 +889,122 @@ function InitialView(): JSX.Element {
                   />
                 </div>
               )}
-            </div>
-          </header>
 
-          {/* While cloning, the modal shows this same error inside itself. */}
-          {error && !showClone && (
-            <div className="flex w-full items-center gap-2 rounded-md border border-danger-red/30 bg-danger-red-soft px-4 py-2.5 text-body text-danger-red" role="alert">
-              <AlertCircle size={14} className="shrink-0" aria-hidden />
-              <span className="flex-1">{error}</span>
-              <button type="button" className="hit-area rounded-sm p-1 hover:bg-hover-overlay" onClick={clearError} aria-label={messages.common.dismissError}>
-                <X size={14} />
-              </button>
-            </div>
-          )}
-
-          {recentRepos.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-default-border pb-4">
-              <label className="relative flex w-full items-center sm:w-72">
-                <Search size={14} className="pointer-events-none absolute left-3 text-tertiary-text" aria-hidden />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t.filterPlaceholder}
-                  aria-label={t.filterAria}
-                  className="field h-[34px] w-full py-0 pl-9"
-                />
-              </label>
-              <div className="clone-segmented w-auto" role="radiogroup" aria-label={t.groupingAria}>
-                <SegmentThumb activeKey={grouping} />
-                {(['manual', 'auto'] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={grouping === value}
-                    title={value === 'auto' ? t.groupingAutoHint : undefined}
-                    onClick={() => {
-                      setGrouping(value)
-                      saveRepoGrouping(value)
-                    }}
-                    className="clone-segment px-3"
-                  >
-                    {value === 'manual' ? t.groupingManual : t.groupingAuto}
+              {batchSummary && (
+                <div className="flex items-center gap-2 rounded-md bg-obsidian-panel px-3 py-2 text-caption text-secondary-text">
+                  <Check size={13} className="shrink-0 text-success-green" aria-hidden />
+                  <span className="flex-1">{batchSummary}</span>
+                  <button type="button" className="hit-area rounded-sm p-1 hover:bg-hover-overlay" onClick={clearBatchResults} aria-label={t.dismissBatchSummary}>
+                    <X size={13} />
                   </button>
-                ))}
-              </div>
-              {grouping === 'manual' && (
-                <button type="button" onClick={() => void handleCreateGroup()} disabled={isBusy} className="btn-ghost h-[34px] gap-1.5 px-2.5 text-caption">
-                  <FolderPlus size={14} aria-hidden />
-                  {t.newFolder}
-                </button>
-              )}
-              {updatablePaths.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => (allUpdatableSelected ? clearRepoSelection() : selectAllUpdatableRepos())}
-                  disabled={isBusy}
-                  className="btn-ghost h-[34px] px-2.5 text-caption text-command-blue"
-                >
-                  {allUpdatableSelected ? t.deselectAll : t.selectOutdated(updatablePaths.length)}
-                </button>
-              )}
-              {showSelection && (
-                <button
-                  type="button"
-                  onClick={() => void updateSelectedRepos()}
-                  disabled={isBusy || selectedCount === 0}
-                  className="btn-primary ml-auto gap-1.5 px-3 text-caption"
-                >
-                  {isBatchUpdating ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={13} aria-hidden />}
-                  {isBatchUpdating ? t.updating : t.updateSelected(selectedCount)}
-                </button>
-              )}
-            </div>
-          )}
-
-          {batchSummary && (
-            <div className="flex items-center gap-2 rounded-md border border-default-border bg-obsidian-panel px-3 py-2 text-caption text-secondary-text">
-              <Check size={13} className="shrink-0 text-success-green" aria-hidden />
-              <span className="flex-1">{batchSummary}</span>
-              <button type="button" className="hit-area rounded-sm p-1 hover:bg-hover-overlay" onClick={clearBatchResults} aria-label={t.dismissBatchSummary}>
-                <X size={13} />
-              </button>
-            </div>
-          )}
-
-          {recentRepos.length === 0 ? (
-            <EmptyBench title={t.emptyTitle} body={t.emptyBody} />
-          ) : needle ? (
-            filtered.length === 0 ? (
-              <p className="px-2 py-8 text-center text-body text-secondary-text">{t.noMatches(query.trim())}</p>
-            ) : (
-              <ul className="flex flex-col gap-0.5">{filtered.map(renderRepoCard)}</ul>
-            )
-          ) : grouping === 'auto' ? (
-            <div className="-mx-2 flex flex-col gap-1">
-              {ownerGroups.map(({ owner, repos }) => {
-                const key = owner?.toLowerCase() ?? ''
-                return (
-                  <RepoGroupSection
-                    key={key}
-                    id={null}
-                    name={owner ?? t.noRemoteOwner}
-                    count={repos.length}
-                    collapsed={collapsedOwners.has(key)}
-                    icon={owner === null ? CloudOff : isGitHubOwner(owner) ? Github : Server}
-                    onToggleCollapsed={() => {
-                      const next = new Set(collapsedOwners)
-                      if (!next.delete(key)) next.add(key)
-                      setCollapsedOwners(next)
-                      saveCollapsedOwners(next)
-                    }}
-                  >
-                    <ul className="flex flex-col gap-0.5">{repos.map(renderRepoCard)}</ul>
-                  </RepoGroupSection>
-                )
-              })}
-              {/* Still on screen while their owner is read, after the groups so those don't move under them. */}
-              {ownersPending.length > 0 && (
-                <div className="flex flex-col gap-0.5">
-                  <p className="flex items-center gap-2 px-2 py-1 text-caption text-tertiary-text" role="status">
-                    <Loader2 size={13} className="animate-spin" aria-hidden /> {t.readingOwners(ownersPending.length)}
-                  </p>
-                  <ul className="flex flex-col gap-0.5">{ownersPending.map(renderRepoCard)}</ul>
                 </div>
               )}
-            </div>
-          ) : (
-            <div className="-mx-2 flex flex-col gap-1">
-              {repoGroups.map((group) => (
-                <RepoGroupSection
-                  key={group.id}
-                  id={group.id}
-                  name={group.name}
-                  count={reposByGroup.get(group.id)?.length ?? 0}
-                  collapsed={group.collapsed}
-                  startEditing={group.id === newGroupId}
-                  onToggleCollapsed={() => void toggleRepoGroupCollapsed(group.id)}
-                  onRename={(name) => {
-                    setNewGroupId(null)
-                    void renameRepoGroup(group.id, name)
-                  }}
-                  onDelete={() => setGroupToDelete(group)}
-                  onDropRepo={(path) => void moveRepoToGroup(path, group.id)}
-                >
-                  <ul className="flex flex-col gap-0.5">{(reposByGroup.get(group.id) ?? []).map(renderRepoCard)}</ul>
-                </RepoGroupSection>
-              ))}
 
-              {/* Stays mounted while dragging even when empty, so a row can be
-                  pulled back out of a folder. */}
-              {(ungrouped.length > 0 || repoGroups.length === 0 || draggingPath !== null) && (
-                <RepoGroupSection
-                  id={null}
-                  name={t.noFolder}
-                  count={ungrouped.length}
-                  collapsed={ungroupedCollapsed}
-                  onToggleCollapsed={() => setUngroupedCollapsed((v) => !v)}
-                  onDropRepo={(path) => void moveRepoToGroup(path, null)}
-                >
-                  <ul className="flex flex-col gap-0.5">{ungrouped.map(renderRepoCard)}</ul>
-                </RepoGroupSection>
-              )}
-            </div>
+              <div className="start-list">
+                <HoverGlass />
+                {needle ? (
+                filtered.length === 0 ? (
+                  <p className="px-2 py-8 text-center text-body text-secondary-text">{t.noMatches(query.trim())}</p>
+                ) : (
+                  <ul>{filtered.map(renderRepoCard)}</ul>
+                )
+              ) : grouping === 'auto' ? (
+                <div className="flex flex-col gap-1">
+                  {ownerGroups.map(({ owner, repos }) => {
+                    const key = owner?.toLowerCase() ?? ''
+                    return (
+                      <RepoGroupSection
+                        key={key}
+                        id={null}
+                        name={owner ?? t.noRemoteOwner}
+                        count={repos.length}
+                        collapsed={collapsedOwners.has(key)}
+                        icon={owner === null ? CloudOff : isGitHubOwner(owner) ? Github : Server}
+                        onToggleCollapsed={() => {
+                          const next = new Set(collapsedOwners)
+                          if (!next.delete(key)) next.add(key)
+                          setCollapsedOwners(next)
+                          saveCollapsedOwners(next)
+                        }}
+                      >
+                        <ul>{repos.map(renderRepoCard)}</ul>
+                      </RepoGroupSection>
+                    )
+                  })}
+                  {/* Still on screen while their owner is read, after the groups so those don't move under them. */}
+                  {ownersPending.length > 0 && (
+                    <div>
+                      <p className="flex items-center gap-2 px-3 py-2 text-caption text-tertiary-text" role="status">
+                        <Loader2 size={13} className="animate-spin" aria-hidden /> {t.readingOwners(ownersPending.length)}
+                      </p>
+                      <ul>{ownersPending.map(renderRepoCard)}</ul>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  {repoGroups.map((group) => (
+                    <RepoGroupSection
+                      key={group.id}
+                      id={group.id}
+                      name={group.name}
+                      count={reposByGroup.get(group.id)?.length ?? 0}
+                      collapsed={group.collapsed}
+                      startEditing={group.id === newGroupId}
+                      onToggleCollapsed={() => void toggleRepoGroupCollapsed(group.id)}
+                      onRename={(name) => {
+                        setNewGroupId(null)
+                        void renameRepoGroup(group.id, name)
+                      }}
+                      onDelete={() => setGroupToDelete(group)}
+                      onDropRepo={(path) => void moveRepoToGroup(path, group.id)}
+                    >
+                      <ul>{(reposByGroup.get(group.id) ?? []).map(renderRepoCard)}</ul>
+                    </RepoGroupSection>
+                  ))}
+
+                  {/* Stays mounted while dragging even when empty, so a row can be
+                      pulled back out of a folder. */}
+                  {(ungrouped.length > 0 || repoGroups.length === 0 || draggingPath !== null) && (
+                    <RepoGroupSection
+                      id={null}
+                      name={t.noFolder}
+                      count={ungrouped.length}
+                      collapsed={ungroupedCollapsed}
+                      onToggleCollapsed={() => setUngroupedCollapsed((v) => !v)}
+                      onDropRepo={(path) => void moveRepoToGroup(path, null)}
+                    >
+                      <ul>{ungrouped.map(renderRepoCard)}</ul>
+                    </RepoGroupSection>
+                  )}
+                </div>
+                )}
+              </div>
+            </section>
           )}
-
-          {/* Narrow windows hide the rail's footer; its links live here instead. */}
-          <footer className="flex justify-center gap-1 pt-2 lg:hidden">
-            {messagesLink}
-            <button
-              type="button"
-              onClick={() => setView('settings')}
-              className="flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-caption text-tertiary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text"
-            >
-              <Settings2 size={13} aria-hidden />
-              {t.settings}
-            </button>
-            <button
-              type="button"
-              onClick={() => setView('about')}
-              className="flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-caption text-tertiary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text"
-            >
-              <Info size={13} aria-hidden />
-              {t.about}
-            </button>
-          </footer>
         </div>
       </section>
 
+      {(selectedCount > 0 || isBatchUpdating) && (
+        <div className="start-batch">
+          <button type="button" onClick={clearRepoSelection} disabled={isBusy} className="btn-ghost">
+            {t.deselectAll}
+          </button>
+          <button type="button" onClick={() => void updateSelectedRepos()} disabled={isBusy || selectedCount === 0} className="btn-primary">
+            {isBatchUpdating ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <ArrowDownToLine size={14} aria-hidden />}
+            {isBatchUpdating ? t.updating : t.updateSelected(selectedCount)}
+          </button>
+        </div>
+      )}
+
+      <CreateRepositoryDialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreate={(path, options) => {
+          setCreateOpen(false)
+          void createRepository(path, options)
+        }}
+      />
       <GithubLoginModal open={loginModalOpen} onClose={() => setLoginModalOpen(false)} host="github.com" onSuccess={() => setLoginModalOpen(false)} />
 
       <CloneModal
@@ -1125,84 +1050,14 @@ function InitialView(): JSX.Element {
           if (target) void pullRecentRepo(target.path)
         }}
       />
-    </main>
-  )
-}
-
-/** A quiet icon at the end of the account row; the name lives in its tooltip. */
-function FooterIcon({
-  icon: Icon,
-  label,
-  badge = 0,
-  onClick
-}: {
-  icon: LucideIcon
-  label: string
-  badge?: number
-  onClick: () => void
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={badge > 0 ? `${label} (${badge})` : label}
-      aria-label={badge > 0 ? `${label} (${badge})` : label}
-      className="relative flex size-8 items-center justify-center rounded-md text-tertiary-text transition-colors duration-100 hover:bg-hover-overlay hover:text-primary-text active:bg-primary-text/10"
-    >
-      <Icon size={16} aria-hidden />
-      {badge > 0 && <span className="absolute right-1.5 top-1.5 size-2 rounded-full border-2 border-obsidian-panel bg-command-blue" aria-hidden />}
-    </button>
-  )
-}
-
-/** Clone / create / sign in: secondary ways onto the bench, under the primary Open. */
-function RailAction({
-  icon: Icon,
-  label,
-  description,
-  onClick,
-  disabled,
-  active
-}: {
-  icon: LucideIcon | ComponentType<{ size?: number | string; className?: string }>
-  label: string
-  description: string
-  onClick: () => void
-  disabled?: boolean
-  active?: boolean
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`group/rail flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-[background-color,border-color] duration-150 ${
-        active
-          ? 'border-command-blue/50 bg-active-overlay'
-          : 'border-default-border bg-midnight-base hover:border-command-blue/40 hover:bg-active-overlay'
-      }`}
-    >
-      <span
-        className={`flex size-9 shrink-0 items-center justify-center rounded-md border transition-[color,border-color,transform] duration-200 [transition-timing-function:var(--ease-out-expo)] group-hover/rail:-rotate-3 ${
-          active
-            ? 'border-command-blue/40 bg-command-blue-soft text-command-blue'
-            : 'border-default-border bg-coal-raised text-secondary-text group-hover/rail:border-command-blue/40 group-hover/rail:text-command-blue'
-        }`}
-      >
-        <Icon size={17} />
-      </span>
-      <span className="flex min-w-0 flex-col">
-        <span className="text-body font-semibold text-primary-text">{label}</span>
-        <span className="text-caption text-pretty text-secondary-text">{description}</span>
-      </span>
-    </button>
+    </div>
   )
 }
 
 /** First run: the bench drawn empty — a trunk waiting for its first branch. */
 function EmptyBench({ title, body }: { title: string; body: string }): JSX.Element {
   return (
-    <div className="flex flex-col items-center gap-5 px-4 py-14 text-center">
+    <div className="flex flex-1 flex-col items-center justify-center gap-5 px-4 py-14 text-center">
       <svg width="260" height="96" viewBox="0 0 260 96" aria-hidden className="rise-in">
         <path d="M 10 48 L 90 48" stroke="var(--color-tertiary-text)" strokeWidth={2.5} strokeLinecap="round" opacity={0.5} className="lane-path" />
         <path d="M 90 48 C 112 48, 104 22, 128 22 L 210 22" stroke="var(--color-attention-orange)" strokeWidth={2.5} fill="none" strokeLinecap="round" strokeDasharray="2 7" />

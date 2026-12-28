@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   FileClock,
+  FileDiff,
   GitBranch,
   GitBranchPlus,
   GitFork,
@@ -21,6 +22,9 @@ import {
 import { useRepoStore } from '../store/repoStore'
 import { aiNotConfiguredMessage } from '../../../shared/aiPrompts'
 import { isAiConfigured, useAiStore } from '../store/aiStore'
+import TranslateButton from '../components/TranslateButton'
+import { joinTitled, splitTitled } from '../lib/ai/translate'
+import { useTranslation } from '../lib/useTranslation'
 import { useAiUi } from '../lib/useAiUi'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import DiffViewer from '../components/DiffViewer'
@@ -30,6 +34,7 @@ import Pagination from '../components/Pagination'
 import CommitGraphCell, { graphColumnWidth } from '../components/CommitGraphCell'
 import RefChips from '../components/RefChips'
 import EmptyState from '../components/EmptyState'
+import SegmentThumb from '../components/SegmentThumb'
 import { computeGraphLayout, type GraphRow } from '../lib/commitGraph'
 import { relativeTime } from '../lib/relativeTime'
 import { useFormatters, useLocale, useT } from '../lib/i18n'
@@ -134,7 +139,7 @@ function CommitList({
   }
 
   return (
-    <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto px-2">
       <ul className="relative m-0 list-none p-0" style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((row) => {
           const commit = commits[row.index]
@@ -157,9 +162,7 @@ function CommitList({
                 aria-current={selected ? 'true' : undefined}
                 className={
                   graph
-                    ? `group/row flex h-full w-full items-stretch gap-0 pr-2 text-left transition-colors duration-100 hover:bg-hover-overlay ${
-                        selected ? 'bg-active-overlay' : ''
-                      } ${flashing ? 'graph-focus' : ''}`
+                    ? `group/row flex h-full w-full items-stretch gap-0 rounded-md text-left transition-colors duration-100 hover:bg-hover-overlay ${flashing ? 'graph-focus' : ''}`
                     : `list-row w-full flex-col items-stretch gap-0.5 py-2.5 text-left ${selected ? 'is-selected' : ''} ${flashing ? 'graph-focus' : ''}`
                 }
               >
@@ -173,7 +176,7 @@ function CommitList({
                       localOnly={localOnly}
                       focused={flashing}
                     />
-                    <span className="flex min-w-0 flex-1 flex-col justify-center gap-[3px]">
+                    <span className={`my-px flex min-w-0 flex-1 flex-col justify-center gap-[3px] rounded-md px-2.5 ${selected ? 'lit-row' : ''}`}>
                       <span className="flex min-w-0 items-center gap-1.5">
                         <RefChips
                           refs={commit.refs}
@@ -289,6 +292,8 @@ function HistoryView(): JSX.Element {
   const fmt = useFormatters()
 
   const selectedCommitInfo = selectedCommit ? log.find((c) => c.hash === selectedCommit.hash) : undefined
+  const translation = useTranslation(selectedCommitInfo ? joinTitled(selectedCommitInfo.summary, selectedCommitInfo.body) : '')
+  const translated = translation.text === null ? null : splitTitled(translation.text)
 
   const aiSettings = useAiStore((s) => s.settings)
   const aiApiKey = useAiStore((s) => s.apiKey)
@@ -429,10 +434,10 @@ function HistoryView(): JSX.Element {
 
   const commitList = (
     <div
-      className={`${narrow ? 'w-full' : 'shrink-0'} flex flex-col border-r border-default-border`}
+      className={`${narrow ? 'w-full' : 'shrink-0'} flex flex-col`}
       style={listWidth ? { width: listWidth } : undefined}
     >
-      <div className="flex shrink-0 flex-col gap-1.5 p-2">
+      <div className="flex shrink-0 flex-col gap-2 px-4 pb-2 pt-3">
         <div className="flex items-center gap-1.5">
           <input
             type="search"
@@ -452,12 +457,13 @@ function HistoryView(): JSX.Element {
             <ListOrdered size={14} aria-hidden />
             <span className={narrow ? 'sr-only' : undefined}>{g.reorganize}</span>
             {localOnHead >= 2 && (
-              <span className="rounded-pill bg-attention-orange-soft px-1.5 text-label text-attention-orange">{localOnHead}</span>
+              <span className="rounded-sm bg-attention-orange-soft px-1.5 text-label text-attention-orange">{localOnHead}</span>
             )}
           </button>
         </div>
         {!logPath && (
-          <div role="radiogroup" aria-label={g.scopeLabel} className="flex rounded-md border border-default-border p-0.5">
+          <div role="radiogroup" aria-label={g.scopeLabel} className="clone-segmented flex">
+            <SegmentThumb activeKey={`${logScope}:${status?.branch ?? ''}`} />
             {(['branch', 'all'] as const).map((scope) => {
               const active = logScope === scope
               const branchName = status?.branch ?? 'HEAD'
@@ -469,11 +475,7 @@ function HistoryView(): JSX.Element {
                   aria-checked={active}
                   onClick={() => void setLogScope(scope)}
                   title={scope === 'branch' ? g.scopeBranchTitle(branchName) : g.scopeAllTitle}
-                  className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[5px] px-2 py-1 text-caption transition-colors ${
-                    active
-                      ? 'bg-selection font-medium text-primary-text'
-                      : 'text-secondary-text hover:bg-hover-overlay hover:text-primary-text'
-                  }`}
+                  className="clone-segment min-w-0 flex-1 justify-center"
                 >
                   {scope === 'branch' ? <GitBranch size={12} aria-hidden /> : <GitFork size={12} aria-hidden />}
                   <span className="truncate">
@@ -505,7 +507,7 @@ function HistoryView(): JSX.Element {
   const commitTags = selectedCommitInfo?.refs.filter((r) => r.kind === 'tag') ?? []
 
   const detail = selectedCommit && selectedCommitInfo && (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {narrow && (
         <button
           type="button"
@@ -518,7 +520,7 @@ function HistoryView(): JSX.Element {
       )}
       <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-default-border p-4">
         <div className="flex items-start gap-3">
-          <h2 className="min-w-0 flex-1 text-title font-semibold text-primary-text">{selectedCommitInfo.summary}</h2>
+          <h2 className="min-w-0 flex-1 text-title font-semibold text-primary-text">{translated?.title ?? selectedCommitInfo.summary}</h2>
           <button
             type="button"
             onClick={() => {
@@ -540,9 +542,12 @@ function HistoryView(): JSX.Element {
             <span className={narrow ? 'sr-only' : undefined}>{ui.exploreBug}</span>
           </button>
         </div>
-        <p className="mt-1 text-caption text-tertiary-text">
-          {selectedCommitInfo.authorName} · {formatDate(fmt, selectedCommitInfo.date)} · {selectedCommitInfo.shortHash}
-          {selectedCommitInfo.parents.length > 1 && <> · {g.mergeCommit}</>}
+        <p className="mt-1 flex items-center gap-2 text-caption text-tertiary-text">
+          <span className="min-w-0">
+            {selectedCommitInfo.authorName} · {formatDate(fmt, selectedCommitInfo.date)} · {selectedCommitInfo.shortHash}
+            {selectedCommitInfo.parents.length > 1 && <> · {g.mergeCommit}</>}
+          </span>
+          <TranslateButton translation={translation} />
         </p>
         <ContainedIn hash={selectedCommitInfo.hash} />
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -601,16 +606,18 @@ function HistoryView(): JSX.Element {
             <Undo2 size={13} aria-hidden /> {t.revert}
           </button>
         </div>
-        {selectedCommitInfo.body && <p className="mt-2 whitespace-pre-wrap text-body text-secondary-text">{selectedCommitInfo.body}</p>}
+        {selectedCommitInfo.body && <p className="mt-2 whitespace-pre-wrap text-body text-secondary-text">{translated?.body || selectedCommitInfo.body}</p>}
       </div>
 
+      {selectedCommit.files.length === 0 ? (
+        <EmptyState icon={FileDiff} title={t.noChangedFiles} hint={t.noChangedFilesHint} className="min-h-0 flex-1 justify-center" />
+      ) : (
       <div className={`flex min-h-0 flex-1 ${narrow ? 'flex-col' : ''}`}>
         <div
           className={`shrink-0 overflow-y-auto p-3 ${narrow ? 'max-h-40 border-b border-default-border' : ''}`}
           style={narrow ? undefined : { width: filesWidth }}
         >
           <h3 className="mb-2 text-label uppercase tracking-wide text-tertiary-text">{t.changedFiles}</h3>
-          {selectedCommit.files.length === 0 && <p className="px-1 text-caption text-tertiary-text">{t.noChangedFiles}</p>}
           <ul className="flex flex-col gap-0.5">
             {selectedCommit.files.map((file) => {
               const filePath = file.path
@@ -670,14 +677,16 @@ function HistoryView(): JSX.Element {
                 setFilesWidth((w) => Math.min(MAX_FILES_WIDTH, w + 16))
               }
             }}
-            className="touch-none w-1 shrink-0 cursor-col-resize border-r border-default-border bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
+            className="touch-none w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-command-blue/40 active:bg-command-blue/60 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-command-blue"
           />
         )}
 
         <div className="min-w-0 flex-1 overflow-auto">
-          <DiffViewer diffText={commitDiffText} />
+          {/* A chosen file whose diff is still loading shows nothing, not an invitation to choose. */}
+          {(commitDiffText || !selectedCommit.selectedPath) && <DiffViewer diffText={commitDiffText} />}
         </div>
       </div>
+      )}
     </div>
   )
 
@@ -777,9 +786,9 @@ function HistoryView(): JSX.Element {
     <div className="flex h-full">
       <h1 className="sr-only">{t.title}</h1>
       {commitList}
-      {detail ?? (
-        <EmptyState icon={GitCommitHorizontal} title={t.selectCommit} className="h-full min-w-0 flex-1 justify-center" />
-      )}
+      <div className="work-pane flex">
+        {detail ?? <EmptyState icon={GitCommitHorizontal} title={t.selectCommit} className="flex-1 justify-center" />}
+      </div>
       {dialogs}
     </div>
   )

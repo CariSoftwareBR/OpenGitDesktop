@@ -1,4 +1,4 @@
-// AboutView plus the update indicators (UpdateBadge, TopBar icon).
+// AboutView plus the update indicators (SideMenu item).
 
 const ptBR = {
   back: 'Voltar',

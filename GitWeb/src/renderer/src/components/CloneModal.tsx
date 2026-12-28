@@ -259,7 +259,7 @@ function RepoList({
                 <Monogram owner={repo.owner} lane={lanes.get(repo.owner)} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <span className={`truncate text-body font-medium ${selected ? 'text-command-blue' : 'text-primary-text'}`}>{repo.name}</span>
+                    <span className="truncate text-body font-medium text-primary-text">{repo.name}</span>
                     {repo.private && (
                       <Lock size={12} className="shrink-0 text-tertiary-text" aria-label={t.privateTitle}>
                         <title>{t.privateTitle}</title>
@@ -271,10 +271,10 @@ function RepoList({
                       </GitFork>
                     )}
                     {repo.archived && (
-                      <span className="shrink-0 rounded-pill border border-warning-amber/30 px-1.5 text-label leading-4 text-warning-amber">{t.archived}</span>
+                      <span className="shrink-0 rounded-sm border border-warning-amber/30 px-1.5 text-label leading-4 text-warning-amber">{t.archived}</span>
                     )}
                     {benchPath && (
-                      <span className="shrink-0 rounded-pill bg-success-green-soft px-1.5 text-label leading-4 text-success-green" title={t.onBenchTitle(benchPath)}>
+                      <span className="shrink-0 rounded-sm bg-success-green-soft px-1.5 text-label leading-4 text-success-green" title={t.onBenchTitle(benchPath)}>
                         {t.onBench}
                       </span>
                     )}
@@ -458,7 +458,7 @@ function ForkPanel({
                   </Lock>
                 )}
                 {source.archived && (
-                  <span className="shrink-0 rounded-pill border border-warning-amber/30 px-1.5 text-label leading-4 text-warning-amber">{t.archived}</span>
+                  <span className="shrink-0 rounded-sm border border-warning-amber/30 px-1.5 text-label leading-4 text-warning-amber">{t.archived}</span>
                 )}
               </div>
               <span className="truncate text-caption text-secondary-text">
@@ -964,7 +964,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
         <div className="flex shrink-0 flex-col gap-4 px-6 pt-5 pb-4">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-col gap-0.5">
-              <h2 id={titleId} className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-primary-text">
+              <h2 id={titleId} className="text-headline font-semibold text-primary-text">
                 {t.title}
               </h2>
               <p id={descId} className="text-caption text-secondary-text">
@@ -1003,7 +1003,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
             </div>
 
             {cloneTab === 'github' && signedIn && user && (
-              <div className="flex min-w-0 items-center gap-1 rounded-pill border border-default-border bg-midnight-base py-1 pr-1 pl-1">
+              <div className="flex min-w-0 items-center gap-1 rounded-sm border border-default-border bg-midnight-base py-1 pr-1 pl-1">
                 <img src={user.avatarUrl} alt="" className="size-6 shrink-0 rounded-full" />
                 <span className="min-w-0 truncate pr-1 pl-1 text-caption text-secondary-text" title={user.name?.trim() || user.login}>
                   @{user.login}
@@ -1012,7 +1012,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
                   type="button"
                   onClick={() => void loadOauthRepos()}
                   disabled={loadingOauthRepos || isCloning}
-                  className="hit-area grid size-6 shrink-0 place-items-center rounded-full text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
+                  className="hit-area grid size-6 shrink-0 place-items-center rounded-sm text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
                   title={t.reloadRepos}
                   aria-label={t.reloadRepos}
                 >
@@ -1022,7 +1022,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
                   type="button"
                   onClick={() => void handleSwitchAccount()}
                   disabled={isCloning}
-                  className="hit-area grid size-6 shrink-0 place-items-center rounded-full text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
+                  className="hit-area grid size-6 shrink-0 place-items-center rounded-sm text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
                   title={t.switchAccount}
                   aria-label={t.switchAccount}
                 >

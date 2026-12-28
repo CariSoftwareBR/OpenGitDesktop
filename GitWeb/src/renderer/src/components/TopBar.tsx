@@ -1,42 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Archive,
-  ArrowLeft,
   Check,
   ChevronDown,
-  Clock,
   DownloadCloud,
-  FileDiff,
   FolderGit2,
   GitBranch,
   GitMerge,
-  GitPullRequest,
-  Workflow,
-  Inbox,
-  LayoutDashboard,
   Loader2,
+  PanelLeft,
   Pencil,
   Plus,
   RefreshCw,
-  Settings2,
   Trash2,
-  UploadCloud,
-  Users
+  UploadCloud
 } from 'lucide-react'
 import { basename, displayFolder } from '../lib/path'
 import DeleteBranchDialog from './DeleteBranchDialog'
 import { sanitizeBranchInput, validateBranchName } from '../lib/branchName'
+import { leaveCopy } from '../lib/leaveCopy'
 import { useClickOutside } from '../lib/useClickOutside'
 import { useMenuKeyboard } from '../lib/useMenuKeyboard'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
-import { updateStatusLabel, useUpdateStatus } from '../lib/useUpdateStatus'
 import { useRepoStore } from '../store/repoStore'
-import { useGithubAuthStore } from '../store/githubAuthStore'
-import { pendingMessageCount, useInboxStore } from '../store/inboxStore'
 import ConfirmDialog, { PromptDialog } from './ConfirmDialog'
 import Github from './icons/Github'
-import { openSettings } from '../lib/openAiSettings'
 import { useT } from '../lib/i18n'
 import type { Messages } from '../../../shared/i18n'
 import PublishRepositoryDialog from './PublishRepositoryDialog'
@@ -53,7 +41,7 @@ function timeAgo(t: Messages['topBar'], timestamp: number | null): string {
 }
 
 const STATUS_TRIGGER =
-  'flex h-[46px] items-center gap-3 px-4 text-left transition-[background-color,transform] duration-100 hover:bg-hover-overlay active:bg-primary-text/15 disabled:opacity-40'
+  'flex h-[46px] items-center gap-3 px-4 text-left transition-[background-color,transform] duration-100 hover:bg-hover-overlay active:bg-primary-text/15 aria-expanded:bg-transparent disabled:opacity-40'
 const CHEVRON = 'ml-1 shrink-0 text-tertiary-text transition-transform duration-200'
 // Portaled to document.body (see RepoCard/BranchCard) and positioned via
 // inline style rather than being an absolute descendant of the trigger —
@@ -62,22 +50,70 @@ const CHEVRON = 'ml-1 shrink-0 text-tertiary-text transition-transform duration-
 // overflow-y to 'auto' as well (even when overflow-y is left at its default
 // 'visible'), turning the header into a clipped scroll container. An
 // absolutely-positioned menu nested inside it would get clipped/scrolled
-// along with it instead of floating freely below the toolbar.
+// along with it instead of hanging freely from the bar.
 const MENU_PANEL =
-  'fixed z-30 min-w-[220px] max-h-80 overflow-y-auto rounded-md border border-default-border bg-coal-raised p-1.5 shadow-floating'
+  'status-menu fixed z-30 max-h-80 overflow-y-auto p-1.5'
 const ROW_ICON =
   'rounded-sm p-1.5 text-tertiary-text transition-[background-color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-90'
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-body text-primary-text transition-[background-color,transform] duration-100 hover:bg-hover-overlay focus-visible:bg-hover-overlay focus-visible:outline-none active:scale-[0.98] active:bg-primary-text/15'
 
-interface MenuPosition {
-  top: number
-  left: number
+/** Widest a list gets, and the least of it the bar must cover for the list to end where the bar does. */
+const LIST_WIDTH = 360
+const LIST_MIN_COVER = 300
+/** .status-menu.is-leaving's animation in global.css. */
+const LIST_LEAVE_MS = 200
+
+interface ListPlace {
+  style: CSSProperties
+  /** It reaches the bar's right end: that corner of the bar is square while it is open. */
+  toBarEnd: boolean
 }
 
-function menuPositionFromTrigger(trigger: HTMLElement): MenuPosition {
-  const rect = trigger.getBoundingClientRect()
-  return { top: rect.bottom + 6, left: rect.left }
+/** Hangs a list from the bar, under its own part of it: the two edges meet, so they read as one piece. */
+function hangFromBar(trigger: HTMLElement, fixedWidth: boolean): ListPlace {
+  const part = trigger.getBoundingClientRect()
+  const bar = (trigger.closest('.status-cluster') ?? trigger).getBoundingClientRect()
+  // The first part starts at the bar's own edge, border included.
+  const left = part.left - bar.left < 2 ? bar.left : part.left
+  const cover = bar.right - left
+  const width = cover >= LIST_MIN_COVER ? Math.min(cover, LIST_WIDTH) : LIST_WIDTH
+  return {
+    style: {
+      // Over the bar's last pixel, where high contrast draws its border.
+      top: bar.bottom - 1,
+      left,
+      ...(fixedWidth ? { width } : { minWidth: Math.max(part.right - left, 200), maxWidth: LIST_WIDTH }),
+      ...(fixedWidth && width > cover ? { borderTopRightRadius: 'var(--radius-lg)' } : {})
+    },
+    toBarEnd: fixedWidth && cover - width < 12
+  }
+}
+
+/** Where an open list hangs; it follows the bar when the window or the bar changes size, and slides back into it on closing. */
+function useListPlace(
+  triggerRef: RefObject<HTMLElement | null>,
+  menuRef: RefObject<HTMLElement | null>,
+  open: boolean,
+  fixedWidth: boolean
+): [ListPlace | null, () => void] {
+  const [place, setPlace] = useState<ListPlace | null>(null)
+  const measure = useCallback(() => {
+    if (triggerRef.current) setPlace(hangFromBar(triggerRef.current, fixedWidth))
+  }, [triggerRef, fixedWidth])
+  useEffect(() => {
+    const bar = triggerRef.current?.closest('.status-cluster')
+    if (!open || !bar) return
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    observer.observe(document.body)
+    return () => observer.disconnect()
+  }, [open, measure, triggerRef])
+  useLayoutEffect(() => {
+    const list = open ? menuRef.current : null
+    if (list) return () => leaveCopy(list, LIST_LEAVE_MS)
+  }, [open, menuRef])
+  return [place, measure]
 }
 
 /** Paths from the recents list and from a dialog may differ in slashes/case. */
@@ -103,10 +139,10 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
   const t = useT().topBar
   const [repoFilter, setRepoFilter] = useState('')
   const [open, setOpen] = useState(false)
-  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const [place, measurePlace] = useListPlace(triggerRef, menuRef, open, false)
   const close = useCallback(() => {
     setOpen(false)
     triggerRef.current?.focus()
@@ -117,7 +153,7 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
   const name = repoPath ? basename(repoPath) : ''
 
   function toggle(): void {
-    if (!open && triggerRef.current) setMenuPos(menuPositionFromTrigger(triggerRef.current))
+    if (!open) measurePlace()
     setOpen((v) => !v)
   }
 
@@ -150,9 +186,9 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
         <ChevronDown size={14} className={`${CHEVRON} ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open &&
-        menuPos &&
+        place &&
         createPortal(
-          <div ref={menuRef} role="menu" style={{ top: menuPos.top, left: menuPos.left }} className={`${MENU_PANEL} max-w-[360px]`}>
+          <div ref={menuRef} role="menu" style={place.style} className={MENU_PANEL}>
             {recentRepos.length > 8 && (
               <input
                 type="search"
@@ -207,7 +243,6 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   const renameBranch = useRepoStore((s) => s.renameBranch)
   const openWorktree = useRepoStore((s) => s.openWorktree)
   const [open, setOpen] = useState(false)
-  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null)
   const t = useT().topBar
   const [mergeTarget, setMergeTarget] = useState<string | null>(null)
   const [newBranchOpen, setNewBranchOpen] = useState(false)
@@ -220,6 +255,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const [place, measurePlace] = useListPlace(triggerRef, menuRef, open, true)
   const close = useCallback(() => {
     setOpen(false)
     triggerRef.current?.focus()
@@ -235,7 +271,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   const showFilter = branches.length + remoteBranches.length > 6
 
   function toggle(): void {
-    if (!open && triggerRef.current) setMenuPos(menuPositionFromTrigger(triggerRef.current))
+    if (!open) measurePlace()
     setFilter('')
     setOpen((v) => !v)
   }
@@ -261,7 +297,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   }
 
   return (
-    <div className="relative shrink-0" ref={ref}>
+    <div className="relative shrink-0" ref={ref} data-list-to-bar-end={(open && place?.toBarEnd) || undefined}>
       <button
         ref={triggerRef}
         type="button"
@@ -294,13 +330,13 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
         <ChevronDown size={14} className={`${CHEVRON} ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open &&
-        menuPos &&
+        place &&
         createPortal(
           <div
             ref={menuRef}
             role="menu"
-            style={{ top: menuPos.top, left: menuPos.left }}
-            className={`${MENU_PANEL} max-w-[360px]`}
+            style={place.style}
+            className={MENU_PANEL}
           >
             <button type="button" role="menuitem" className={`${MENU_ITEM} text-command-blue`} onClick={handleNewBranch}>
               <Plus size={14} aria-hidden /> {t.newBranch}
@@ -359,7 +395,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
                         </span>
                       </span>
                       <span
-                        className={`ml-auto shrink-0 rounded-pill border px-1.5 text-label leading-4 ${
+                        className={`ml-auto shrink-0 rounded-sm border px-1.5 text-label leading-4 ${
                           branch.worktreeMissing
                             ? 'border-warning-amber/30 text-warning-amber'
                             : 'border-command-blue/30 text-command-blue'
@@ -651,101 +687,10 @@ function SyncCard({ compact }: { compact: boolean }): JSX.Element {
       {icon}
       <span className="flex flex-col items-start gap-0.5 leading-tight">
         <span className="text-body font-medium text-primary-text">{label}</span>
-        <span className="text-label font-normal text-tertiary-text">{subtitle}</span>
+        <span className="text-label font-normal text-secondary-text">{subtitle}</span>
       </span>
     </button>
     </>
-  )
-}
-
-function GithubUserCard({ compact }: { compact: boolean }): JSX.Element | null {
-  const user = useGithubAuthStore((s) => s.user)
-  const loadCurrentUser = useGithubAuthStore((s) => s.loadCurrentUser)
-  const t = useT().topBar
-
-  useEffect(() => {
-    void loadCurrentUser('github.com')
-  }, [loadCurrentUser])
-
-  if (!user) return null
-
-  const displayName = user.name?.trim() || user.login
-
-  // The photo leads: framed by a blue→green ring (the app's interaction and
-  // "connected" colors) that turns half a lap on hover. The panel-colored
-  // border between ring and photo keeps the two from bleeding together.
-  const avatar = (
-    <span className="relative z-10 size-11 shrink-0">
-      <span
-        className="absolute inset-0 rounded-full bg-[conic-gradient(from_200deg,var(--color-command-blue),var(--color-success-green),var(--color-command-blue))] opacity-80 transition-[transform,opacity] duration-700 ease-out group-hover/account:opacity-100 motion-safe:group-hover/account:rotate-180"
-        aria-hidden
-      />
-      <img
-        src={user.avatarUrl}
-        alt=""
-        className="absolute inset-[2px] size-10 rounded-full border-2 border-obsidian-panel bg-coal-raised object-cover"
-      />
-    </span>
-  )
-
-  if (compact) {
-    return (
-      <button
-        type="button"
-        className="group/account flex h-[46px] shrink-0 items-center rounded-pill transition-transform duration-100 active:scale-95"
-        onClick={() => openSettings('general')}
-        title={t.githubAccountTitle(displayName, user.login)}
-        aria-label={t.githubAccountAria(displayName)}
-      >
-        {avatar}
-      </button>
-    )
-  }
-
-  return (
-    <button
-      type="button"
-      className="group/account flex h-[46px] shrink-0 items-center text-left transition-transform duration-100 active:scale-[0.98]"
-      onClick={() => openSettings('general')}
-      title={t.githubAccountTitle(displayName, user.login)}
-      aria-label={t.githubAccountAria(displayName)}
-    >
-      {avatar}
-      {/* A name tag that starts from under the photo, so the photo seems to
-          sit on its end — one piece, not a picture beside a box. */}
-      <span className="-ml-[22px] flex h-9 min-w-0 flex-col justify-center gap-px rounded-r-pill border border-default-border/70 bg-coal-raised/60 pl-[30px] pr-4 leading-tight transition-[background-color,border-color] duration-200 group-hover/account:border-command-blue/40 group-hover/account:bg-hover-overlay">
-        <span className="max-w-40 truncate text-body font-semibold text-primary-text">{displayName}</span>
-        <span className="flex min-w-0 items-center gap-1 text-label font-normal text-tertiary-text transition-colors duration-200 group-hover/account:text-secondary-text">
-          <Github size={10} className="shrink-0" />
-          <span className="max-w-36 truncate">{user.login}</span>
-        </span>
-      </span>
-    </button>
-  )
-}
-
-// Only rendered — right after "Sobre" — while there's actually an update
-// to report; idle/checking/not-available/disabled/error stay invisible.
-function UpdateIconButton({ iconBtn }: { iconBtn: (active: boolean) => string }): JSX.Element | null {
-  const status = useUpdateStatus()
-  const setView = useRepoStore((s) => s.setView)
-
-  const label = updateStatusLabel(useT().about, status)
-  if (!label) return null
-
-  const ready = status.state === 'downloaded'
-
-  return (
-    <button
-      type="button"
-      className={`relative ${ready ? 'flex h-[42px] w-[42px] items-center justify-center rounded-md border border-command-blue bg-command-blue-soft text-command-blue transition-transform duration-100 active:scale-95' : iconBtn(false)} shrink-0`}
-      onClick={() => setView('about')}
-      title={label}
-      aria-label={label}
-    >
-      <DownloadCloud size={16} className={status.state === 'downloading' ? 'animate-pulse' : undefined} />
-      {ready && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-command-blue" aria-hidden />}
-    </button>
   )
 }
 
@@ -835,89 +780,38 @@ function WorktreeBlockedDialog(): JSX.Element {
   )
 }
 
-function TopBar(): JSX.Element {
-  const view = useRepoStore((s) => s.view)
-  const setView = useRepoStore((s) => s.setView)
-  const closeRepository = useRepoStore((s) => s.closeRepository)
-  const leaveView = useRepoStore((s) => s.leaveView)
+interface Props {
+  menuOpen: boolean
+  onToggleMenu: () => void
+}
+
+function TopBar({ menuOpen, onToggleMenu }: Props): JSX.Element {
   const t = useT().topBar
-  const messagesLabel = useT().inbox.title
-  const pendingMessages = useInboxStore(pendingMessageCount)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
-
-  const tabs: { id: typeof view; label: string; icon: typeof Inbox; count?: number }[] = [
-    { id: 'changes' as const, label: t.tabs.changes, icon: FileDiff },
-    { id: 'history' as const, label: t.tabs.history, icon: Clock },
-    { id: 'stash' as const, label: t.tabs.stash, icon: Archive },
-    { id: 'pullRequests' as const, label: t.tabs.pullRequests, icon: GitPullRequest },
-    { id: 'actions' as const, label: t.tabs.actions, icon: Workflow },
-    { id: 'collaborators' as const, label: t.tabs.collaborators, icon: Users },
-    { id: 'dashboard' as const, label: t.tabs.dashboard, icon: LayoutDashboard },
-    { id: 'messages' as const, label: messagesLabel, icon: Inbox, count: pendingMessages },
-    { id: 'settings' as const, label: t.tabs.settings, icon: Settings2 }
-  ]
-
-  const iconBtn = (active: boolean): string =>
-    active
-      ? 'flex h-[42px] w-[42px] items-center justify-center rounded-md border border-command-blue bg-command-blue-soft text-command-blue transition-transform duration-100 active:scale-95'
-      : 'flex h-[42px] w-[42px] items-center justify-center rounded-md border border-default-border bg-coal-raised text-secondary-text shadow-[var(--shadow-raised)] transition-[background-color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-95'
+  const menuLabel = menuOpen ? t.closeMenu : t.openMenu
 
   return (
     <>
-      <header className="flex items-center gap-2 overflow-x-auto bg-obsidian-panel px-3 pb-1.5 pt-2">
-        {/* Back, repo, branch and sync read as one cluster — the path from
-            "which project" to "what state it is in" — instead of loose tiles. */}
-        <div
-          className="flex h-[46px] shrink-0 items-stretch overflow-hidden rounded-md border border-default-border bg-coal-raised shadow-[var(--shadow-raised)]"
-          aria-label={t.repoBranchSync}
+      <header className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 pb-2 pt-3">
+        <button
+          type="button"
+          className="flex size-[46px] shrink-0 items-center justify-center rounded-lg text-secondary-text transition-[background-color,color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-95"
+          onClick={onToggleMenu}
+          title={menuLabel}
+          aria-label={menuLabel}
+          aria-expanded={menuOpen}
         >
-          <button
-            type="button"
-            className="flex w-[46px] shrink-0 items-center justify-center text-secondary-text transition-[background-color,color] duration-100 hover:bg-hover-overlay hover:text-primary-text active:bg-primary-text/15 [&>svg]:transition-transform [&>svg]:duration-200 hover:[&>svg]:-translate-x-0.5"
-            onClick={() => leaveView(closeRepository)}
-            title={t.backToRecents}
-            aria-label={t.backToRecents}
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <span className="w-px self-stretch bg-default-border" aria-hidden />
+          <PanelLeft size={17} aria-hidden />
+        </button>
+        {/* Repo, branch and sync read as one cluster — the path from "which
+            project" to "what state it is in" — instead of loose tiles. */}
+        <div className="status-cluster" aria-label={t.repoBranchSync}>
           <RepoCard compact={narrow} />
-          <span className="w-px self-stretch bg-default-border" aria-hidden />
           <BranchCard compact={narrow} />
-          <span className="w-px self-stretch bg-default-border" aria-hidden />
           <SyncCard compact={narrow} />
           <UpstreamSyncCard compact={narrow} />
         </div>
-        <span className="min-w-2 flex-1" />
-        <GithubUserCard compact={narrow} />
-        <UpdateIconButton iconBtn={iconBtn} />
       </header>
-
-      <nav className="flex gap-1 overflow-x-auto border-b border-default-border bg-obsidian-panel px-3" aria-label={t.repoViews}>
-        {tabs.map((tab) => {
-          const Icon = tab.icon
-          const active = view === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setView(tab.id)}
-              title={tab.label}
-              aria-label={tab.count ? `${tab.label} (${tab.count})` : tab.label}
-              aria-current={active ? 'page' : undefined}
-              className={
-                active
-                  ? `tab-indicator flex shrink-0 items-center gap-1.5 ${narrow ? 'px-2.5' : 'px-3'} py-2.5 text-body font-medium text-primary-text [&>svg]:text-command-blue`
-                  : `tab-indicator group/tab flex shrink-0 items-center gap-1.5 ${narrow ? 'px-2.5' : 'px-3'} py-2.5 text-body text-secondary-text transition-colors duration-150 hover:text-primary-text`
-              }
-            >
-              <Icon size={14} aria-hidden />
-              {!narrow && tab.label}
-              {Boolean(tab.count) && <span className="count-badge is-attention">{tab.count}</span>}
-            </button>
-          )
-        })}
-      </nav>
       <SwitchBlockedDialog />
       <WorktreeBlockedDialog />
     </>

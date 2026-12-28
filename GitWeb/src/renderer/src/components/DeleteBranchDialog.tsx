@@ -94,7 +94,7 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
     body = (
       <>
         <p className="mt-4 text-body text-secondary-text">{t.deleteUnmergedLead(branch.ahead, check.base)}</p>
-        <ul className="mt-2 max-h-48 divide-y divide-default-border overflow-y-auto rounded-[10px] border border-default-border bg-coal-raised">
+        <ul className="mt-2 max-h-48 divide-y divide-default-border overflow-y-auto rounded-md border border-default-border bg-coal-raised">
           {missingCommits.map((c) => (
             <li key={c.hash} className="flex items-baseline gap-3 px-3 py-2">
               <span className="shrink-0 font-mono text-caption text-command-blue">{c.hash}</span>
@@ -108,7 +108,7 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
         </ul>
 
         <div
-          className={`mt-3 flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-body ${
+          className={`mt-3 flex items-start gap-2.5 rounded-md border px-3 py-2.5 text-body ${
             lost ? 'border-danger-red/30 bg-danger-red-soft text-danger-red' : 'border-command-blue/20 bg-command-blue-soft text-command-blue'
           }`}
         >

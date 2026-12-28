@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clampOrb, dropOrb, loadOrbPosition, ORB_HOME, saveOrbPosition } from '../src/renderer/src/lib/orbPosition'
+import { clampOrb, dropOrb, loadOrbPosition, ORB_HOME, saveOrbPosition, orbInCorner } from '../src/renderer/src/lib/orbPosition'
 
 const area = { width: 1000, height: 600 }
 const orb = { width: 56, height: 56 }
@@ -37,5 +37,16 @@ describe('Gitin orb position', () => {
     expect(loadOrbPosition()).toBeNull()
     store.set('gitinOrbPosition', 'not json')
     expect(loadOrbPosition()).toBeNull()
+  })
+})
+
+describe('orbInCorner', () => {
+  it('asks a footer for room only while Gitin sits at its right end', () => {
+    expect(orbInCorner(ORB_HOME, 196)).toBe(true)
+    expect(orbInCorner({ right: 18, bottom: 240 }, 196)).toBe(false)
+    // The footer grew up to it.
+    expect(orbInCorner({ right: 18, bottom: 240 }, 286)).toBe(true)
+    expect(orbInCorner({ right: 400, bottom: 22 }, 196)).toBe(false)
+    expect(orbInCorner(null, 196)).toBe(false)
   })
 })

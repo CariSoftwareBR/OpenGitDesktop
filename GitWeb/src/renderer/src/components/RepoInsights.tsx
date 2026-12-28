@@ -233,19 +233,19 @@ export function ContributionCalendar({ commits, now }: { commits: CommitSummary[
 
   return (
     <div ref={wrapRef} className="relative" onPointerLeave={() => setHover(null)}>
-      <div className="grid gap-[3px]" style={{ gridTemplateColumns: `22px repeat(${CAL_WEEKS}, minmax(0, 1fr))` }}>
+      <div className="grid gap-[3px]" style={{ gridTemplateColumns: `28px repeat(${CAL_WEEKS}, minmax(0, 1fr))` }}>
         <span />
         {weeks.map((_, w) => {
           const mark = monthMarks.find((m) => m.week === w)
           return (
-            <span key={w} className="h-4 overflow-visible whitespace-nowrap text-[10px] text-tertiary-text">
+            <span key={w} className="h-4 overflow-visible whitespace-nowrap text-meta text-tertiary-text">
               {mark ? t.months[mark.month] : ''}
             </span>
           )
         })}
         {CAL_ROWS.map((weekday, row) => (
           <div key={weekday} className="contents">
-            <span className="flex items-center text-[10px] text-tertiary-text">{row % 2 === 0 ? t.weekdays[weekday] : ''}</span>
+            <span className="flex items-center text-meta text-tertiary-text">{row % 2 === 0 ? t.weekdays[weekday] : ''}</span>
             {weeks.map((column, w) => {
               const cell = column[row]
               if (cell.future) return <span key={w} className="aspect-square" />
@@ -377,7 +377,7 @@ export function RecentCommits({ commits, now, onOpen }: { commits: CommitSummary
           <li key={c.hash}>
             <button type="button" onClick={() => onOpen(c.hash)} className="recent-row flex w-full min-w-0 items-center gap-3 rounded-sm py-2 pr-2 text-left">
               <span
-                className="relative z-[1] grid size-7 shrink-0 place-items-center rounded-full text-[10px] font-semibold"
+                className="relative z-[1] grid size-7 shrink-0 place-items-center rounded-full text-meta font-semibold"
                 style={{ backgroundColor: `var(--viz-${slot + 1})`, color: `var(--viz-${slot + 1}-ink)` }}
                 aria-hidden
               >

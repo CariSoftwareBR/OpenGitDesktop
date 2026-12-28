@@ -168,7 +168,8 @@ const DEMO_PR_FILES = [
 
 const DEMO_PR_COMMENTS = [
   { id: 1, authorLogin: 'octocat', body: 'Ficou ótimo! Só uma dúvida: o selo **na bancada** compara só o nome da pasta?', createdAt: hoursAgo(0.8) },
-  { id: 2, authorLogin: 'demo-dev', body: 'Isso, só o nome. Deixei anotado na descrição.', createdAt: hoursAgo(0.5) }
+  { id: 2, authorLogin: 'demo-dev', body: 'Isso, só o nome. Deixei anotado na descrição.', createdAt: hoursAgo(0.5) },
+  { id: 3, authorLogin: 'hubot', body: '看起来不错！不过 `CloneModal.tsx` 里的动画在旧电脑上有点慢，能不能缩短一点？', createdAt: hoursAgo(0.2) }
 ]
 
 const demoStatus: RepoStatus = {
@@ -299,7 +300,8 @@ function demoRepoStatus(path: string): RepoUpdateStatus {
   }
   return demoUpdateStatus
 }
-const recentData = (): RecentReposData => ({ groups: recentGroups, repos: recent })
+// Copies, as the real call answers: the same objects back would not redraw the list.
+const recentData = (): RecentReposData => structuredClone({ groups: recentGroups, repos: recent })
 const newRecent = (path: string): RecentRepository => ({
   path,
   name: path.split(/[/\\]/).pop() ?? path,
@@ -754,6 +756,15 @@ function installBrowserApiStub(): void {
         demoReceivedInvitations = demoReceivedInvitations.filter((i) => i.id !== id)
       },
       getNotifications: async () => (demoGithub() ? demoNotifications : null),
+      getNotificationMessage: async (_host, threadId) => ({
+        author: threadId === '1' ? 'bruno-lima' : 'dmitri-k',
+        avatarUrl: null,
+        text:
+          threadId === '1'
+            ? 'O frete saía errado quando o pedido tinha **dois endereços**.\n\n- Separei a conta por entrega\n- Cobri os dois casos com teste em `frete.test.ts`\n\nPode dar uma olhada antes de eu juntar?'
+            : 'Aqui trava por uns 20 segundos com 40 mil arquivos. @demo-dev, dá para carregar o status aos poucos?',
+        htmlUrl: null
+      }),
       markNotificationRead: async (_host, threadId) => {
         demoNotifications = demoNotifications.filter((n) => n.id !== threadId)
       },
@@ -1002,8 +1013,12 @@ function installBrowserApiStub(): void {
       setSettings: async (settings) => {
         aiSettings = structuredClone(settings)
       },
-      sendChatRequest: async () => ({
-        content: 'ok',
+      sendChatRequest: async (_config, _apiKey, messages) => ({
+        content: !messages[0]?.content.startsWith('You translate')
+          ? 'ok'
+          : messages[1].content.startsWith('看')
+            ? 'Ficou bom! Mas a animação do `CloneModal.tsx` está um pouco lenta em computadores antigos. Dá para encurtar um pouco?'
+            : messages[1].content,
         toolCalls: [],
         truncated: false
       }),
@@ -1024,7 +1039,6 @@ function installBrowserApiStub(): void {
 
   window.api = api
   window.assistantApi = api
-  document.documentElement.dataset.browserPreview = 'true'
   console.info('[OpenGitDesktop] Browser preview stub active — Git/AI IPC is mocked.')
 }
 

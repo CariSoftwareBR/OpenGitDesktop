@@ -33,7 +33,7 @@ function ProtectedBranches(): JSX.Element {
             {branches.map((branch) => (
               <li
                 key={branch}
-                className="flex items-center gap-1.5 rounded-pill border border-attention-orange/35 bg-attention-orange-soft py-0.5 pl-2.5 pr-1 font-mono text-caption text-primary-text"
+                className="flex items-center gap-1.5 rounded-sm border border-attention-orange/35 bg-attention-orange-soft py-0.5 pl-2.5 pr-1 font-mono text-caption text-primary-text"
               >
                 <ShieldBan size={12} className="text-attention-orange" aria-hidden />
                 {branch}
@@ -89,7 +89,7 @@ function ProtectedBranches(): JSX.Element {
                 key={branch}
                 type="button"
                 onClick={() => save([...branches, branch])}
-                className="rounded-pill border border-dashed border-default-border px-2 py-0.5 font-mono text-label text-secondary-text transition-colors duration-100 hover:border-attention-orange/50 hover:text-primary-text"
+                className="rounded-sm border border-dashed border-default-border px-2 py-0.5 font-mono text-meta text-secondary-text transition-colors duration-100 hover:border-attention-orange/50 hover:text-primary-text"
               >
                 + {branch}
               </button>
@@ -124,7 +124,7 @@ function LogEntry({ entry, showRepo }: { entry: AiActionEntry; showRepo: boolean
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate text-body font-medium text-primary-text">{entry.headline}</span>
           {entry.severity === 'danger' && (
-            <span className="shrink-0 rounded-pill border border-danger-red/30 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-danger-red">
+            <span className="shrink-0 rounded-sm border border-danger-red/30 px-1.5 text-meta font-semibold uppercase tracking-wide text-danger-red">
               {t.irreversible}
             </span>
           )}
@@ -141,7 +141,7 @@ function LogEntry({ entry, showRepo }: { entry: AiActionEntry; showRepo: boolean
     <li className="settings-row">
       <details className="group">
         <summary className="flex cursor-pointer list-none items-start gap-3 [&::-webkit-details-marker]:hidden">{body}</summary>
-        <pre className="ml-10 mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-default-border bg-midnight-base px-2.5 py-2 font-mono text-label text-secondary-text [overflow-wrap:anywhere]">
+        <pre className="ml-10 mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-default-border bg-midnight-base px-2.5 py-2 font-mono text-meta text-secondary-text [overflow-wrap:anywhere]">
           {entry.detail}
         </pre>
       </details>

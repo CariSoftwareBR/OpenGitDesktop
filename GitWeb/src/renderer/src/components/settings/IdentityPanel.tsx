@@ -99,10 +99,10 @@ function RepoIdentityCard({
           )}
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {source && (
-              <span className="rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 text-label text-secondary-text">{source}</span>
+              <span className="rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 text-label text-secondary-text">{source}</span>
             )}
             {repo.remoteOwner && (
-              <span className="rounded-pill border border-default-border bg-coal-raised px-2 py-0.5 text-label text-secondary-text">
+              <span className="rounded-sm border border-default-border bg-coal-raised px-2 py-0.5 text-label text-secondary-text">
                 {t.remoteOwner(repo.remoteOwner)}
               </span>
             )}
@@ -335,7 +335,7 @@ function ProfileForm({
             <button
               type="button"
               onClick={() => set({ folder: suggestedFolder })}
-              className="self-start truncate rounded-pill border border-dashed border-command-blue/40 px-2 py-0.5 text-left font-mono text-label text-command-blue transition-colors duration-100 hover:bg-command-blue-soft"
+              className="self-start truncate rounded-sm border border-dashed border-command-blue/40 px-2 py-0.5 text-left font-mono text-meta text-command-blue transition-colors duration-100 hover:bg-command-blue-soft"
               title={t.folderSuggested}
             >
               + {suggestedFolder}
@@ -382,7 +382,7 @@ function ProfileForm({
                     })
                   }
                   title={choice.noreply ? t.noreplyHint : undefined}
-                  className={`flex max-w-full items-center gap-1.5 rounded-pill border px-2.5 py-1 font-mono text-label transition-colors duration-100 ${
+                  className={`flex max-w-full items-center gap-1.5 rounded-sm border px-2.5 py-1 font-mono text-meta transition-colors duration-100 ${
                     selected
                       ? 'border-command-blue/50 bg-command-blue-soft text-command-blue'
                       : 'border-default-border bg-coal-raised text-secondary-text hover:text-primary-text'
@@ -390,7 +390,7 @@ function ProfileForm({
                 >
                   <span className="truncate">{choice.email}</span>
                   {choice.noreply && (
-                    <span className="rounded-pill bg-success-green-soft px-1.5 font-sans text-[10px] font-semibold uppercase tracking-wide text-success-green">
+                    <span className="rounded-sm bg-success-green-soft px-1.5 font-sans text-meta font-semibold uppercase tracking-wide text-success-green">
                       {t.noreply}
                     </span>
                   )}
@@ -531,7 +531,7 @@ export default function IdentityPanel(): JSX.Element {
           <h2 className="settings-heading">
             {t.profilesHeading}
             {overview.profiles.length > 0 && (
-              <span className="rounded-pill bg-coal-raised px-1.5 font-normal tabular-nums text-tertiary-text">{overview.profiles.length}</span>
+              <span className="rounded-sm bg-coal-raised px-1.5 font-normal tabular-nums text-tertiary-text">{overview.profiles.length}</span>
             )}
           </h2>
           {editing !== 'new' && (

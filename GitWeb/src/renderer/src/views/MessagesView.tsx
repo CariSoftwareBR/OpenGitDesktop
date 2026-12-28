@@ -1,162 +1,49 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties } from 'react'
-import {
-  AlertCircle,
-  ArrowLeft,
-  Bell,
-  Check,
-  CheckCircle2,
-  CircleCheck,
-  CircleDot,
-  ExternalLink,
-  GitCommitHorizontal,
-  GitPullRequest,
-  Loader2,
-  Lock,
-  MessagesSquare,
-  RefreshCw,
-  Star,
-  Tag,
-  X,
-  type LucideIcon
-} from 'lucide-react'
-import ActivitySky from '../components/ActivitySky'
+import { useEffect, useId, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { AlertCircle, CheckCheck, CheckCircle2, RefreshCw, X } from 'lucide-react'
 import ConfirmDialog from '../components/ConfirmDialog'
-import Github from '../components/icons/Github'
-import { Avatar } from './PullRequestsView'
 import EmptyState from '../components/EmptyState'
-import { isNewStar, roleLabel, useInboxStore } from '../store/inboxStore'
+import MessageLine from '../components/MessageLine'
+import SegmentThumb from '../components/SegmentThumb'
+import { InvitationPane, NotificationPane, StarPane } from '../components/MessagePane'
+import Github from '../components/icons/Github'
+import { isNewStar, useInboxStore } from '../store/inboxStore'
 import { useGithubAuthStore } from '../store/githubAuthStore'
 import { usePullRequestStore } from '../store/pullRequestStore'
-import { useRepoStore } from '../store/repoStore'
 import { useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
 import { buildTimeline, type TimelineItem } from '../lib/messageTimeline'
-import type { GitHubNotification, ReceivedInvitation, RepositoryStar } from '../../../shared/github'
-
-const KIND_ICONS: Record<string, LucideIcon> = {
-  PullRequest: GitPullRequest,
-  Issue: CircleDot,
-  Commit: GitCommitHorizontal,
-  Release: Tag,
-  Discussion: MessagesSquare,
-  CheckSuite: CircleCheck
-}
+import type { ReceivedInvitation } from '../../../shared/github'
 
 // The ones waiting on this person, as opposed to news about something they follow.
 const NEEDS_YOU = new Set(['review_requested', 'mention', 'team_mention', 'assign', 'security_alert'])
-const needsYou = (reason: string): boolean => NEEDS_YOU.has(reason)
 
 type Filter = 'all' | 'notifications' | 'stars'
 
-type MergeState = 'pending' | 'merging' | 'merged'
-
-/**
- * An invitation drawn as what it is in Git terms: the person's own branch coming
- * in to join the repository's line. Dashed until accepted, and accepting
- * completes the merge.
- */
-function InvitationGraph({ inviter, viewer, state }: { inviter: ReceivedInvitation | null; viewer: { login: string; avatarUrl: string } | null; state: MergeState }): JSX.Element {
-  return (
-    <div className={`inbox-merge is-${state}`} aria-hidden>
-      <svg width="132" height="84" viewBox="0 0 132 84" fill="none">
-        <path className="inbox-merge-main" pathLength={1} d="M20 22 H132" />
-        <path className="inbox-merge-branch" pathLength={1} d="M20 62 H48 C74 62 74 22 102 22" />
-        <circle className="inbox-merge-node" cx="102" cy="22" r="7" />
-      </svg>
-      <span className="inbox-merge-avatar" style={{ top: 2 }}>
-        <Avatar login={inviter?.inviterLogin ?? ''} src={inviter?.inviterAvatarUrl} size={40} />
-      </span>
-      <span className="inbox-merge-avatar" style={{ top: 42 }}>
-        <Avatar login={viewer?.login ?? ''} src={viewer?.avatarUrl} size={40} />
-      </span>
-    </div>
-  )
-}
-
-interface RowProps {
-  active: boolean
-  style: CSSProperties
-  onActivate: (active: boolean) => void
-}
-
-function NotificationRow({ notification, onRead, active, style, onActivate }: RowProps & { notification: GitHubNotification; onRead: (id: string) => void }): JSX.Element {
-  const t = useT().inbox
-  const locale = useLocale()
-  const Icon = KIND_ICONS[notification.kind] ?? Bell
-  const reason = t.reasons[notification.reason]
-  const urgent = needsYou(notification.reason)
-  return (
-    // Hover only mirrors the row onto the sky above; the row's link stays the control.
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-    <li className={`inbox-row ${active ? 'is-active' : ''}`} style={style} onMouseEnter={() => onActivate(true)} onMouseLeave={() => onActivate(false)}>
-      <span className={`inbox-tile ${urgent ? 'is-attention' : ''}`}>
-        <Icon size={17} aria-hidden />
-      </span>
-      {/* Opening it is reading it, the same way it would be on GitHub. */}
-      <a href={notification.htmlUrl} target="_blank" rel="noreferrer" onClick={() => onRead(notification.id)} onFocus={() => onActivate(true)} onBlur={() => onActivate(false)} className="inbox-row-body">
-        <span className="inbox-row-title">{notification.title}</span>
-        <span className="inbox-row-meta">
-          {notification.repoFullName} · {t.kinds[notification.kind] ?? notification.kind}
-          {reason && (
-            <>
-              {' · '}
-              <span className={urgent ? 'text-attention-orange' : undefined}>{reason}</span>
-            </>
-          )}
-        </span>
-      </a>
-      <button type="button" onClick={() => onRead(notification.id)} title={t.markRead} aria-label={t.markReadAria(notification.title)} className="inbox-row-action">
-        <Check size={15} aria-hidden />
-      </button>
-      <time dateTime={notification.updatedAt} className="inbox-row-time">
-        {relativeTime(locale, notification.updatedAt)}
-      </time>
-    </li>
-  )
-}
-
-function StarRow({ star, isNew, active, style, onActivate }: RowProps & { star: RepositoryStar; isNew: boolean }): JSX.Element {
-  const t = useT().inbox
-  const locale = useLocale()
-  return (
-    // Hover only mirrors the row onto the sky above; the row's link stays the control.
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-    <li className={`inbox-row ${active ? 'is-active' : ''}`} style={style} onMouseEnter={() => onActivate(true)} onMouseLeave={() => onActivate(false)}>
-      <span className="inbox-person">
-        <Avatar login={star.login} src={star.avatarUrl} size={38} />
-        <span className="inbox-person-star">
-          <Star size={10} fill="currentColor" strokeWidth={0} aria-hidden />
-        </span>
-      </span>
-      <a href={star.profileUrl} target="_blank" rel="noreferrer" aria-label={t.viewProfileAria(star.login)} onFocus={() => onActivate(true)} onBlur={() => onActivate(false)} className="inbox-row-body">
-        <span className="inbox-row-title">
-          {star.login} <span className="font-normal text-secondary-text">{t.starredVerb}</span>
-        </span>
-        <span className="inbox-row-meta">{star.repoFullName}</span>
-      </a>
-      {isNew && <span className="chip-command shrink-0">{t.newStar}</span>}
-      <time dateTime={star.starredAt} className="inbox-row-time">
-        {relativeTime(locale, star.starredAt)}
-      </time>
-    </li>
-  )
-}
+type Message = TimelineItem | { type: 'invitation'; at: string; key: string; invitation: ReceivedInvitation }
 
 function LoadingRows({ label }: { label: string }): JSX.Element {
   return (
-    <div role="status" className="inbox-panel">
+    <div role="status" className="flex flex-col gap-7 pl-[46px] pt-6">
       <span className="sr-only">{label}</span>
-      {[58, 42, 50].map((width) => (
-        <div key={width} className="inbox-row" aria-hidden>
-          <span className="inbox-tile" />
-          <span className="inbox-row-body">
-            <span className="inbox-ghost" style={{ width: `${width}%` }} />
-            <span className="inbox-ghost is-small" style={{ width: `${width - 16}%` }} />
-          </span>
-        </div>
+      {[78, 60, 70].map((width) => (
+        <span key={width} aria-hidden>
+          <span className="inbox-ghost" style={{ width: `${width}%` }} />
+          <span className="inbox-ghost is-small" style={{ width: `${width - 24}%` }} />
+        </span>
       ))}
     </div>
   )
+}
+
+/** Up and down move through the list, opening each message on the way. */
+function moveBetweenMessages(e: KeyboardEvent<HTMLElement>): void {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-view]')]
+  const next = rows[rows.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]
+  if (!next) return
+  e.preventDefault()
+  next.focus()
+  next.click()
 }
 
 function MessagesView(): JSX.Element {
@@ -178,16 +65,14 @@ function MessagesView(): JSX.Element {
   const clearNotice = useInboxStore((s) => s.clearNotice)
   const prUser = usePullRequestStore((s) => s.user)
   const startScreenUser = useGithubAuthStore((s) => s.user)
-  const currentRepoPath = useRepoStore((s) => s.currentRepoPath)
-  const setView = useRepoStore((s) => s.setView)
   const [declining, setDeclining] = useState<ReceivedInvitation | null>(null)
   const [joined, setJoined] = useState<ReceivedInvitation | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
-  const [activeKey, setActiveKey] = useState<string | null>(null)
+  // With its place in the list: once it is read and gone, the one that took its place opens.
+  const [opened, setOpened] = useState({ key: '', index: 0 })
   // Opening the tab counts as seeing the stars, but they stay marked for this visit.
   const [newStarsSince] = useState(() => useInboxStore.getState().starsSeenAt)
-  const invitationsHeading = useId()
-  const timelineHeading = useId()
+  const heading = useId()
   const messages = useT()
   const t = messages.inbox
   const locale = useLocale()
@@ -199,7 +84,6 @@ function MessagesView(): JSX.Element {
     markStarsSeen()
   }, [refresh, markStarsSeen])
 
-  const viewer = prUser ?? startScreenUser
   const busy = answeringId !== null
   const newStars = stars.filter((star) => isNewStar(star, newStarsSince)).length
 
@@ -227,205 +111,180 @@ function MessagesView(): JSX.Element {
 
   const showBoth = notifications.length > 0 && stars.length > 0
   const shownFilter = showBoth ? filter : 'all'
-  const groups = buildTimeline(shownFilter === 'stars' ? [] : notifications, shownFilter === 'notifications' ? [] : stars)
-  // Stable between renders: the sky lays itself out from this, and hovering a row must not redraw it.
-  const everything = useMemo(() => buildTimeline(notifications, stars).flatMap((group) => group.items), [notifications, stars])
   const filters: { id: Filter; label: string; count: number }[] = [
     { id: 'all', label: t.filterAll, count: notifications.length + stars.length },
     { id: 'notifications', label: t.filterNotifications, count: notifications.length },
     { id: 'stars', label: t.filterStars, count: stars.length }
   ]
-  const hasMessages = invitations.length + notifications.length + stars.length > 0 || joined !== null
 
-  let rowIndex = 0
-  const renderItem = (item: TimelineItem): JSX.Element => {
-    const shared = {
-      active: activeKey === item.key,
-      style: { '--i': rowIndex++ } as CSSProperties,
-      onActivate: (active: boolean) => setActiveKey(active ? item.key : null)
+  const invited: Message[] = [...(joined ? [joined] : []), ...invitations].map((invitation) => ({
+    type: 'invitation',
+    at: invitation.createdAt,
+    key: `invitation:${invitation.id}`,
+    invitation
+  }))
+  const groups: { title: string; items: Message[] }[] = [
+    ...(invited.length > 0 ? [{ title: t.invitationsTitle, items: invited }] : []),
+    ...buildTimeline(shownFilter === 'stars' ? [] : notifications, shownFilter === 'notifications' ? [] : stars).map(({ bucket, items }) => ({
+      title: t.buckets[bucket],
+      items
+    }))
+  ]
+  const list = groups.flatMap((group) => group.items)
+  const current = list.find((message) => message.key === opened.key) ?? list[Math.min(opened.index, list.length - 1)]
+
+  function row(message: Message): JSX.Element {
+    const index = list.indexOf(message)
+    const reason = message.type === 'notification' ? t.reasons[message.notification.reason] : undefined
+    const repo = message.type === 'notification' ? message.notification.repoFullName : message.type === 'star' ? message.star.repoFullName : message.invitation.repoFullName
+    return (
+      <li key={message.key}>
+        <button
+          type="button"
+          data-view={message.key}
+          aria-current={message === current || undefined}
+          onClick={() => setOpened({ key: message.key, index })}
+          className="message-row"
+          style={{ '--i': index } as CSSProperties}
+        >
+          <span className="message-dot" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="message-title">
+              {message.type === 'notification' ? (
+                message.notification.title
+              ) : (
+                <>
+                  {message.type === 'star' ? message.star.login : (message.invitation.inviterLogin ?? t.someone)}{' '}
+                  <span className="font-normal opacity-75">{message.type === 'star' ? t.starredVerb : t.invitedVerb}</span>
+                </>
+              )}
+            </span>
+            <span className="message-meta">
+              {reason && message.type === 'notification' && (
+                <>
+                  <span className={NEEDS_YOU.has(message.notification.reason) ? 'message-reason' : undefined}>{reason}</span>
+                  {' · '}
+                </>
+              )}
+              {repo}
+              {message.type === 'star' && isNewStar(message.star, newStarsSince) && <span className="message-new"> · {t.newStar}</span>}
+            </span>
+          </span>
+          <time dateTime={message.at} className="message-time">
+            {relativeTime(locale, message.at)}
+          </time>
+        </button>
+      </li>
+    )
+  }
+
+  function pane(message: Message): JSX.Element {
+    // The key starts each pane over: its entrance, its scroll and what it was loading.
+    if (message.type === 'star') return <StarPane key={message.key} star={message.star} />
+    if (message.type === 'notification') {
+      return <NotificationPane key={message.key} notification={message.notification} onRead={() => void markRead(message.notification.id)} />
     }
-    return item.type === 'notification' ? (
-      <NotificationRow key={item.key} notification={item.notification} onRead={(id) => void markRead(id)} {...shared} />
-    ) : (
-      <StarRow key={item.key} star={item.star} isNew={isNewStar(item.star, newStarsSince)} {...shared} />
+    const { invitation } = message
+    return (
+      <InvitationPane
+        key={message.key}
+        invitation={invitation}
+        viewer={prUser ?? startScreenUser}
+        joined={invitation === joined}
+        accepting={answeringId === invitation.id}
+        busy={busy}
+        onAccept={() => void handleAccept(invitation)}
+        onDecline={() => setDeclining(invitation)}
+        onDismiss={dismissJoined}
+      />
     )
   }
 
   return (
-    <div className="h-full overflow-y-auto">
-      <ActivitySky items={everything} needsYou={needsYou} newStarsSince={newStarsSince} activeKey={activeKey} onActivate={setActiveKey}>
-        <header className="inbox-column flex items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
-            {!currentRepoPath && (
-              <button
-                type="button"
-                onClick={() => setView('changes')}
-                className="btn-ghost -ml-2 mt-1 px-2"
-                title={messages.settings.backToStart}
-                aria-label={messages.settings.backToStart}
-              >
-                <ArrowLeft size={17} aria-hidden />
-              </button>
-            )}
-            <div className="min-w-0">
-              <h1 className="text-display font-semibold text-primary-text">{t.title}</h1>
-              {signedIn && (
-                <p className="mt-2 text-body text-secondary-text" aria-live="polite">
-                  {summary}
-                </p>
-              )}
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2 pt-1">
-            {checkedAt !== null && <span className="text-meta tabular-nums text-secondary-text">{t.checkedAt(relativeTime(locale, new Date(checkedAt).toISOString()))}</span>}
+    <div className="messages">
+      <div className="message-split">
+        <section className="message-list" aria-labelledby={heading}>
+          <header className="flex items-center gap-1">
+            <h1 id={heading} className="min-w-0 flex-1 text-headline font-semibold leading-8 text-primary-text">
+              {t.title}
+            </h1>
             <button
               type="button"
               onClick={() => void refresh()}
               disabled={isLoading || busy}
               className="btn-ghost size-8 px-0"
               aria-label={t.refreshAria}
-              title={t.refresh}
+              title={checkedAt === null ? t.refresh : `${t.refresh} · ${t.checkedAt(relativeTime(locale, new Date(checkedAt).toISOString()))}`}
             >
               <RefreshCw size={14} className={isLoading ? 'animate-spin' : undefined} aria-hidden />
             </button>
-          </div>
-        </header>
-      </ActivitySky>
-
-      <div className="inbox-column inbox-content">
-        {error && (
-          <p role="alert" className="flex items-start gap-1.5 rounded-md border border-danger-red/30 bg-danger-red-soft px-3 py-2 text-caption text-danger-red">
-            <AlertCircle size={13} className="mt-px shrink-0" aria-hidden />
-            <span className="min-w-0 break-words">{error}</span>
-          </p>
-        )}
-        {notice && !joined && (
-          <div role="status" className="flex items-center gap-1.5 rounded-md border border-success-green/30 bg-success-green-soft px-3 py-2 text-caption text-success-green">
-            <CheckCircle2 size={13} className="shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 break-words">{notice}</span>
-            <button type="button" onClick={clearNotice} className="hit-area shrink-0 rounded-sm p-0.5 hover:bg-hover-overlay" aria-label={messages.common.dismissSuccess}>
-              <X size={13} aria-hidden />
-            </button>
-          </div>
-        )}
-
-        {signedIn === false ? (
-          <EmptyState icon={Github} heading title={t.signedOutTitle} hint={t.signedOut} className="pb-10" />
-        ) : hasMessages ? (
-          <>
-            {(invitations.length > 0 || joined) && (
-              <section className="flex flex-col gap-3" aria-labelledby={invitationsHeading}>
-                <h2 id={invitationsHeading} className="sr-only">
-                  {t.invitationsTitle}
-                </h2>
-                {joined && (
-                  <article className="inbox-invite is-merged">
-                    <InvitationGraph inviter={joined} viewer={viewer} state="merged" />
-                    <div className="min-w-48 flex-1">
-                      <h3 className="truncate text-headline font-semibold text-primary-text">{joined.repoFullName}</h3>
-                      <p role="status" className="mt-1 text-body text-success-green">
-                        {t.acceptedShort}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <a href={joined.htmlUrl.replace(/\/invitations$/, '')} target="_blank" rel="noreferrer" className="btn-secondary">
-                        <ExternalLink size={14} aria-hidden />
-                        {t.openOnGitHub}
-                      </a>
-                      <button type="button" onClick={dismissJoined} className="btn-ghost size-8 px-0" aria-label={messages.common.dismissSuccess}>
-                        <X size={14} aria-hidden />
-                      </button>
-                    </div>
-                  </article>
-                )}
-                {invitations.map((invitation) => {
-                  const repo = invitation.repoFullName
-                  const accepting = answeringId === invitation.id
-                  return (
-                    <article key={invitation.id} className="inbox-invite">
-                      <InvitationGraph inviter={invitation} viewer={viewer} state={accepting ? 'merging' : 'pending'} />
-                      <div className="min-w-48 flex-1">
-                        <h3 className="flex min-w-0 items-center gap-2 text-headline font-semibold text-primary-text">
-                          <span className="truncate">{repo}</span>
-                          {invitation.isPrivate && (
-                            <span className="shrink-0 text-tertiary-text" title={t.privateRepo}>
-                              <Lock size={14} aria-label={t.privateRepo} />
-                            </span>
-                          )}
-                        </h3>
-                        <p className="mt-1 text-body text-secondary-text">
-                          {t.invitedBy(invitation.inviterLogin ?? t.someone, roleLabel(invitation.role), relativeTime(locale, invitation.createdAt))}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <a href={invitation.htmlUrl} target="_blank" rel="noreferrer" className="btn-ghost size-[34px] px-0" title={t.viewOnGitHub} aria-label={t.viewOnGitHubAria(repo)}>
-                          <ExternalLink size={14} aria-hidden />
-                        </a>
-                        <button type="button" onClick={() => setDeclining(invitation)} disabled={busy} aria-label={t.declineAria(repo)} className="btn-secondary">
-                          {t.decline}
-                        </button>
-                        <button type="button" onClick={() => void handleAccept(invitation)} disabled={busy} aria-label={t.acceptAria(repo)} className="btn-primary inbox-accept">
-                          {accepting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Check size={14} aria-hidden />}
-                          {t.accept}
-                        </button>
-                      </div>
-                    </article>
-                  )
-                })}
-              </section>
+            {notifications.length > 0 && (
+              <button type="button" onClick={() => void markAllRead()} className="btn-ghost size-8 px-0" aria-label={t.markAllRead} title={t.markAllRead}>
+                <CheckCheck size={16} aria-hidden />
+              </button>
             )}
+          </header>
+          {signedIn && (
+            <p className="mt-1 text-caption text-secondary-text" aria-live="polite">
+              {summary}
+            </p>
+          )}
 
-            {notifications.length + stars.length > 0 && (
-              <section className="flex flex-col gap-4" aria-labelledby={timelineHeading}>
-                <h2 id={timelineHeading} className="sr-only">
-                  {t.timelineTitle}
-                </h2>
-                {(showBoth || notifications.length > 0) && (
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    {showBoth ? (
-                      <div role="radiogroup" aria-label={t.filterAria} className="inbox-filter">
-                        {filters.map(({ id, label, count }) => (
-                          <button
-                            key={id}
-                            type="button"
-                            role="radio"
-                            aria-checked={shownFilter === id}
-                            onClick={() => setFilter(id)}
-                            className={`flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-caption transition-colors ${
-                              shownFilter === id ? 'bg-selection font-medium text-primary-text' : 'text-secondary-text hover:bg-hover-overlay hover:text-primary-text'
-                            }`}
-                          >
-                            {label}
-                            <span className="tabular-nums text-tertiary-text">{count}</span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span />
-                    )}
-                    {notifications.length > 0 && shownFilter !== 'stars' && (
-                      <button type="button" onClick={() => void markAllRead()} className="section-action">
-                        <Check size={13} aria-hidden />
-                        {t.markAllRead}
-                      </button>
-                    )}
-                  </div>
-                )}
-                <div key={shownFilter} className="flex flex-col gap-5">
-                  {groups.map((group) => (
-                    <div key={group.bucket} className="flex flex-col gap-2">
-                      <h3 className="settings-heading">{t.buckets[group.bucket]}</h3>
-                      <ul className="inbox-panel">{group.items.map(renderItem)}</ul>
-                    </div>
-                  ))}
+          {error && (
+            <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-md bg-danger-red-soft px-3 py-2 text-caption text-danger-red">
+              <AlertCircle size={13} className="mt-px shrink-0" aria-hidden />
+              <span className="min-w-0 break-words">{error}</span>
+            </p>
+          )}
+          {notice && !joined && (
+            <div role="status" className="mt-3 flex items-center gap-1.5 rounded-md bg-success-green-soft px-3 py-2 text-caption text-success-green">
+              <CheckCircle2 size={13} className="shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1 break-words">{notice}</span>
+              <button type="button" onClick={clearNotice} className="hit-area shrink-0 rounded-sm p-0.5 hover:bg-hover-overlay" aria-label={messages.common.dismissSuccess}>
+                <X size={13} aria-hidden />
+              </button>
+            </div>
+          )}
+
+          {showBoth && (
+            <div role="radiogroup" aria-label={t.filterAria} className="clone-segmented mt-3.5 flex">
+              <SegmentThumb activeKey={shownFilter} />
+              {filters.map(({ id, label, count }) => (
+                <button key={id} type="button" role="radio" aria-checked={shownFilter === id} onClick={() => setFilter(id)} className="clone-segment px-2 flex-1 justify-center">
+                  {label}
+                  <span className="tabular-nums">{count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {current ? (
+            // The arrow keys only move between the buttons inside, which stay the controls.
+            // oxlint-disable-next-line jsx-a11y/no-static-element-interactions
+            <div className="message-thread" onKeyDown={moveBetweenMessages}>
+              <SegmentThumb activeKey={`${current.key}:${list.length}`} vertical />
+              <MessageLine activeKey={`${current.key}:${list.length}`} />
+              {groups.map((group) => (
+                <div key={group.title}>
+                  <h2 data-day className="message-day">
+                    <span className="message-dot" aria-hidden />
+                    {group.title}
+                  </h2>
+                  <ul>{group.items.map(row)}</ul>
                 </div>
-              </section>
-            )}
-          </>
-        ) : signedIn === null ? (
-          isLoading && <LoadingRows label={t.loading} />
+              ))}
+            </div>
+          ) : (
+            signedIn === null && isLoading && <LoadingRows label={t.loading} />
+          )}
+        </section>
+
+        {current ? (
+          pane(current)
+        ) : signedIn === false ? (
+          <EmptyState icon={Github} heading title={t.signedOutTitle} hint={t.signedOut} />
         ) : (
-          <EmptyState icon={CheckCircle2} tone="success" heading title={t.emptyTitle} hint={t.empty} className="pb-10" />
+          signedIn && <EmptyState icon={CheckCircle2} tone="success" heading title={t.emptyTitle} hint={t.empty} />
         )}
       </div>
 

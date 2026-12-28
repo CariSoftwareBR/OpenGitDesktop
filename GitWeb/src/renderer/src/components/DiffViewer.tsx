@@ -102,7 +102,7 @@ function DiffLine({
         <button
           type="button"
           onClick={() => onComment(line.newLine!)}
-          className="w-6 shrink-0 text-center text-meta text-tertiary-text opacity-0 hover:text-command-blue group-hover:opacity-100 focus-visible:opacity-100"
+          className="w-6 shrink-0 text-center text-meta text-tertiary-text opacity-0 hover:text-command-blue group-hover:opacity-100 touch:opacity-100 focus-visible:opacity-100"
           aria-label={t.commentLine(line.newLine!)}
           title={t.commentLine(line.newLine!)}
         >
@@ -133,7 +133,7 @@ function HunkToolbar({
 }): JSX.Element {
   const t = useT().ui
   const action =
-    'diff-hunk-action inline-flex h-6 items-center rounded-pill px-2.5 font-sans text-caption font-medium transition-[background-color,transform,color] duration-100 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'
+    'diff-hunk-action inline-flex h-6 items-center rounded-sm px-2.5 font-sans text-caption font-medium transition-[background-color,transform,color] duration-100 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50'
   return (
     <div className="diff-hunk-row flex min-w-0 items-center gap-2 pr-2">
       <span className="w-24 shrink-0 select-none" aria-hidden />

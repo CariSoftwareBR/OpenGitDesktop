@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEven
 import { countPendingGates, useAiStore, type ChatUiMessage } from '../store/aiStore'
 import { useT } from '../lib/i18n'
 import { prefersReducedMotion } from '../lib/disintegrate'
-import { clampOrb, dropOrb, loadOrbPosition, ORB_HOME, saveOrbPosition, type Box, type OrbPosition } from '../lib/orbPosition'
+import { clampOrb, dropOrb, loadOrbPosition, ORB_HOME, saveOrbPosition, useOrbSpot, type Box, type OrbPosition } from '../lib/orbPosition'
 import { GitinFace, useGitinLife, useGitinMood, useGitinStatus } from './Gitin'
 
 /** How far the pointer must move before a press becomes a drag (and stops being a click). */
@@ -138,6 +138,13 @@ export default function AssistantEdge({ open, width, label, children }: Props): 
     if (area) observer.observe(area)
     return () => observer.disconnect()
   }, [])
+
+  // With the chat pinned beside the work it is gone; under the open sheet it keeps its place.
+  const gone = panelOpen && !open
+  useLayoutEffect(() => {
+    useOrbSpot.setState({ spot: gone ? null : (position ?? ORB_HOME) })
+    return () => useOrbSpot.setState({ spot: null })
+  }, [gone, position])
 
   useLayoutEffect(() => {
     if (!open) return

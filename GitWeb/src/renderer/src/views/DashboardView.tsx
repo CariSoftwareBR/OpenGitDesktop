@@ -18,6 +18,7 @@ import { useRepoStore } from '../store/repoStore'
 import type { BranchOverview, CommitSummary, RepoChurn, TagInfo } from '../../../shared/git'
 import { BranchList, ChurnChart, ContributionCalendar, Hotspots, RecentCommits } from '../components/RepoInsights'
 import EmptyState from '../components/EmptyState'
+import SegmentThumb from '../components/SegmentThumb'
 import type { Messages } from '../../../shared/i18n'
 import { useFormatters, useT } from '../lib/i18n'
 
@@ -453,7 +454,7 @@ function Delta({ current, previous, comparison }: { current: number; previous: n
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span
-        className={`inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-caption font-semibold ${
+        className={`inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-caption font-semibold ${
           flat ? 'bg-hover-overlay text-secondary-text' : up ? 'bg-success-green-soft text-success-green' : 'bg-hover-overlay text-secondary-text'
         }`}
       >
@@ -640,7 +641,7 @@ function Heatmap({ grid, max }: { grid: number[][]; max: number }): JSX.Element 
         ))}
         <span />
         {Array.from({ length: 24 }, (_, hour) => (
-          <span key={hour} className="pt-1 text-center text-[10px] text-tertiary-text">
+          <span key={hour} className="pt-1 text-center text-meta text-tertiary-text">
             {hour % 6 === 0 ? `${hour}h` : ''}
           </span>
         ))}
@@ -913,8 +914,8 @@ function DashboardView(): JSX.Element {
   const repoName = currentRepoPath?.split(/[\\/]/).filter(Boolean).pop() ?? ''
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="@container mx-auto flex w-full max-w-6xl flex-col gap-5 px-6 py-6">
+    <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="@container mx-auto flex w-full max-w-6xl flex-col gap-5 px-8 pb-24 pt-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-headline font-semibold text-primary-text">{tabLabel}</h1>
@@ -937,7 +938,8 @@ function DashboardView(): JSX.Element {
             )}
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex rounded-md border border-default-border bg-obsidian-panel p-1 shadow-[var(--shadow-raised)]" role="radiogroup" aria-label={t.periodAria}>
+            <div className="clone-segmented" role="radiogroup" aria-label={t.periodAria}>
+              <SegmentThumb activeKey={period} />
               {PERIODS.map((p) => (
                 <button
                   key={p}
@@ -945,9 +947,7 @@ function DashboardView(): JSX.Element {
                   role="radio"
                   aria-checked={period === p}
                   onClick={() => setPeriod(p)}
-                  className={`rounded-sm px-3 py-1 text-caption font-medium transition-colors duration-150 ${
-                    period === p ? 'bg-command-blue-soft text-command-blue' : 'text-secondary-text hover:bg-hover-overlay hover:text-primary-text'
-                  }`}
+                  className="clone-segment"
                 >
                   {t.period[p].label}
                 </button>

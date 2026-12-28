@@ -261,7 +261,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'commit',
     description:
-      "Faz commit das mudanças staged usando uma mensagem gerada por IA (mesmo prompt do botão 'Gerar com Agente'). Se nada estiver staged, todas as mudanças pendentes são staged automaticamente antes do commit.",
+      "Faz commit das mudanças staged usando uma mensagem gerada por IA (mesmo prompt do botão 'Gerar mensagem'). Se nada estiver staged, todas as mudanças pendentes são staged automaticamente antes do commit.",
     parameters: { type: 'object', properties: {}, required: [] }
   },
   {

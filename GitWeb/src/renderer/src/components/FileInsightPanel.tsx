@@ -274,7 +274,7 @@ function FileInsightPanel(): JSX.Element | null {
         <section className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-10 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-b border-default-border px-3 py-1.5">
             <h3 className="text-label uppercase tracking-wide text-tertiary-text">{t.blame}</h3>
-            <span className="truncate rounded-pill border border-default-border px-2 text-meta text-secondary-text">
+            <span className="truncate rounded-sm border border-default-border px-2 text-meta text-secondary-text">
               {rev ? t.atCommit(rev.slice(0, 7)) : t.workingTree}
             </span>
             {rev && (
@@ -284,14 +284,14 @@ function FileInsightPanel(): JSX.Element | null {
             )}
             {focusLine && (
               <span className="flex items-center gap-1.5">
-                <span className="rounded-pill bg-command-blue-soft px-2 text-meta text-command-blue">{t.lineBy(focusLine)}</span>
+                <span className="rounded-sm bg-command-blue-soft px-2 text-meta text-command-blue">{t.lineBy(focusLine)}</span>
                 {aiReady && (
                   <button
                     type="button"
                     onClick={() => askAi(focusLine)}
                     disabled={aiBusy}
                     title={t.askAiLine}
-                    className="flex h-6 shrink-0 items-center gap-1 rounded-pill bg-command-blue px-2.5 text-meta font-medium text-on-command transition-[filter] hover:brightness-110"
+                    className="flex h-6 shrink-0 items-center gap-1 rounded-sm bg-command-blue px-2.5 text-meta font-medium text-on-command transition-[filter] hover:brightness-110"
                   >
                     <Bot size={12} aria-hidden /> {t.askAiShort}
                   </button>

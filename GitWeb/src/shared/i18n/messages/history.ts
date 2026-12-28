@@ -1,7 +1,7 @@
 const ptBR = {
   title: 'Histórico',
   noCommits: 'Nenhum commit encontrado.',
-  searchPlaceholder: 'Buscar mensagem, autor ou hash',
+  searchPlaceholder: 'Mensagem, autor ou hash',
   search: 'Buscar no histórico',
   backToCommits: 'Voltar para a lista de commits',
   commits: 'Commits',
@@ -13,8 +13,8 @@ const ptBR = {
   revertTitle: 'Criar um novo commit que desfaz as mudanças deste',
   revert: 'Reverter commit',
   changedFiles: 'Arquivos alterados',
-  noChangedFiles:
-    'Nenhum arquivo alterado em relação ao commit anterior (comum em merges que mantiveram a versão da branch).',
+  noChangedFiles: 'Nenhum arquivo alterado',
+  noChangedFilesHint: 'Nada mudou em relação ao commit anterior. É comum em merges que mantiveram a versão da branch.',
   fileHistoryTitle: (path: string) => `Histórico de ${path}`,
   fileHistoryAria: (path: string) => `Ver histórico só de ${path}`,
   resizeFiles: 'Redimensionar lista de arquivos',
@@ -38,7 +38,7 @@ type M = typeof ptBR
 const en: M = {
   title: 'History',
   noCommits: 'No commits found.',
-  searchPlaceholder: 'Search message, author or hash',
+  searchPlaceholder: 'Message, author or hash',
   search: 'Search history',
   backToCommits: 'Back to the commit list',
   commits: 'Commits',
@@ -50,8 +50,8 @@ const en: M = {
   revertTitle: 'Create a new commit that undoes this one’s changes',
   revert: 'Revert commit',
   changedFiles: 'Changed files',
-  noChangedFiles:
-    'No files changed relative to the previous commit (common in merges that kept the branch’s version).',
+  noChangedFiles: 'No files changed',
+  noChangedFilesHint: 'Nothing changed relative to the previous commit. This is common in merges that kept the branch’s version.',
   fileHistoryTitle: (path) => `History of ${path}`,
   fileHistoryAria: (path) => `Show history of ${path} only`,
   resizeFiles: 'Resize file list',
@@ -73,7 +73,7 @@ const en: M = {
 const es: M = {
   title: 'Historial',
   noCommits: 'No se encontró ningún commit.',
-  searchPlaceholder: 'Buscar mensaje, autor o hash',
+  searchPlaceholder: 'Mensaje, autor o hash',
   search: 'Buscar en el historial',
   backToCommits: 'Volver a la lista de commits',
   commits: 'Commits',
@@ -85,8 +85,8 @@ const es: M = {
   revertTitle: 'Crear un nuevo commit que deshaga los cambios de este',
   revert: 'Revertir commit',
   changedFiles: 'Archivos modificados',
-  noChangedFiles:
-    'Ningún archivo modificado respecto al commit anterior (común en merges que mantuvieron la versión de la rama).',
+  noChangedFiles: 'Ningún archivo modificado',
+  noChangedFilesHint: 'Nada cambió respecto al commit anterior. Es común en merges que mantuvieron la versión de la rama.',
   fileHistoryTitle: (path) => `Historial de ${path}`,
   fileHistoryAria: (path) => `Ver solo el historial de ${path}`,
   resizeFiles: 'Redimensionar lista de archivos',
