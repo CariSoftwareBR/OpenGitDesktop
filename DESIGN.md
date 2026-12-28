@@ -177,9 +177,14 @@ typography:
     fontFamily: "calibre, Inter, ui-sans-serif, system-ui, -apple-system, sans-serif"
     fontSize: "11px"
     letterSpacing: "normal"
+  code:
+    fontFamily: "JetBrains Mono, ui-monospace, monospace"
+    fontSize: "13px"
+    fontWeight: 400
+    letterSpacing: "normal"
   label:
     fontFamily: "calibre, Inter, ui-sans-serif, system-ui, -apple-system, sans-serif"
-    fontSize: "10px"
+    fontSize: "11px"
     fontWeight: 600
     lineHeight: 1.5
     letterSpacing: "0.08em"
@@ -318,13 +323,15 @@ Full token values live in `themeVariants` in this file's frontmatter, and are mi
 
 ### Hierarchy
 - **Display** (600, `34px`, `0.95`): reserved for rare hero statements (e.g. empty first-run). Tracking must never tighten beyond `-0.04em`.
-- **Headline** (600, `22px`, `1.2`): page titles and major workflow headings.
+- **Opening** (600, `26px` to `30px`): the one heading that opens a screen made to be read first: the start screen, Welcome, and an open message.
+- **Headline** (600, `22px`, `1.2`): page titles, dialog titles that open a flow, and the title of an open pull request.
 - **Metric** (600, `18px`, `1.2`): compact counts and values that must lead within a block.
-- **Title** (600, `16px`, `1.3`): panel titles, dialog titles, and high-priority row labels.
-- **Body** (400, `14px`, `1.5`): instructions, descriptions, controls, and operational copy; prose is capped near `70ch`.
+- **Title** (600, `16px`, `1.3`): panel titles, the other dialog titles, and high-priority row labels.
+- **Body** (400, `14px`, `1.5`): instructions, descriptions, controls, and operational copy; prose stays within `45` to `75` characters a line (`60ch` in Inter).
 - **Caption** (400, `12px`, `1.45`): secondary metadata on pointer-precise layouts.
 - **Meta** (`11px`, inherits line-height): dense metadata inside compact rows — ref chips, counts, timestamps, branch tokens. Token `--text-meta` / `text-meta`; never an arbitrary `text-[11px]`.
-- **Label** (600, `10px`, `0.08em`, uppercase when categorical): section headers and short state labels only.
+- **Code** (400, `13px`, JetBrains Mono): diffs and the workflow editor; logs use `12px`. Mono loads 400 and 500 only: above that the browser fakes the bold, so never ask for it.
+- **Label** (600, `11px`, `0.08em`, uppercase when categorical): section headers and short state labels only. No text goes below `11px`; Ctrl/Cmd with `+` and `-` zooms the whole window.
 
 ### Named Rules
 
@@ -342,15 +349,15 @@ OpenGitDesktop uses structural layering. Midnight Base, Obsidian Panel, and Coal
 - **Floating Surface** (`rgba(0, 0, 0, 0.8) 0 12px 44px -12px`): menus, dialogs, toasts, and overlays that must separate from the application shell.
 - **Subtle Edge** (`rgba(0, 0, 0, 0.85) 0 1px 0`): compact notification surfaces or controls that need a single lower edge.
 - **Command Glow** (`0 0 20px rgba(71, 159, 250, 0.06)`): rare informational emphasis around an active system surface, never routine card decoration.
-- **Raised** (`--shadow-raised`: a 1px inset top highlight plus `0 1px 2px` drop): cards, the header status cluster, and tile controls. It reads as a machined edge, not a float, so it does not break the No Ghost Card Rule. Disabled in high-contrast variants.
+- **Raised** (`--shadow-raised`: a 1px inset top highlight plus `0 1px 2px` drop): cards and tile controls. It reads as a machined edge, not a float, so it does not break the No Ghost Card Rule. Disabled in high-contrast variants.
 
 ### Motion
 
 - **View enter**: switching tabs brings the incoming view up 6px with a 3px de-blur over 280ms (expo ease-out). It uses `backwards` fill only, so no transform or filter lingers to trap `position: fixed` menus.
 - **List selection**: the chosen row lies on a plate of graphite (Primary Text at 8% over the work, 4% in the light theme, lit on its top edge) that slides to the next choice in 480ms. No outline, no accent bar and no Command Blue: a list is content, and blue marks where the app is or how it shows. High contrast draws the plate's edge.
-- **Dialogs and menus**: a dialog rises 8px over its scrim in 260ms and fades out with it in 140ms. A menu comes up 6px in 160ms and closes at once.
+- **Dialogs and menus**: a dialog rises 8px over its scrim in 260ms and fades out with it in 140ms. A menu comes up 6px in 160ms and closes at once. The repository and branch lists are part of the top strip instead: same tone, no edge or gap between them, they slide out from behind it in 340ms and back in 200ms.
 - **Side menu**: opening widens the menu and slides the work panel over in one 560ms movement (`cubic-bezier(0.32, 0.72, 0, 1)`); the labels come in just behind it, out of a short blur. Closing, they fade first. The marker behind the current view slides to the next one in 480ms, leaving on the press rather than on the release.
-- **Assistant standby**: the empty-chat emblem breathes a soft Command Blue ring. It is the only idle loop in the app.
+- **Gitin**: the assistant floats, blinks and now and then makes a gesture of its own. It is the only thing that moves while the app is at rest.
 - **Messages**: choosing a message slides the marker to it and sends the light along the thread, both in about half a second; its pane comes in from the side, out of a short blur.
 - **Start screen**: one pane of glass follows the pointer or the focus down the list, sliding from row to row in 320ms. A repository's lanes draw themselves again only when a check changed what they show.
 - All of it collapses under `prefers-reduced-motion`.
@@ -414,7 +421,11 @@ One control for every short choice (a filter, a period, a scope): a strip of the
 ### Lists and What They Open
 One notice at a time. When there is nothing to list, the pane says so, centered, and the list stays quiet; the list speaks only when it is alone on the screen or the pane has something open.
 
-A list sits on Midnight Base and what it opens in a pane set into the work, an even veil lighter than it, so no line has to divide the two. The grip between them only lights up under the pointer. Page titles are Headline, without an icon, `24px` below the top bar. Controls fixed to the bottom right leave `88px` for Gitin, and pages end with room to scroll past it.
+A list sits on Midnight Base and what it opens in a pane set into the work, an even veil lighter than it, so no line has to divide the two. The grip between them only lights up under the pointer. An action that waits for the pointer or the focus to appear is simply there on a screen without hover (the `touch:` variant), and the grips take a `24px` finger. Page titles are Headline, without an icon, `24px` below the top bar. Controls fixed to the bottom right leave `88px` for Gitin, and pages end with room to scroll past it.
+
+A row of the Pull Requests list is a title, never cut, over one quiet line; branch chips belong to the open pull request, not to the list. The list has three layouts, chosen in Settings › Appearance: **Tree** (the default) hangs each one from the branch it goes into, with the way from the chosen one to the trunk in Command Blue; **Plain** leads with who opened it; **Grouped** splits yours, other people's and drafts. They differ in what leads the row, never in type, color or selection.
+
+The comment thread of an open pull request is cards from edge to edge; it stops `56px` short only while Gitin sits in that corner. Writing one starts from an icon button, and the field slides open under the thread. Text written by other people (pull request, comment, message, commit, release notes) carries a small translate icon at the end of its author line when an AI is set up: Command Blue while the translation is shown, with "translated by AI" beside it, and a second click brings the original back.
 
 ### Navigation
 
@@ -446,13 +457,13 @@ Switches use a `42px` by `24px` track with an `18px` thumb and explicit text lab
 - **Do** require explicit confirmation for destructive Git actions (discard, abort merge, drop stash, pop stash, merge or close a pull request). Danger confirms focus Cancel, not the destructive button.
 
 ### Don't:
-- **Don't** turn OpenGitDesktop into glossy generic SaaS marketing with decorative gradients, hero-metric templates, or glass cards. The Frame Light and Lit Pane exceptions are the only allowances: the frame and its trace on the work panel, Messages and on the start screen's last repositories.
+- **Don't** turn OpenGitDesktop into glossy generic SaaS marketing with decorative gradients, hero-metric templates, or glass cards. The Frame Light and Lit Pane exceptions are the only allowances: the frame and its trace on the work panel, the open message, and the start screen's last repositories.
 - **Don't** use neon glows or speculative hype aesthetics. The glow on the lit end of the Messages thread is the only exception.
 - **Don't** reduce the product to an undifferentiated CRUD admin panel; keep the daily Git path (changes → diff → commit) primary.
 - **Don't** compete with that path using equal-weight header cards. An icon alone is only for the closed side menu, where every icon has a tooltip and an accessible name, and one click brings the labels.
-- **Don't** use decorative grid backgrounds unless the surface is an actual charting or spatial canvas.
+- **Don't** use decorative grid backgrounds unless the surface is an actual charting or spatial canvas. The faint dot screen of the Frame Light Exception is the only one.
 - **Don't** use gradient text, colored side-stripe borders thicker than the list-row accent system, nested cards, or identical card grids as default structure.
-- **Don't** use `24px`, `28px`, or larger radii on cards; `24px` belongs to the work panel alone.
+- **Don't** go above `8px` on a card's corners; the frame radius (`10px`) belongs to the work panel alone.
 - **Don't** apply the Floating Surface shadow to ordinary bordered cards or buttons.
 - **Don't** leave the default OS scrollbar on any scrollable surface, restyle scrollbars per component, or hide a bar on content that still scrolls.
 - **Don't** put `overflow-y-auto` on a centered `max-w-*` column; the vertical bar must not float in the middle of the window.

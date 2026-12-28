@@ -97,6 +97,8 @@ pub fn run() {
                 .title("OpenGitDesktop")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(960.0, 600.0)
+                // Ctrl/Cmd with + and - makes the text larger or smaller.
+                .zoom_hotkeys_enabled(true)
                 .disable_drag_drop_handler()
                 .on_navigation(move |url| {
                     if is_app_url(url) {

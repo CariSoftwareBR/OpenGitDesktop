@@ -32,6 +32,10 @@ export function workflowCommentsLanguageInstruction(language: AiLanguage): strin
   return `Write any comments in the YAML in ${LANGUAGE_NAME[language]}.`
 }
 
+export function translationLanguageInstruction(language: AiLanguage): string {
+  return `Translate it into ${LANGUAGE_NAME[language]}.`
+}
+
 export function conflictSummaryLanguageInstruction(language: AiLanguage): string {
   return `Write "summary" in ${LANGUAGE_NAME[language]}.`
 }

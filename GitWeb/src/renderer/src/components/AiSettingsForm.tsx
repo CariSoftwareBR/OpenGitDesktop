@@ -247,9 +247,7 @@ function TestResultCard({
   return (
     <div
       role={result.ok ? 'status' : 'alert'}
-      className={`flex items-start gap-3 rounded-md border border-default-border bg-coal-raised p-3 ${
-        result.ok ? '' : 'shadow-[inset_3px_0_0_var(--color-danger-red)]'
-      }`}
+      className={`flex items-start gap-3 rounded-md border bg-coal-raised p-3 ${result.ok ? 'border-default-border' : 'border-danger-red/40'}`}
     >
       <span
         className={`flex size-[30px] shrink-0 items-center justify-center rounded-sm ${

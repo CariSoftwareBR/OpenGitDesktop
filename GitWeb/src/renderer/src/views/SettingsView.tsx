@@ -6,6 +6,7 @@ import {
   FileKey,
   FolderSync,
   FolderTree,
+  GitPullRequest,
   HeartHandshake,
   IdCard,
   ListChecks,
@@ -31,13 +32,14 @@ import IdentityPanel from '../components/settings/IdentityPanel'
 import AiRulesPanel from '../components/settings/AiRulesPanel'
 import GitinPanel from '../components/settings/GitinPanel'
 import GithubAccountSection from '../components/settings/GithubAccountSection'
-import { LanguagePicker, ThemePicker } from '../components/settings/ChoicePickers'
+import { LanguagePicker, PullRequestLayoutPicker, ThemePicker } from '../components/settings/ChoicePickers'
 import DiagnosticsPanel from '../components/settings/DiagnosticsPanel'
 import ReorganizeReposDialog from '../components/ReorganizeReposDialog'
 import AiSettingsForm from '../components/AiSettingsForm'
 import SegmentThumb from '../components/SegmentThumb'
 import { AI_SETTINGS_SECTION_ID, useSettingsTabStore, type SettingsTab } from '../lib/openAiSettings'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
+import { loadPullRequestLayout, savePullRequestLayout } from '../lib/pullRequestList'
 import { useT } from '../lib/i18n'
 
 
@@ -135,6 +137,7 @@ function GeneralPanel(): JSX.Element {
 function AppearancePanel(): JSX.Element {
   const settings = useAppSettingsStore((s) => s.settings)
   const updateSettings = useAppSettingsStore((s) => s.updateSettings)
+  const [prLayout, setPrLayout] = useState(loadPullRequestLayout)
   const t = useT().settings.appearance
 
   return (
@@ -153,6 +156,19 @@ function AppearancePanel(): JSX.Element {
         </h2>
         <LanguagePicker value={settings?.language ?? 'system'} onChange={(language) => void updateSettings({ language })} />
         <p className="text-caption text-tertiary-text">{t.languageHint}</p>
+      </section>
+
+      <section className="flex flex-col gap-2.5">
+        <h2 className="settings-heading">
+          <GitPullRequest size={14} aria-hidden /> {t.prLayout}
+        </h2>
+        <PullRequestLayoutPicker
+          value={prLayout}
+          onChange={(layout) => {
+            savePullRequestLayout(layout)
+            setPrLayout(layout)
+          }}
+        />
       </section>
     </>
   )
@@ -401,7 +417,7 @@ function SettingsView(): JSX.Element {
             id={panelId}
             role="tabpanel"
             aria-labelledby={tabId(tab)}
-            className="view-enter flex min-w-0 max-w-2xl flex-col gap-6"
+            className="view-enter flex min-w-0 max-w-2xl flex-col gap-6 [&_p]:max-w-[60ch]"
           >
             {/* Wide: the selected tab beside the panel already names it and says
                 what it holds, so the panel starts straight with its content.

@@ -2,6 +2,8 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { AlertCircle, ArrowLeft, Bug, CheckCircle2, Download, Loader2, RefreshCw, RotateCcw, Scale, Tag } from 'lucide-react'
 import { useRepoStore } from '../store/repoStore'
 import Markdown from '../components/Markdown'
+import TranslateButton from '../components/TranslateButton'
+import { useTranslation } from '../lib/useTranslation'
 import AboutGraph from '../components/AboutGraph'
 import Github from '../components/icons/Github'
 import type { UpdateStatus } from '../../../shared/updates'
@@ -197,6 +199,7 @@ function AboutView(): JSX.Element {
         ? 100
         : 0
   const notes = inFlow ? (target?.notes ?? null) : null
+  const translation = useTranslation(notes ?? '')
 
   // What each update action would be, said in git — a footnote, never the label.
   const gitHint = state === 'downloaded' ? 'git merge --ff-only' : downloading ? 'git pull' : 'git fetch'
@@ -364,7 +367,11 @@ function AboutView(): JSX.Element {
               // guards against the overflow shorthand quirk letting a long
               // unbroken token add a horizontal bar.
               <div className="rise-in max-h-56 overflow-y-auto overflow-x-hidden border-t border-default-border px-5 py-4 text-left text-caption text-secondary-text">
-                <Markdown text={notes} images />
+                <TranslateButton translation={translation} className="float-right" />
+                {/* Its own box: the notes' first line sits level with the button, without a margin above. */}
+                <div>
+                  <Markdown text={translation.text ?? notes} images />
+                </div>
               </div>
             )}
           </section>

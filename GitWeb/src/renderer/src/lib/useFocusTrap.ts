@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { RefObject } from 'react'
+import { leaveCopy } from './leaveCopy'
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -8,19 +9,6 @@ function listFocusable(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
     (el) => el.getAttribute('aria-hidden') !== 'true' && !el.hasAttribute('disabled')
   )
-}
-
-/**
- * A dialog leaves the page the moment it closes, before it could fade: what
- * fades is a copy, which nothing can click, focus or read (.is-leaving).
- */
-function fadeOut(scrim: HTMLElement): void {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const copy = scrim.cloneNode(true) as HTMLElement
-  copy.inert = true
-  copy.classList.add('is-leaving')
-  document.body.append(copy)
-  window.setTimeout(() => copy.remove(), 150)
 }
 
 /**
@@ -49,7 +37,7 @@ export function useFocusTrap(
   useLayoutEffect(() => {
     const scrim = active ? containerRef.current?.closest<HTMLElement>('.bg-modal-scrim') : null
     if (!scrim) return
-    return () => fadeOut(scrim)
+    return () => leaveCopy(scrim, 150)
   }, [active, containerRef])
 
   useEffect(() => {

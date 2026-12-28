@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { Avatar } from '../views/PullRequestsView'
+import Avatar from './Avatar'
 import { useClickOutside } from '../lib/useClickOutside'
 import { useT } from '../lib/i18n'
 import { userSearchQuery, type GitHubUserSuggestion } from '../../../shared/github'

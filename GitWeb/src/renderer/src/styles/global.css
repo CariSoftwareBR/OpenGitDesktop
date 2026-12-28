@@ -5,6 +5,9 @@
 @import '@fontsource/jetbrains-mono/500.css';
 @import 'tailwindcss';
 
+/* A screen with no pointer to hover: what waits for the mouse is simply there. */
+@custom-variant touch (@media (hover: none));
+
 /* Design tokens sourced from DESIGN.md (OpenGitDesktop design system) —
    colors, typography, radius, and elevation are copied from that file.
    Monospace is an intentional addition for genuine code/diff content —
@@ -81,7 +84,7 @@
   /* Dense metadata between caption and label: ref chips, counts, timestamps
      inside compact rows. Size only — it keeps the line-height it sits in. */
   --text-meta: 11px;
-  --text-label: 10px;
+  --text-label: 11px;
   --text-label--line-height: 1.5;
   --text-label--letter-spacing: 0.08em;
 
@@ -449,6 +452,13 @@
   }
 }
 
+@keyframes diff-in {
+  0% {
+    opacity: 0.4;
+    transform: translateY(5px);
+  }
+}
+
 /* Tooltips (TooltipLayer) rise out of the control they describe: a short
    fade with a 3px slide away from it and a hint of scale. */
 @keyframes tooltip-in {
@@ -514,6 +524,14 @@
     :is([role='menu'], [role='listbox']).shadow-floating {
       animation: none;
     }
+  }
+}
+
+/* Out of the strip: the cut stays at its edge while the list comes down from behind it. */
+@keyframes list-slide {
+  from {
+    transform: translateY(-100%);
+    clip-path: inset(100% -60px -60px -60px);
   }
 }
 
@@ -717,6 +735,16 @@
   .font-mono {
     font-variant-ligatures: none;
     font-feature-settings: 'tnum';
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap-style: balance;
+  }
+
+  p {
+    text-wrap-style: pretty;
   }
 
   :focus-visible {
@@ -956,10 +984,19 @@
     background: none !important;
     box-shadow: none !important;
   }
+  /* The plate leaves on the press: the row it goes to drops its own light, so the two never overlap. */
+  .side-menu-thumb ~ * button.list-row:active {
+    background: none;
+  }
 
   /* Shell view transition — applied to each routed view's root. */
   .view-enter > * {
     animation: view-in 280ms var(--ease-out-expo) backwards;
+  }
+
+  /* A diff taking another's place: it never starts from nothing, or its red and green would blink. */
+  .diff-enter {
+    animation: diff-in 320ms var(--ease-out-expo) backwards;
   }
 
   .rise-in {
@@ -968,9 +1005,17 @@
 
   /* The window: a frame with the side menu on it, and the work as a rounded
      panel set into it. Tone and shape separate the two, never a line. */
-  .app-frame {
-    /* How much Command Blue the work's panels start from. */
+  /* How much Command Blue the work's panels start from; on the root, for the lists that open outside the frame. */
+  :root {
     --pane-light: 8%;
+  }
+  [data-theme='light'] {
+    --pane-light: 4%;
+  }
+  [data-theme$='hc'] {
+    --pane-light: 0%;
+  }
+  .app-frame {
     --pane-veil: rgba(255, 255, 255, 0.035);
     /* How every sliding marker moves. */
     --menu-ease: cubic-bezier(0.32, 0.72, 0, 1);
@@ -979,15 +1024,13 @@
     overflow: hidden;
   }
   [data-theme='light'] .app-frame {
-    --pane-light: 4%;
     --pane-veil: rgba(255, 255, 255, 0.65);
   }
   [data-theme$='hc'] .app-frame {
-    --pane-light: 0%;
     --pane-veil: var(--color-obsidian-panel);
   }
   /* Where a pane has a light of its own, it is the only one. */
-  .app-panel:has(.lit-pane) {
+  :root:has(.lit-pane) {
     --pane-light: 0%;
   }
   /* The logo's two colours as light on the frame. Both boxes start at the window's
@@ -1119,7 +1162,7 @@
   .side-menu-thumb[data-ready='true'] {
     transition:
       transform 480ms var(--menu-ease),
-      height 200ms ease-out,
+      height 480ms var(--menu-ease),
       opacity 150ms ease-out;
   }
   .side-menu-icon {
@@ -1244,7 +1287,10 @@
     align-items: stretch;
     overflow: hidden;
     border-radius: var(--radius-lg);
-    /* Solid, in the tone the panel has here, so the dots stop at its edge. */
+  }
+  /* The strip and the lists it opens: one solid tone, the panel's own here, so the dots stop at its edge. */
+  .status-cluster,
+  .status-menu {
     background: color-mix(
       in srgb,
       var(--color-primary-text) min(var(--plate), 5%),
@@ -1252,9 +1298,40 @@
     );
   }
 
+  /* The list comes out of the strip: its top edge is the strip's bottom one, and the corners in between are square. */
+  .status-menu {
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    box-shadow: var(--shadow-floating);
+    /* Cut at the strip's edge: nothing of it, shadow included, shows over the strip. */
+    clip-path: inset(0 -60px -60px -60px);
+  }
+  .status-menu {
+    animation: list-slide 340ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .status-menu.is-leaving {
+    pointer-events: none;
+    animation: list-slide 200ms cubic-bezier(0.4, 0, 0.6, 1) reverse forwards;
+  }
+  /* Its corners come back once the list is in. */
+  .status-cluster {
+    transition: border-radius 120ms ease-out 180ms;
+  }
+  .status-cluster:has([aria-expanded='true']) {
+    transition: none;
+  }
+  .status-cluster:has(> :first-child [aria-expanded='true']) {
+    border-bottom-left-radius: 0;
+  }
+  .status-cluster:has([data-list-to-bar-end]) {
+    border-bottom-right-radius: 0;
+  }
+
   /* High contrast: tone alone separates nothing on pure black or white, so the edges are drawn. */
-  :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.app-panel, .status-cluster) {
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.app-panel, .status-cluster, .status-menu) {
     border: 1px solid var(--color-default-border);
+  }
+  :is([data-theme='dark-hc'], [data-theme='light-hc']) .status-menu {
+    border-top: 0;
   }
   :is([data-theme='dark-hc'], [data-theme='light-hc']) :is(.side-menu, .app-panel) {
     --dots: 0%;
@@ -1288,6 +1365,17 @@
     .side-menu-brand,
     .side-menu-item {
       height: 36px;
+    }
+  }
+  /* Zoomed in, the menu does scroll: the bar takes its room from the padding, never from the islands. */
+  @media (max-height: 560px) {
+    .side-menu {
+      scrollbar-gutter: stable;
+      padding-inline: 10px 4px;
+    }
+    .side-menu-thumb {
+      right: 4px;
+      left: 10px;
     }
   }
 
@@ -1624,12 +1712,12 @@
   }
 
   .kbd {
-    @apply inline-flex min-w-5 items-center justify-center rounded-[4px] border border-default-border bg-midnight-base px-1.5 py-0.5 font-mono text-label text-primary-text;
+    @apply inline-flex min-w-5 items-center justify-center rounded-[4px] border border-default-border bg-midnight-base px-1.5 py-0.5 font-mono text-meta text-primary-text;
     box-shadow: inset 0 -1px 0 var(--color-default-border);
   }
 
   .count-badge {
-    @apply inline-flex h-4 min-w-4 items-center justify-center rounded-pill bg-hover-overlay px-1 text-[10px] font-semibold tabular-nums text-secondary-text;
+    @apply inline-flex h-4 min-w-4 items-center justify-center rounded-pill bg-hover-overlay px-1 text-meta font-semibold tabular-nums text-secondary-text;
     letter-spacing: 0;
   }
   .count-badge.is-attention {
@@ -1687,6 +1775,21 @@
     width: max(100%, 24px);
     height: max(100%, 24px);
     transform: translate(-50%, -50%);
+  }
+  /* A finger needs more than the 4px a splitter shows. */
+  @media (hover: none) {
+    [role='separator'][tabindex] {
+      position: relative;
+      z-index: 1;
+    }
+    [role='separator'][tabindex]::after {
+      content: '';
+      position: absolute;
+      inset: 0 -10px;
+    }
+    [role='separator'][aria-orientation='horizontal']::after {
+      inset: -10px 0;
+    }
   }
 }
 
@@ -2632,7 +2735,7 @@
     padding: 9px 12px 9px 14px;
     border-radius: var(--radius-md);
     text-align: left;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--color-secondary-text);
     background: color-mix(in oklab, var(--color-primary-text) 3%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary-text) 8%, transparent);
@@ -3447,8 +3550,8 @@
     height: 18px;
     padding: 0 5px;
     border-radius: 999px;
-    font-size: 10.5px;
-    font-weight: 650;
+    font-size: var(--text-meta);
+    font-weight: 600;
     line-height: 18px;
     text-align: center;
     color: #1d1300;
@@ -4420,8 +4523,8 @@
     height: 18px;
     border-radius: 5px;
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 10.5px;
-    font-weight: 700;
+    font-size: var(--text-meta);
+    font-weight: 500;
     line-height: 1;
     color: var(--status-ink, var(--color-attention-orange));
     background: color-mix(in oklab, var(--status-ink, var(--color-attention-orange)) 14%, transparent);
@@ -4619,22 +4722,26 @@
 @layer components {
   .pr-state,
   .pr-state-dot,
+  .pr-row,
   .merge-box {
     --tone: var(--color-success-green);
   }
   .pr-state.is-draft,
   .pr-state-dot.is-draft,
+  .pr-row.is-draft,
   .merge-box.is-draft,
   .merge-box.is-checking {
     --tone: var(--color-tertiary-text);
   }
   .pr-state.is-merged,
   .pr-state-dot.is-merged,
+  .pr-row.is-merged,
   .merge-box.is-merged {
     --tone: var(--color-command-blue);
   }
   .pr-state.is-closed,
   .pr-state-dot.is-closed,
+  .pr-row.is-closed,
   .merge-box.is-closed,
   .merge-box.is-blocked {
     --tone: var(--color-danger-red);
@@ -4670,6 +4777,83 @@
     background: color-mix(in oklab, var(--tone) 13%, transparent);
   }
 
+  /* A row of the list. Its three layouts (tree, plain, grouped) differ only in what leads it. */
+  .list-row.pr-row {
+    @apply w-full items-start gap-3 px-2 py-2.5 text-left;
+  }
+  .pr-row-text {
+    @apply flex min-w-0 flex-1 flex-col gap-[3px];
+  }
+  .pr-row-title {
+    @apply text-body font-medium leading-[19px] text-primary-text wrap-anywhere;
+  }
+  .pr-row-meta {
+    @apply flex flex-wrap items-center gap-x-2 text-caption leading-[17px] whitespace-nowrap tabular-nums text-tertiary-text;
+  }
+  .pr-row-state {
+    color: var(--tone);
+  }
+  .pr-row-icon {
+    @apply shrink-0 pt-0.5;
+    color: var(--tone);
+  }
+  .pr-row-badge {
+    @apply absolute -right-[5px] -bottom-[5px] grid size-[17px] place-items-center rounded-full text-midnight-base;
+    background: var(--tone);
+    box-shadow: 0 0 0 2px var(--color-midnight-base);
+  }
+
+  /* The tree: every column is 22px, and each row draws its own share of the lines, so they follow any height. */
+  .pr-trunk {
+    @apply relative flex h-[30px] items-center pl-10 font-mono text-caption text-secondary-text;
+  }
+  .pr-rail {
+    --rail: color-mix(in srgb, var(--color-primary-text) 28%, var(--color-midnight-base));
+    position: absolute;
+    width: 2px;
+    background: var(--rail);
+  }
+  .pr-rail.is-lit {
+    --rail: var(--color-command-blue);
+    z-index: 1;
+  }
+  .pr-rail.is-passing {
+    inset-block: 0;
+  }
+  .pr-rail.is-from-trunk {
+    top: 21px;
+    bottom: 0;
+  }
+  .pr-rail.is-from-node {
+    top: 27px;
+    bottom: 0;
+  }
+  .pr-rail.is-turn {
+    top: 0;
+    width: 17px;
+    height: 21px;
+    border: solid var(--rail);
+    border-width: 0 0 2px 2px;
+    border-bottom-left-radius: 14px;
+    background: none;
+  }
+  .pr-node {
+    position: absolute;
+    top: 15px;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--tone, var(--color-tertiary-text));
+  }
+  .pr-trunk .pr-node {
+    top: 10px;
+    left: 9px;
+  }
+  .pr-row.is-draft .pr-node {
+    border: 2px dashed var(--tone);
+    background: none;
+  }
+
   .pr-avatar {
     background: var(--color-hover-overlay);
     color: var(--color-secondary-text);
@@ -4699,14 +4883,6 @@
   .branch-token.is-base {
     color: var(--color-command-blue);
     background: var(--color-command-blue-soft);
-  }
-  .branch-flow.is-compact {
-    gap: 4px;
-  }
-  .branch-flow.is-compact .branch-token {
-    padding: 0 6px;
-    font-size: var(--text-meta);
-    line-height: 17px;
   }
 
   .diff-block {
@@ -4756,9 +4932,85 @@
     border-top: 1px solid color-mix(in oklab, var(--tone) 18%, transparent);
   }
 
+  .pr-thread {
+    --gitin-gap: 0px;
+    transition: max-height 280ms var(--ease-out-expo);
+  }
+  .pr-thread[data-beside-gitin] {
+    --gitin-gap: 56px;
+  }
+  .pr-thread-head {
+    padding-right: var(--gitin-gap);
+    transition: padding 280ms var(--ease-out-expo);
+  }
+  /* The thread fades at both ends, over padding when there is nothing past them. */
+  .pr-comments {
+    padding-block: 10px;
+    /* The scrollbar's 10px stand outside the cards' edge. */
+    margin: 0 calc(var(--gitin-gap) - 10px) -10px 0;
+    transition: margin 280ms var(--ease-out-expo);
+    scroll-padding-block: 10px;
+    scrollbar-gutter: stable;
+    mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  }
+  .pr-composer {
+    display: flex;
+    flex-shrink: 0;
+    align-items: flex-start;
+    gap: 10px;
+    height: 0;
+    /* Room for the field's focus ring, which the fold would cut. */
+    margin: 0 -4px;
+    padding: 0 calc(var(--gitin-gap) + 4px) 0 4px;
+    overflow: hidden;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      height 280ms var(--ease-out-expo),
+      padding 280ms var(--ease-out-expo),
+      margin 280ms var(--ease-out-expo),
+      opacity 200ms ease-out,
+      visibility 0s 280ms;
+  }
+  .pr-composer[data-open='true'] {
+    height: 94px;
+    margin-bottom: -4px;
+    padding-block: 16px 4px;
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
   .pr-comment {
     background: var(--color-hover-overlay);
     box-shadow: inset 0 0 0 1px var(--color-default-border);
+  }
+
+  /* At the end of the line that says who wrote it, without making that line taller. */
+  .translate {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    margin: -4px -5px -4px auto;
+    color: var(--color-tertiary-text);
+    font-size: var(--text-caption);
+  }
+  .translate-button {
+    display: grid;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    border-radius: var(--radius-sm);
+    transition: color 120ms ease-out, background-color 120ms ease-out;
+  }
+  .translate-button:hover {
+    color: var(--color-primary-text);
+    background: var(--color-hover-overlay);
+  }
+  .translate-button[aria-pressed='true'] {
+    color: var(--color-command-blue);
   }
 
   .pr-count-chip {
@@ -4986,6 +5238,11 @@
   .collab-row:focus-within .collab-action {
     opacity: 1;
   }
+  @media (hover: none) {
+    .collab-row .collab-action {
+      opacity: 1;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .collab-row {
       animation: none;
@@ -5122,6 +5379,36 @@
     color: #fff;
     border-color: var(--color-command-blue);
     background: var(--color-command-blue);
+  }
+  .pr-layout-mock {
+    display: block;
+    width: 100%;
+    border-radius: var(--radius-sm);
+    background: var(--color-midnight-base);
+    fill: none;
+    stroke-linecap: round;
+  }
+  .plm-line,
+  .plm-title,
+  .plm-meta {
+    stroke: color-mix(in srgb, var(--color-primary-text) 26%, transparent);
+    stroke-width: 2;
+  }
+  .plm-title {
+    stroke: color-mix(in srgb, var(--color-primary-text) 62%, transparent);
+    stroke-width: 4;
+  }
+  .plm-meta {
+    stroke-width: 3;
+  }
+  .plm-trunk {
+    fill: var(--color-tertiary-text);
+  }
+  .plm-face {
+    fill: color-mix(in srgb, var(--color-primary-text) 26%, transparent);
+  }
+  .plm-open {
+    fill: var(--color-success-green);
   }
   .language-sample {
     font-size: 22px;
@@ -5895,13 +6182,13 @@
   }
   .welcome-title {
     font-size: 26px;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.15;
     letter-spacing: -0.01em;
   }
   .welcome-hint {
     margin-top: 6px;
-    font-size: 13.5px;
+    font-size: var(--text-body);
     color: var(--color-secondary-text);
   }
   .welcome-body {

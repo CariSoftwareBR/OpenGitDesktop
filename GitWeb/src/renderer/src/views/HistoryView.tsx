@@ -22,6 +22,9 @@ import {
 import { useRepoStore } from '../store/repoStore'
 import { aiNotConfiguredMessage } from '../../../shared/aiPrompts'
 import { isAiConfigured, useAiStore } from '../store/aiStore'
+import TranslateButton from '../components/TranslateButton'
+import { joinTitled, splitTitled } from '../lib/ai/translate'
+import { useTranslation } from '../lib/useTranslation'
 import { useAiUi } from '../lib/useAiUi'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import DiffViewer from '../components/DiffViewer'
@@ -289,6 +292,8 @@ function HistoryView(): JSX.Element {
   const fmt = useFormatters()
 
   const selectedCommitInfo = selectedCommit ? log.find((c) => c.hash === selectedCommit.hash) : undefined
+  const translation = useTranslation(selectedCommitInfo ? joinTitled(selectedCommitInfo.summary, selectedCommitInfo.body) : '')
+  const translated = translation.text === null ? null : splitTitled(translation.text)
 
   const aiSettings = useAiStore((s) => s.settings)
   const aiApiKey = useAiStore((s) => s.apiKey)
@@ -515,7 +520,7 @@ function HistoryView(): JSX.Element {
       )}
       <div className="max-h-[45%] shrink-0 overflow-y-auto border-b border-default-border p-4">
         <div className="flex items-start gap-3">
-          <h2 className="min-w-0 flex-1 text-title font-semibold text-primary-text">{selectedCommitInfo.summary}</h2>
+          <h2 className="min-w-0 flex-1 text-title font-semibold text-primary-text">{translated?.title ?? selectedCommitInfo.summary}</h2>
           <button
             type="button"
             onClick={() => {
@@ -537,9 +542,12 @@ function HistoryView(): JSX.Element {
             <span className={narrow ? 'sr-only' : undefined}>{ui.exploreBug}</span>
           </button>
         </div>
-        <p className="mt-1 text-caption text-tertiary-text">
-          {selectedCommitInfo.authorName} · {formatDate(fmt, selectedCommitInfo.date)} · {selectedCommitInfo.shortHash}
-          {selectedCommitInfo.parents.length > 1 && <> · {g.mergeCommit}</>}
+        <p className="mt-1 flex items-center gap-2 text-caption text-tertiary-text">
+          <span className="min-w-0">
+            {selectedCommitInfo.authorName} · {formatDate(fmt, selectedCommitInfo.date)} · {selectedCommitInfo.shortHash}
+            {selectedCommitInfo.parents.length > 1 && <> · {g.mergeCommit}</>}
+          </span>
+          <TranslateButton translation={translation} />
         </p>
         <ContainedIn hash={selectedCommitInfo.hash} />
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -598,7 +606,7 @@ function HistoryView(): JSX.Element {
             <Undo2 size={13} aria-hidden /> {t.revert}
           </button>
         </div>
-        {selectedCommitInfo.body && <p className="mt-2 whitespace-pre-wrap text-body text-secondary-text">{selectedCommitInfo.body}</p>}
+        {selectedCommitInfo.body && <p className="mt-2 whitespace-pre-wrap text-body text-secondary-text">{translated?.body || selectedCommitInfo.body}</p>}
       </div>
 
       {selectedCommit.files.length === 0 ? (

@@ -43,7 +43,7 @@ function Avatar({ name, size = 22 }: { name: string; size?: number }): JSX.Eleme
   return (
     <span
       aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+      className="flex shrink-0 items-center justify-center rounded-full text-meta font-semibold"
       style={{
         width: size,
         height: size,
@@ -86,7 +86,7 @@ function ShowInHistoryButton({ hash }: { hash: string }): JSX.Element {
       onClick={() => void focus(hash)}
       title={t.openInHistory}
       aria-label={t.openInHistory}
-      className="hit-area shrink-0 rounded-sm p-1 text-tertiary-text opacity-0 transition-opacity duration-100 group-hover/vrow:opacity-100 hover:bg-hover-overlay hover:text-command-blue focus-visible:opacity-100"
+      className="hit-area shrink-0 rounded-sm p-1 text-tertiary-text opacity-0 transition-opacity duration-100 group-hover/vrow:opacity-100 touch:opacity-100 hover:bg-hover-overlay hover:text-command-blue focus-visible:opacity-100"
     >
       <LocateFixed size={13} aria-hidden />
     </button>
@@ -122,7 +122,7 @@ function CommitRow({
           </span>
           <span className="hidden shrink-0 font-mono @[24rem]:inline">{commit.shortHash}</span>
           {local && (
-            <span className="ml-0.5 shrink-0 rounded-sm bg-attention-orange-soft px-1.5 text-[10px] text-attention-orange" title={t.localOnly}>
+            <span className="ml-0.5 shrink-0 rounded-sm bg-attention-orange-soft px-1.5 text-meta text-attention-orange" title={t.localOnly}>
               local
             </span>
           )}
@@ -207,7 +207,7 @@ function CommitCard({ visual }: { visual: Extract<ToolVisual, { kind: 'commit' }
                 key={f.path}
                 className={`flex min-w-0 items-center gap-2 rounded-sm px-1.5 py-0.5 ${f.path === visual.focusPath ? 'bg-command-blue-soft' : ''}`}
               >
-                <span className="w-3 shrink-0 text-center font-mono text-[10px] text-tertiary-text">{f.status[0]}</span>
+                <span className="w-3 shrink-0 text-center font-mono text-meta text-tertiary-text">{f.status[0]}</span>
                 <FileCode2 size={12} className="shrink-0 text-tertiary-text" aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-caption text-primary-text" title={f.path}>
                   {f.path}
@@ -345,7 +345,7 @@ function PrStatusCard({ visual }: { visual: Extract<ToolVisual, { kind: 'prStatu
                     <XCircle size={13} className="shrink-0 text-danger-red" aria-hidden />
                   )}
                   <span className="min-w-0 flex-1 truncate text-primary-text">{c.name}</span>
-                  {required.has(c.name) && <span className="shrink-0 text-[10px] text-tertiary-text">{t.required}</span>}
+                  {required.has(c.name) && <span className="shrink-0 text-meta text-tertiary-text">{t.required}</span>}
                 </li>
               )
             })}
@@ -562,7 +562,7 @@ export function RebasePlanPicture({ before, steps }: { before: CommitSummary[]; 
               const action = actionOf.get(c.hash) ?? 'pick'
               return (
                 <li key={c.hash} className="flex min-w-0 items-center gap-1.5 text-caption">
-                  <span className={`shrink-0 rounded-sm border px-1.5 text-[10px] ${ACTION_TONE[action]}`} title={t.actionLabel[action]}>
+                  <span className={`shrink-0 rounded-sm border px-1.5 text-meta ${ACTION_TONE[action]}`} title={t.actionLabel[action]}>
                     {t.actionShort[action]}
                   </span>
                   <span className={`min-w-0 truncate ${action === 'drop' ? 'text-tertiary-text line-through' : 'text-primary-text'}`} title={c.summary}>

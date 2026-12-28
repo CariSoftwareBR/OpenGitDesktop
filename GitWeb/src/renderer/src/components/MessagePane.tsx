@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Check, ExternalLink, Loader2, Lock, Star, X } from 'lucide-react'
 import Markdown from './Markdown'
+import TranslateButton from './TranslateButton'
+import { joinTitled, splitTitled } from '../lib/ai/translate'
+import { useTranslation } from '../lib/useTranslation'
 import { useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
 import { messageKey, roleLabel, useInboxStore } from '../store/inboxStore'
-import { Avatar } from '../views/PullRequestsView'
+import Avatar from './Avatar'
 import type { GitHubNotification, ReceivedInvitation, RepositoryStar } from '../../../shared/github'
 
 type MergeState = 'pending' | 'merging' | 'merged'
@@ -109,6 +112,8 @@ export function NotificationPane({ notification, onRead }: { notification: GitHu
   const loadMessage = useInboxStore((s) => s.loadMessage)
   const [failed, setFailed] = useState(false)
   const reason = t.reasons[notification.reason]
+  const translation = useTranslation(joinTitled(notification.title, message?.text ?? ''))
+  const translated = translation.text === null ? null : splitTitled(translation.text)
 
   useEffect(() => {
     if (message !== undefined) return
@@ -135,11 +140,12 @@ export function NotificationPane({ notification, onRead }: { notification: GitHu
               {[t.kinds[notification.kind] ?? notification.kind, message?.author && notification.repoFullName, relativeTime(locale, updatedAt)].filter(Boolean).join(' · ')}
             </p>
           </div>
+          <TranslateButton translation={translation} />
         </div>
-        <h2 className="message-heading">{notification.title}</h2>
+        <h2 className="message-heading">{translated?.title ?? notification.title}</h2>
         {message?.text.trim() ? (
-          <div className="message-text">
-            <Markdown text={message.text} />
+          <div key={String(translated !== null)} className={`message-text ${translation.touched ? 'diff-enter' : ''}`}>
+            <Markdown text={translated?.body || message.text} />
           </div>
         ) : failed ? (
           <p role="alert" className="message-lead">

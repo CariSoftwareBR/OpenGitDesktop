@@ -964,7 +964,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
         <div className="flex shrink-0 flex-col gap-4 px-6 pt-5 pb-4">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-col gap-0.5">
-              <h2 id={titleId} className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-primary-text">
+              <h2 id={titleId} className="text-headline font-semibold text-primary-text">
                 {t.title}
               </h2>
               <p id={descId} className="text-caption text-secondary-text">

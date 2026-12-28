@@ -103,7 +103,7 @@ export default function CaseCollisionDialog({ collision, onCancel, onConfirm }: 
               className="choice-tile is-compact text-left"
             >
               <span className="flex items-start justify-between gap-2">
-                <span className="min-w-0 truncate font-mono text-body font-semibold text-primary-text" title={v.path}>
+                <span className="min-w-0 truncate font-mono text-body font-medium text-primary-text" title={v.path}>
                   {fileName(v.path)}
                 </span>
                 <span className="choice-check" aria-hidden>

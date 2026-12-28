@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Check,
@@ -18,6 +18,7 @@ import {
 import { basename, displayFolder } from '../lib/path'
 import DeleteBranchDialog from './DeleteBranchDialog'
 import { sanitizeBranchInput, validateBranchName } from '../lib/branchName'
+import { leaveCopy } from '../lib/leaveCopy'
 import { useClickOutside } from '../lib/useClickOutside'
 import { useMenuKeyboard } from '../lib/useMenuKeyboard'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -40,7 +41,7 @@ function timeAgo(t: Messages['topBar'], timestamp: number | null): string {
 }
 
 const STATUS_TRIGGER =
-  'flex h-[46px] items-center gap-3 px-4 text-left transition-[background-color,transform] duration-100 hover:bg-hover-overlay active:bg-primary-text/15 disabled:opacity-40'
+  'flex h-[46px] items-center gap-3 px-4 text-left transition-[background-color,transform] duration-100 hover:bg-hover-overlay active:bg-primary-text/15 aria-expanded:bg-transparent disabled:opacity-40'
 const CHEVRON = 'ml-1 shrink-0 text-tertiary-text transition-transform duration-200'
 // Portaled to document.body (see RepoCard/BranchCard) and positioned via
 // inline style rather than being an absolute descendant of the trigger —
@@ -49,22 +50,70 @@ const CHEVRON = 'ml-1 shrink-0 text-tertiary-text transition-transform duration-
 // overflow-y to 'auto' as well (even when overflow-y is left at its default
 // 'visible'), turning the header into a clipped scroll container. An
 // absolutely-positioned menu nested inside it would get clipped/scrolled
-// along with it instead of floating freely below the toolbar.
+// along with it instead of hanging freely from the bar.
 const MENU_PANEL =
-  'fixed z-30 min-w-[220px] max-h-80 overflow-y-auto rounded-md border border-default-border bg-coal-raised p-1.5 shadow-floating'
+  'status-menu fixed z-30 max-h-80 overflow-y-auto p-1.5'
 const ROW_ICON =
   'rounded-sm p-1.5 text-tertiary-text transition-[background-color,transform] duration-100 hover:bg-hover-overlay hover:text-primary-text active:scale-90'
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-body text-primary-text transition-[background-color,transform] duration-100 hover:bg-hover-overlay focus-visible:bg-hover-overlay focus-visible:outline-none active:scale-[0.98] active:bg-primary-text/15'
 
-interface MenuPosition {
-  top: number
-  left: number
+/** Widest a list gets, and the least of it the bar must cover for the list to end where the bar does. */
+const LIST_WIDTH = 360
+const LIST_MIN_COVER = 300
+/** .status-menu.is-leaving's animation in global.css. */
+const LIST_LEAVE_MS = 200
+
+interface ListPlace {
+  style: CSSProperties
+  /** It reaches the bar's right end: that corner of the bar is square while it is open. */
+  toBarEnd: boolean
 }
 
-function menuPositionFromTrigger(trigger: HTMLElement): MenuPosition {
-  const rect = trigger.getBoundingClientRect()
-  return { top: rect.bottom + 6, left: rect.left }
+/** Hangs a list from the bar, under its own part of it: the two edges meet, so they read as one piece. */
+function hangFromBar(trigger: HTMLElement, fixedWidth: boolean): ListPlace {
+  const part = trigger.getBoundingClientRect()
+  const bar = (trigger.closest('.status-cluster') ?? trigger).getBoundingClientRect()
+  // The first part starts at the bar's own edge, border included.
+  const left = part.left - bar.left < 2 ? bar.left : part.left
+  const cover = bar.right - left
+  const width = cover >= LIST_MIN_COVER ? Math.min(cover, LIST_WIDTH) : LIST_WIDTH
+  return {
+    style: {
+      // Over the bar's last pixel, where high contrast draws its border.
+      top: bar.bottom - 1,
+      left,
+      ...(fixedWidth ? { width } : { minWidth: Math.max(part.right - left, 200), maxWidth: LIST_WIDTH }),
+      ...(fixedWidth && width > cover ? { borderTopRightRadius: 'var(--radius-lg)' } : {})
+    },
+    toBarEnd: fixedWidth && cover - width < 12
+  }
+}
+
+/** Where an open list hangs; it follows the bar when the window or the bar changes size, and slides back into it on closing. */
+function useListPlace(
+  triggerRef: RefObject<HTMLElement | null>,
+  menuRef: RefObject<HTMLElement | null>,
+  open: boolean,
+  fixedWidth: boolean
+): [ListPlace | null, () => void] {
+  const [place, setPlace] = useState<ListPlace | null>(null)
+  const measure = useCallback(() => {
+    if (triggerRef.current) setPlace(hangFromBar(triggerRef.current, fixedWidth))
+  }, [triggerRef, fixedWidth])
+  useEffect(() => {
+    const bar = triggerRef.current?.closest('.status-cluster')
+    if (!open || !bar) return
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    observer.observe(document.body)
+    return () => observer.disconnect()
+  }, [open, measure, triggerRef])
+  useLayoutEffect(() => {
+    const list = open ? menuRef.current : null
+    if (list) return () => leaveCopy(list, LIST_LEAVE_MS)
+  }, [open, menuRef])
+  return [place, measure]
 }
 
 /** Paths from the recents list and from a dialog may differ in slashes/case. */
@@ -90,10 +139,10 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
   const t = useT().topBar
   const [repoFilter, setRepoFilter] = useState('')
   const [open, setOpen] = useState(false)
-  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null)
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const [place, measurePlace] = useListPlace(triggerRef, menuRef, open, false)
   const close = useCallback(() => {
     setOpen(false)
     triggerRef.current?.focus()
@@ -104,7 +153,7 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
   const name = repoPath ? basename(repoPath) : ''
 
   function toggle(): void {
-    if (!open && triggerRef.current) setMenuPos(menuPositionFromTrigger(triggerRef.current))
+    if (!open) measurePlace()
     setOpen((v) => !v)
   }
 
@@ -137,9 +186,9 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
         <ChevronDown size={14} className={`${CHEVRON} ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open &&
-        menuPos &&
+        place &&
         createPortal(
-          <div ref={menuRef} role="menu" style={{ top: menuPos.top, left: menuPos.left }} className={`${MENU_PANEL} max-w-[360px]`}>
+          <div ref={menuRef} role="menu" style={place.style} className={MENU_PANEL}>
             {recentRepos.length > 8 && (
               <input
                 type="search"
@@ -194,7 +243,6 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   const renameBranch = useRepoStore((s) => s.renameBranch)
   const openWorktree = useRepoStore((s) => s.openWorktree)
   const [open, setOpen] = useState(false)
-  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null)
   const t = useT().topBar
   const [mergeTarget, setMergeTarget] = useState<string | null>(null)
   const [newBranchOpen, setNewBranchOpen] = useState(false)
@@ -207,6 +255,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const [place, measurePlace] = useListPlace(triggerRef, menuRef, open, true)
   const close = useCallback(() => {
     setOpen(false)
     triggerRef.current?.focus()
@@ -222,7 +271,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   const showFilter = branches.length + remoteBranches.length > 6
 
   function toggle(): void {
-    if (!open && triggerRef.current) setMenuPos(menuPositionFromTrigger(triggerRef.current))
+    if (!open) measurePlace()
     setFilter('')
     setOpen((v) => !v)
   }
@@ -248,7 +297,7 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   }
 
   return (
-    <div className="relative shrink-0" ref={ref}>
+    <div className="relative shrink-0" ref={ref} data-list-to-bar-end={(open && place?.toBarEnd) || undefined}>
       <button
         ref={triggerRef}
         type="button"
@@ -281,13 +330,13 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
         <ChevronDown size={14} className={`${CHEVRON} ${open ? 'rotate-180' : ''}`} aria-hidden />
       </button>
       {open &&
-        menuPos &&
+        place &&
         createPortal(
           <div
             ref={menuRef}
             role="menu"
-            style={{ top: menuPos.top, left: menuPos.left }}
-            className={`${MENU_PANEL} max-w-[360px]`}
+            style={place.style}
+            className={MENU_PANEL}
           >
             <button type="button" role="menuitem" className={`${MENU_ITEM} text-command-blue`} onClick={handleNewBranch}>
               <Plus size={14} aria-hidden /> {t.newBranch}

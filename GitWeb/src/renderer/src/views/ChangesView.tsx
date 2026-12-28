@@ -348,7 +348,7 @@ function FileRow({
             title={t.discard}
             aria-label={t.discardFileAria(entry.path)}
             onClick={onDiscard}
-            className="file-discard absolute right-1.5 rounded-sm p-1.5 text-tertiary-text opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 hover:bg-hover-overlay hover:text-danger-red focus-visible:opacity-100 active:scale-95"
+            className="file-discard absolute right-1.5 rounded-sm p-1.5 text-tertiary-text opacity-0 transition-[opacity,color,background-color] group-hover:opacity-100 touch:static touch:opacity-100 hover:bg-hover-overlay hover:text-danger-red focus-visible:opacity-100 active:scale-95"
           >
             <RotateCcw size={13} aria-hidden />
           </button>

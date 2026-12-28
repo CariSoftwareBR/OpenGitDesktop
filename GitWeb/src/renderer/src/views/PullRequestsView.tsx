@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Bot,
   Check,
   ChevronDown,
@@ -17,6 +18,7 @@ import {
   GitPullRequestClosed,
   GitPullRequestDraft,
   Loader2,
+  MessageSquarePlus,
   Plus,
   RefreshCw,
   Sparkles,
@@ -40,20 +42,20 @@ import Markdown from '../components/Markdown'
 import Pagination from '../components/Pagination'
 import type { PullRequest, PullRequestFile, PullRequestState } from '../lib/github'
 import { relativeTime } from '../lib/relativeTime'
-import type { Formatters, Messages } from '../../../shared/i18n'
+import type { Messages } from '../../../shared/i18n'
 import { useFormatters, useLocale, useT } from '../lib/i18n'
 import SegmentThumb from '../components/SegmentThumb'
+import Avatar from '../components/Avatar'
+import PullRequestComment from '../components/PullRequestComment'
+import TranslateButton from '../components/TranslateButton'
+import { joinTitled, splitTitled } from '../lib/ai/translate'
+import { useTranslation } from '../lib/useTranslation'
+import { orbInCorner, useOrbSpot } from '../lib/orbPosition'
+import PullRequestList, { PrStateIcon, prTone } from '../components/PullRequestList'
+import { arrangePullRequests, loadPullRequestLayout } from '../lib/pullRequestList'
 import EmptyState from '../components/EmptyState'
 
 type PrMessages = Messages['pullRequests']
-
-function formatDate(fmt: Formatters, iso: string): string {
-  try {
-    return fmt.dateTime(iso)
-  } catch {
-    return iso
-  }
-}
 
 const STATE_FILTERS = ['open', 'closed', 'all'] as const
 
@@ -64,7 +66,8 @@ function mergeMethodOptions(t: PrMessages): { value: MergeMethod; label: string 
   return MERGE_METHODS.map((value) => ({ value, label: t.mergeMethod[value] }))
 }
 
-const MIN_LIST_WIDTH = 240
+// What the title, its count and the two buttons take on one line, in the longest language.
+const MIN_LIST_WIDTH = 336
 const MAX_LIST_WIDTH = 640
 const DEFAULT_LIST_WIDTH = 360
 
@@ -75,6 +78,7 @@ const DEFAULT_FILES_WIDTH = 280
 const MIN_COMMENTS_HEIGHT = 120
 const MAX_COMMENTS_HEIGHT = 520
 const DEFAULT_COMMENTS_HEIGHT = 196
+const COMPOSER_HEIGHT = 90
 
 const MIN_HEADER_HEIGHT = 120
 const MAX_HEADER_HEIGHT = 480
@@ -144,7 +148,7 @@ function MergeMethodHint({ method }: { method: MergeMethod }): JSX.Element {
                       aria-label={t.askAiAbout(o.label)}
                       disabled={isBusy}
                       onClick={() => void askAiAbout(o.label)}
-                      className="hit-area mt-0.5 shrink-0 rounded-sm p-1 text-command-blue opacity-0 transition-[opacity,background-color,transform] duration-100 hover:bg-command-blue-soft group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 active:scale-90 disabled:opacity-30"
+                      className="hit-area mt-0.5 shrink-0 rounded-sm p-1 text-command-blue opacity-0 transition-[opacity,background-color,transform] duration-100 hover:bg-command-blue-soft group-hover:opacity-100 touch:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 active:scale-90 disabled:opacity-30"
                     >
                       <Bot size={14} aria-hidden />
                     </button>
@@ -287,20 +291,6 @@ export function BranchChip({ name }: { name: string }): JSX.Element {
   )
 }
 
-type PrTone = 'open' | 'draft' | 'merged' | 'closed'
-
-function prTone(pr: PullRequest): PrTone {
-  if (pr.merged) return 'merged'
-  if (pr.state === 'closed') return 'closed'
-  return pr.draft ? 'draft' : 'open'
-}
-
-function PrStateIcon({ pr, size = 14 }: { pr: PullRequest; size?: number }): JSX.Element {
-  const tone = prTone(pr)
-  const Icon = tone === 'merged' ? GitMerge : tone === 'closed' ? GitPullRequestClosed : tone === 'draft' ? GitPullRequestDraft : GitPullRequest
-  return <Icon size={size} aria-hidden />
-}
-
 function PrStatePill({ pr }: { pr: PullRequest }): JSX.Element {
   const t = useT().pullRequests
   const tone = prTone(pr)
@@ -313,36 +303,13 @@ function PrStatePill({ pr }: { pr: PullRequest }): JSX.Element {
   )
 }
 
-/** GitHub serves every account's avatar at github.com/<login>.png; a failed load just hides it. */
-export function Avatar({ login, size = 20, src }: { login: string; size?: number; src?: string | null }): JSX.Element {
-  const [failed, setFailed] = useState(false)
-  if (failed || !login) {
-    return (
-      <span className="pr-avatar grid shrink-0 place-items-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.42 }} aria-hidden>
-        {login.slice(0, 1).toUpperCase()}
-      </span>
-    )
-  }
+function BranchFlow({ head, base }: { head: string; base: string }): JSX.Element {
   return (
-    <img
-      src={src || `https://github.com/${encodeURIComponent(login)}.png?size=${size * 2}`}
-      alt=""
-      width={size}
-      height={size}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className="pr-avatar shrink-0 rounded-full"
-    />
-  )
-}
-
-function BranchFlow({ head, base, compact = false }: { head: string; base: string; compact?: boolean }): JSX.Element {
-  return (
-    <span className={`branch-flow ${compact ? 'is-compact' : ''}`}>
+    <span className="branch-flow">
       <span className="branch-token" title={head}>
         {head}
       </span>
-      <ArrowRight size={compact ? 11 : 12} className="shrink-0 text-tertiary-text" aria-hidden />
+      <ArrowRight size={12} className="shrink-0 text-tertiary-text" aria-hidden />
       <span className="branch-token is-base" title={base}>
         {base}
       </span>
@@ -373,7 +340,7 @@ function PrFileRow({ file, selected, onSelect }: { file: PullRequestFile; select
   const code = FILE_STATUS_CODE[file.status] ?? 'M'
   return (
     <li>
-      <button type="button" onClick={onSelect} className={`list-row w-full gap-2.5 text-left ${selected ? 'is-selected' : ''}`} title={file.filename}>
+      <button type="button" onClick={onSelect} className={`list-row w-full gap-2.5 text-left ${selected ? 'is-selected' : ''}`} title={file.filename} data-tooltip-side="right">
         <span className={`file-status is-${code}`} aria-label={t.fileStatus[file.status] ?? file.status}>
           {code}
         </span>
@@ -1297,14 +1264,19 @@ function PullRequestDetail(): JSX.Element | null {
   const user = usePullRequestStore((s) => s.user)
   const integrateBaseIntoBranch = useRepoStore((s) => s.integrateBaseIntoBranch)
   const repoBusy = useRepoStore((s) => s.isBusy)
-  const [comment, setComment] = useState('')
+  /** What is being written, by pull request: the field is open on the ones that have an entry. */
+  const [drafts, setDrafts] = useState<Partial<Record<number, string>>>({})
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+  const composeButtonRef = useRef<HTMLButtonElement>(null)
+  const threadRef = useRef<HTMLDivElement>(null)
   const [mergeMethod, setMergeMethod] = useState<'merge' | 'squash' | 'rebase'>('merge')
   const [confirmAction, setConfirmAction] = useState<null | 'merge' | 'close' | 'approve' | 'changes'>(null)
   /** What was typed in a review that was not published, offered again on the same PR. */
   const [unsentReview, setUnsentReview] = useState<{ number: number; body: string } | null>(null)
   const [lineComment, setLineComment] = useState<{ line: number; path: string } | null>(null)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
-  const t = useT().pullRequests
+  const tAll = useT()
+  const t = tAll.pullRequests
   const fmt = useFormatters()
   const locale = useLocale()
   const MERGE_METHOD_OPTIONS = mergeMethodOptions(t)
@@ -1374,6 +1346,8 @@ function PullRequestDetail(): JSX.Element | null {
   )
 
   const [commentsHeight, setCommentsHeight] = useState(DEFAULT_COMMENTS_HEIGHT)
+  const orbSpot = useOrbSpot((s) => s.spot)
+  const translation = useTranslation(detail ? joinTitled(detail.pr.title, detail.pr.body ?? '') : '')
   const commentsDraggingRef = useRef(false)
   const handleCommentsResizeStart = useCallback(
     (e: React.MouseEvent) => {
@@ -1464,10 +1438,32 @@ function PullRequestDetail(): JSX.Element | null {
     ready: t.readyToMergeHint(detail.pr.headRef, detail.pr.baseRef)
   }[mergeTone]
 
-  async function handleComment(): Promise<void> {
-    if (!comment.trim()) return
-    if (await addComment(comment.trim())) setComment('')
+  const { number } = detail.pr
+  const comment = drafts[number]
+
+  function openComposer(): void {
+    setDrafts((all) => ({ ...all, [number]: '' }))
+    requestAnimationFrame(() => composerRef.current?.focus())
   }
+
+  function closeComposer(): void {
+    setDrafts((all) => ({ ...all, [number]: undefined }))
+    // Back to the button, unless the user is already somewhere else.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body || document.activeElement?.closest('.pr-composer')) composeButtonRef.current?.focus()
+    })
+  }
+
+  async function handleComment(): Promise<void> {
+    if (!comment?.trim() || !(await addComment(comment.trim()))) return
+    closeComposer()
+    requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }))
+  }
+
+  const translated = translation.text === null ? null : splitTitled(translation.text)
+  const prBody = translated?.body || detail.pr.body
+  // The field opens on top of the thread's own height; in a short window the thread gives way, never the field.
+  const threadHeight = commentsHeight + (comment === undefined ? 0 : COMPOSER_HEIGHT)
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -1517,8 +1513,8 @@ function PullRequestDetail(): JSX.Element | null {
             </a>
           </span>
         </div>
-        <h2 className="mt-3 text-[20px] font-semibold leading-snug tracking-[-0.015em] text-primary-text">
-          {detail.pr.title} <span className="font-normal text-tertiary-text">#{detail.pr.number}</span>
+        <h2 className="mt-3 text-headline font-semibold text-primary-text">
+          {translated?.title ?? detail.pr.title} <span className="font-normal text-tertiary-text">#{detail.pr.number}</span>
         </h2>
         <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-secondary-text">
           <Avatar login={detail.pr.authorLogin} size={18} />
@@ -1531,10 +1527,11 @@ function PullRequestDetail(): JSX.Element | null {
             <span className="text-diff-add-ink">+{fmt.number(totalAdditions)}</span>{' '}
             <span className="text-danger-red">−{fmt.number(totalDeletions)}</span>
           </span>
+          <TranslateButton translation={translation} />
         </p>
-        {detail.pr.body && (
-          <div className="pr-body mt-3 max-h-24 overflow-y-auto text-body text-secondary-text">
-            <Markdown text={detail.pr.body} images />
+        {prBody && (
+          <div key={String(translated !== null)} className={`${translation.touched ? 'diff-enter ' : ''}pr-body mt-3 max-h-24 overflow-y-auto text-body text-secondary-text`}>
+            <Markdown text={prBody} images />
           </div>
         )}
 
@@ -1689,10 +1686,13 @@ function PullRequestDetail(): JSX.Element | null {
             </button>
           )}
           {selectedFile?.patch ? (
-            <DiffViewer
-              diffText={selectedFile.patch}
-              onCommentLine={(line) => setLineComment({ line, path: selectedFile.filename })}
-            />
+            // Per file, so each one comes in from its top instead of being swapped in place.
+            <div key={selectedFile.filename} className="diff-enter h-full">
+              <DiffViewer
+                diffText={selectedFile.patch}
+                onCommentLine={(line) => setLineComment({ line, path: selectedFile.filename })}
+              />
+            </div>
           ) : selectedFile ? (
             <div className="flex h-full items-center justify-center p-6 text-center text-body text-secondary-text">
               {t.noPatch}
@@ -1731,51 +1731,54 @@ function PullRequestDetail(): JSX.Element | null {
       )}
 
       <footer
-        className="pr-thread flex shrink-0 flex-col gap-2.5 px-6 py-3.5"
-        style={{ maxHeight: commentsHeight }}
+        className="pr-thread flex min-h-0 flex-col px-6 py-3.5"
+        data-beside-gitin={orbInCorner(orbSpot, threadHeight) || undefined}
+        style={{ maxHeight: threadHeight }}
       >
-        <h3 className="flex shrink-0 items-center gap-1.5 text-caption font-semibold text-secondary-text">
-          {t.comments} <span className="count-badge">{detail.comments.length}</span>
-        </h3>
-        {/* Only the thread scrolls: the composer stays in view however long it gets. */}
-        <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
+        <div className="pr-thread-head flex h-7 shrink-0 items-center justify-between gap-2">
+          <h3 className="flex items-center gap-1.5 text-caption font-semibold text-secondary-text">
+            {t.comments} <span className="count-badge">{detail.comments.length}</span>
+          </h3>
+          {comment === undefined && (
+            <button ref={composeButtonRef} type="button" onClick={openComposer} className="btn-secondary size-7 px-0" aria-label={t.comment} title={t.comment}>
+              <MessageSquarePlus size={14} aria-hidden />
+            </button>
+          )}
+        </div>
+        {/* Only the thread scrolls: the composer stays in view however long it gets.
+            All three reach the edge, or stop short of Gitin while it sits in this corner (--gitin-gap). */}
+        <div ref={threadRef} className="pr-comments flex min-h-0 flex-col gap-2 overflow-y-auto">
           {detail.comments.map((c) => (
-            <div key={c.id} className="flex items-start gap-2.5">
-              <Avatar login={c.authorLogin} size={26} />
-              <div className="pr-comment min-w-0 flex-1 rounded-md px-3 py-2">
-                <div className="flex items-baseline gap-2">
-                  <strong className="text-caption font-semibold text-primary-text">{c.authorLogin}</strong>
-                  <time dateTime={c.createdAt} className="text-caption text-tertiary-text" title={formatDate(fmt, c.createdAt)}>
-                    {relativeTime(locale, c.createdAt)}
-                  </time>
-                </div>
-                <div className="mt-0.5 text-body text-secondary-text">
-                  <Markdown text={c.body} images />
-                </div>
-              </div>
-            </div>
+            <PullRequestComment key={c.id} comment={c} />
           ))}
           {detail.comments.length === 0 && (
             <p className="text-caption text-tertiary-text">{t.noComments}</p>
           )}
         </div>
-        {/* Right padding keeps the button clear of Gitin, who sits in the bottom-right corner (.edge-orb). */}
-        <div className="flex shrink-0 items-end gap-2.5 pr-14">
+        {/* Always there, folded to nothing while closed, so it can slide both ways. */}
+        <div className="pr-composer" data-open={comment !== undefined}>
           {user && <Avatar login={user.login} size={26} />}
-          <textarea
-            placeholder={t.commentPlaceholder}
-            aria-label={t.commentAria}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void handleComment()
-            }}
-            rows={2}
-            className="field min-w-0 flex-1 resize-y"
-          />
-          <button onClick={handleComment} disabled={!comment.trim() || isBusy} className="btn-secondary shrink-0">
-            {t.comment}
-          </button>
+          <div className="field flex min-w-0 flex-1 items-end gap-1 p-1.5 pl-3">
+            <textarea
+              ref={composerRef}
+              placeholder={t.commentPlaceholder}
+              aria-label={t.commentAria}
+              value={comment ?? ''}
+              onChange={(e) => setDrafts((all) => ({ ...all, [number]: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void handleComment()
+                // Only an empty field: Escape never throws text away.
+                if (e.key === 'Escape' && !comment?.trim()) closeComposer()
+              }}
+              className="h-[60px] min-w-0 flex-1 resize-none self-stretch bg-transparent py-1 text-body text-primary-text outline-none placeholder:text-tertiary-text"
+            />
+            <button type="button" onClick={closeComposer} disabled={isBusy} className="btn-ghost size-[30px] shrink-0 px-0" aria-label={tAll.common.cancel} title={tAll.common.cancel}>
+              <X size={15} aria-hidden />
+            </button>
+            <button type="button" onClick={handleComment} disabled={!comment?.trim() || isBusy} className="chat-send" aria-label={t.comment} title={t.comment}>
+              <ArrowUp size={16} strokeWidth={2.4} aria-hidden />
+            </button>
+          </div>
         </div>
       </footer>
 
@@ -1824,7 +1827,6 @@ function PullRequestDetail(): JSX.Element | null {
         onCancel={() => setConfirmAction(null)}
         onConfirm={(body) => {
           setConfirmAction(null)
-          const { number } = detail.pr
           void submitReview('REQUEST_CHANGES', body).then((published) => setUnsentReview(published ? null : { number, body }))
         }}
       />
@@ -1857,20 +1859,26 @@ function PullRequestsView(): JSX.Element {
   const selectPullRequest = usePullRequestStore((s) => s.selectPullRequest)
   const clearPullRequestDetail = usePullRequestStore((s) => s.clearPullRequestDetail)
   const detail = usePullRequestStore((s) => s.detail)
-  const logout = usePullRequestStore((s) => s.logout)
   const isBusy = usePullRequestStore((s) => s.isBusy)
   const refreshPullRequests = usePullRequestStore((s) => s.refreshPullRequests)
   const [showNewForm, setShowNewForm] = useState(false)
   const [wizardBusy, setWizardBusy] = useState(false)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
   const t = useT().pullRequests
-  const fmt = useFormatters()
-  const locale = useLocale()
 
   // The checked-out branch's own PR leads the list.
   const checkedOutBranch = useRepoStore((s) => s.status?.branch ?? null)
   const branchPr = pullRequestForBranch(pullRequests, checkedOutBranch, remote?.owner)
-  const orderedPullRequests = branchPr ? [branchPr, ...pullRequests.filter((pr) => pr !== branchPr)] : pullRequests
+  const [layout] = useState(loadPullRequestLayout)
+  // The one just clicked is the chosen one already, while GitHub answers.
+  const [opening, setOpening] = useState<number | null>(null)
+  const chosen = opening ?? detail?.pr.number ?? null
+  const orderedPullRequests = arrangePullRequests(
+    branchPr ? [branchPr, ...pullRequests.filter((pr) => pr !== branchPr)] : pullRequests,
+    layout,
+    remote?.owner ?? '',
+    user?.login ?? ''
+  )
 
   const [requestedPage, setPage] = useState(1)
   const [filterShown, setFilterShown] = useState(stateFilter)
@@ -1984,60 +1992,25 @@ function PullRequestsView(): JSX.Element {
       </div>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
-        <SegmentThumb activeKey={`${detail?.pr.number}`} vertical />
-        <ul className="flex flex-col gap-0.5">
-          {pagedPullRequests.map((pr) => (
-            <li key={pr.number}>
-              <button
-                type="button"
-                onClick={() => {
-                  // A wizard mid commit/push/branch creation can't be walked away from.
-                  if (showNewForm && wizardBusy) return
-                  setShowNewForm(false)
-                  void selectPullRequest(pr.number)
-                }}
-                aria-disabled={showNewForm && wizardBusy ? true : undefined}
-                className={`list-row w-full items-start gap-3 px-3 py-2.5 text-left ${detail?.pr.number === pr.number ? 'is-selected' : ''}`}
-              >
-                <span className={`pr-state-dot is-${prTone(pr)}`} aria-label={pr.merged ? t.merged : pr.state === 'closed' ? t.closed : pr.draft ? t.draft : t.open}>
-                  <PrStateIcon pr={pr} size={14} />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="flex items-start gap-2">
-                    <span className="line-clamp-2 min-w-0 flex-1 text-body font-medium leading-snug text-primary-text">{pr.title}</span>
-                    <span className="shrink-0 pt-px text-caption tabular-nums text-tertiary-text">#{pr.number}</span>
-                  </span>
-                  {pr === branchPr && (
-                    <span className="inline-flex w-fit items-center gap-1 rounded-sm bg-command-blue-soft px-2 py-px text-label font-medium text-command-blue">
-                      <GitBranch size={11} aria-hidden /> {t.currentBranchBadge}
-                    </span>
-                  )}
-                  <span className="flex min-w-0 items-center gap-1.5 text-caption text-tertiary-text">
-                    <Avatar login={pr.authorLogin} size={16} />
-                    <span className="truncate">{pr.authorLogin}</span>
-                    <span aria-hidden>·</span>
-                    <time dateTime={pr.createdAt} className="shrink-0" title={formatDate(fmt, pr.createdAt)}>
-                      {relativeTime(locale, pr.createdAt)}
-                    </time>
-                  </span>
-                  <BranchFlow head={pr.headRef} base={pr.baseRef} compact />
-                </span>
-              </button>
-            </li>
-          ))}
-          {pullRequests.length === 0 && (narrow || detail || showNewForm) && <li className="py-10"><EmptyState icon={GitPullRequest} title={t.noPrs} /></li>}
-        </ul>
+        <SegmentThumb activeKey={`${chosen}`} vertical />
+        <PullRequestList
+          layout={layout}
+          pullRequests={pagedPullRequests}
+          all={pullRequests}
+          owner={remote.owner}
+          login={user.login}
+          selected={chosen}
+          branchPr={branchPr}
+          locked={showNewForm && wizardBusy}
+          onSelect={(number) => {
+            setShowNewForm(false)
+            setOpening(number)
+            void selectPullRequest(number).finally(() => setOpening((current) => (current === number ? null : current)))
+          }}
+        />
+        {pullRequests.length === 0 && (narrow || detail || showNewForm) && <EmptyState icon={GitPullRequest} title={t.noPrs} className="py-10" />}
       </div>
       <Pagination page={page} pageCount={pageCount} onChange={setPage} />
-      <div className={`flex shrink-0 items-center gap-2 py-2.5 pl-4 ${narrow ? 'pr-[88px]' : 'pr-4'}`}>
-        <Avatar login={user.login} size={20} />
-        <span className="min-w-0 flex-1 truncate text-caption text-secondary-text" title={user.name ?? user.login}>
-          @{user.login}
-        </span>
-        <button type="button" onClick={() => logout()} className="shrink-0 text-caption text-tertiary-text hover:text-primary-text hover:underline">
-          {t.signOut}
-        </button>
-      </div>
     </div>
   )
 
@@ -2062,7 +2035,7 @@ function PullRequestsView(): JSX.Element {
         <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
           <PostMergeActions />
           <EmptyState icon={GitPullRequest} title={pullRequests.length > 0 ? t.emptyTitle : t.noPrs} hint={pullRequests.length > 0 && t.emptyHint} className="px-0">
-            {stateFilter === 'open' && pullRequests.length > 0 && (
+            {stateFilter === 'open' && layout !== 'grouped' && pullRequests.length > 0 && (
               <div className="mt-1 flex flex-wrap justify-center gap-1.5">
                 <span className="pr-count-chip is-open">{t.openCount(pullRequests.filter((pr) => !pr.draft).length)}</span>
                 {pullRequests.some((pr) => pr.draft) && <span className="pr-count-chip">{t.draftCount(pullRequests.filter((pr) => pr.draft).length)}</span>}
@@ -2071,9 +2044,6 @@ function PullRequestsView(): JSX.Element {
                 )}
               </div>
             )}
-            <button type="button" onClick={() => setShowNewForm(true)} className="btn-secondary mt-3">
-              <Plus size={14} aria-hidden /> {t.newPr}
-            </button>
           </EmptyState>
         </div>
       )}

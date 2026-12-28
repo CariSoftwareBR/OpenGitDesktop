@@ -168,7 +168,8 @@ const DEMO_PR_FILES = [
 
 const DEMO_PR_COMMENTS = [
   { id: 1, authorLogin: 'octocat', body: 'Ficou ótimo! Só uma dúvida: o selo **na bancada** compara só o nome da pasta?', createdAt: hoursAgo(0.8) },
-  { id: 2, authorLogin: 'demo-dev', body: 'Isso, só o nome. Deixei anotado na descrição.', createdAt: hoursAgo(0.5) }
+  { id: 2, authorLogin: 'demo-dev', body: 'Isso, só o nome. Deixei anotado na descrição.', createdAt: hoursAgo(0.5) },
+  { id: 3, authorLogin: 'hubot', body: '看起来不错！不过 `CloneModal.tsx` 里的动画在旧电脑上有点慢，能不能缩短一点？', createdAt: hoursAgo(0.2) }
 ]
 
 const demoStatus: RepoStatus = {
@@ -1012,8 +1013,12 @@ function installBrowserApiStub(): void {
       setSettings: async (settings) => {
         aiSettings = structuredClone(settings)
       },
-      sendChatRequest: async () => ({
-        content: 'ok',
+      sendChatRequest: async (_config, _apiKey, messages) => ({
+        content: !messages[0]?.content.startsWith('You translate')
+          ? 'ok'
+          : messages[1].content.startsWith('看')
+            ? 'Ficou bom! Mas a animação do `CloneModal.tsx` está um pouco lenta em computadores antigos. Dá para encurtar um pouco?'
+            : messages[1].content,
         toolCalls: [],
         truncated: false
       }),

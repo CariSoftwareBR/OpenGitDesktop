@@ -396,7 +396,7 @@ function CodeArea({
   const bandsRef = useRef<HTMLDivElement>(null)
   const lineCount = value.split('\n').length
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-default-border bg-midnight-base font-mono text-[12.5px] focus-within:border-command-blue">
+    <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-default-border bg-midnight-base font-mono text-[13px] focus-within:border-command-blue">
       <div ref={gutterRef} className="shrink-0 overflow-hidden py-2 text-right" aria-hidden>
         {Array.from({ length: lineCount }, (_, i) => (
           <div

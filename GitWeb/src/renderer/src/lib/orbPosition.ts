@@ -1,3 +1,5 @@
+import { create } from 'zustand'
+
 /**
  * Where Gitin's orb sits in the work area, as its distance from the bottom-right
  * corner (the CSS right/bottom of .edge-orb). The user drags it anywhere; it is
@@ -15,6 +17,17 @@ const EDGE_GAP = 8
 /** Let go this close to its corner, it goes back there for good. */
 const HOME_SNAP = 56
 const STORAGE_KEY = 'gitinOrbPosition'
+
+/** Where Gitin is now, for what makes room for it: null while it is not in the work area. */
+export const useOrbSpot = create<{ spot: OrbPosition | null }>(() => ({ spot: null }))
+
+/** Right edge of the work area a footer keeps free for it. */
+const CORNER_WIDTH = 80
+
+/** Whether it sits at the right end of a footer up to `height` tall, which then keeps clear of it. */
+export function orbInCorner(spot: OrbPosition | null, height: number): boolean {
+  return spot !== null && spot.right < CORNER_WIDTH && spot.bottom < height
+}
 
 export interface Box {
   width: number

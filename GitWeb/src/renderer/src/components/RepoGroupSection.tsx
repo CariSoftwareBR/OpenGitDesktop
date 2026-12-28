@@ -146,7 +146,7 @@ function RepoGroupSection({
         )}
 
         {id !== null && onRename && onDelete && !editing && (
-          <span className="order-last flex items-center gap-0.5 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/header:opacity-100">
+          <span className="order-last flex items-center gap-0.5 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/header:opacity-100 touch:opacity-100">
             <button
               type="button"
               onClick={() => setEditing(true)}

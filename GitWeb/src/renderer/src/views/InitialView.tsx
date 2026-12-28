@@ -569,7 +569,7 @@ function InitialView(): JSX.Element {
         >
           <RepoLane check={check} missing={repo.missing} title={laneTitle} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span title={repo.name} className={`truncate text-[14px] font-semibold leading-5 ${repo.missing ? 'text-secondary-text' : 'text-primary-text'}`}>{repo.name}</span>
+            <span title={repo.name} className={`truncate text-body font-semibold leading-5 ${repo.missing ? 'text-secondary-text' : 'text-primary-text'}`}>{repo.name}</span>
             <span className="truncate text-caption text-secondary-text" title={repo.path}>
               {check?.branch && (
                 <>
@@ -608,7 +608,7 @@ function InitialView(): JSX.Element {
           )}
         </span>
 
-        <span className="relative flex w-[132px] shrink-0 items-center justify-end">
+        <span className="relative flex w-[132px] shrink-0 items-center justify-end touch:w-[212px] touch:gap-3">
           {lastCommit && (
             <time
               dateTime={lastCommit.date}
@@ -618,7 +618,7 @@ function InitialView(): JSX.Element {
               {relativeTime(locale, lastCommit.date)}
             </time>
           )}
-        <span className="pointer-events-none absolute right-0 flex items-center opacity-0 transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
+        <span className="pointer-events-none absolute right-0 flex items-center opacity-0 transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 touch:pointer-events-auto touch:static touch:opacity-100">
           {/* Keyboard-reachable equivalent of dragging the row; folders are only the manual mode's. */}
           {grouping === 'manual' && (
             <button

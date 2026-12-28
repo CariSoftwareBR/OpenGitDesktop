@@ -641,7 +641,7 @@ function Heatmap({ grid, max }: { grid: number[][]; max: number }): JSX.Element 
         ))}
         <span />
         {Array.from({ length: 24 }, (_, hour) => (
-          <span key={hour} className="pt-1 text-center text-[10px] text-tertiary-text">
+          <span key={hour} className="pt-1 text-center text-meta text-tertiary-text">
             {hour % 6 === 0 ? `${hour}h` : ''}
           </span>
         ))}

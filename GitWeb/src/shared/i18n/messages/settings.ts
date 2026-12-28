@@ -7,7 +7,7 @@ const ptBR = {
     ai: 'Assistente IA',
     aiHint: 'Provedor, chave e modelo',
     appearance: 'Aparência',
-    appearanceHint: 'Idioma e tema',
+    appearanceHint: 'Idioma, tema e listas',
     security: 'Segurança',
     securityHint: 'Arquivos sensíveis no commit',
     identity: 'Identidade',
@@ -128,6 +128,12 @@ const ptBR = {
     themeDark: 'Escuro',
     themeLight: 'Claro',
     language: 'Idioma',
+    prLayout: 'Lista de Pull Requests',
+    prLayouts: {
+      tree: { name: 'Árvore', hint: 'Mostra de qual branch cada uma sai e qual entra em qual.' },
+      plain: { name: 'Enxuta', hint: 'Só o título, quem abriu e quando.' },
+      grouped: { name: 'Por grupo', hint: 'Separa as suas, as de outras pessoas e os rascunhos.' }
+    },
     languageHint: 'Sistema segue o idioma do SO. Vale para a interface, as mensagens e as respostas da IA.',
     languageSystem: 'Sistema'
   },
@@ -317,7 +323,7 @@ const en: M = {
     ai: 'AI assistant',
     aiHint: 'Provider, key and model',
     appearance: 'Appearance',
-    appearanceHint: 'Language and theme',
+    appearanceHint: 'Language, theme and lists',
     security: 'Security',
     securityHint: 'Sensitive files in commits',
     identity: 'Identity',
@@ -437,6 +443,12 @@ const en: M = {
     themeDark: 'Dark',
     themeLight: 'Light',
     language: 'Language',
+    prLayout: 'Pull Requests list',
+    prLayouts: {
+      tree: { name: 'Tree', hint: 'Shows the branch each one leaves and which goes into which.' },
+      plain: { name: 'Plain', hint: 'Just the title, who opened it and when.' },
+      grouped: { name: 'Grouped', hint: "Splits yours, other people's and drafts." }
+    },
     languageHint: 'System follows the OS language. Applies to the interface, messages and AI replies.',
     languageSystem: 'System'
   },
@@ -623,7 +635,7 @@ const es: M = {
     ai: 'Asistente IA',
     aiHint: 'Proveedor, clave y modelo',
     appearance: 'Apariencia',
-    appearanceHint: 'Idioma y tema',
+    appearanceHint: 'Idioma, tema y listas',
     security: 'Seguridad',
     securityHint: 'Archivos sensibles en el commit',
     identity: 'Identidad',
@@ -744,6 +756,12 @@ const es: M = {
     themeDark: 'Oscuro',
     themeLight: 'Claro',
     language: 'Idioma',
+    prLayout: 'Lista de Pull Requests',
+    prLayouts: {
+      tree: { name: 'Árbol', hint: 'Muestra de qué rama sale cada una y cuál entra en cuál.' },
+      plain: { name: 'Sencilla', hint: 'Solo el título, quién la abrió y cuándo.' },
+      grouped: { name: 'Por grupo', hint: 'Separa las tuyas, las de otras personas y los borradores.' }
+    },
     languageHint: 'Sistema sigue el idioma del SO. Se aplica a la interfaz, los mensajes y las respuestas de la IA.',
     languageSystem: 'Sistema'
   },

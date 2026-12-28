@@ -205,7 +205,7 @@ function MessagesView(): JSX.Element {
       <div className="message-split">
         <section className="message-list" aria-labelledby={heading}>
           <header className="flex items-center gap-1">
-            <h1 id={heading} className="min-w-0 flex-1 text-[22px] font-semibold leading-8 tracking-tight text-primary-text">
+            <h1 id={heading} className="min-w-0 flex-1 text-headline font-semibold leading-8 text-primary-text">
               {t.title}
             </h1>
             <button
