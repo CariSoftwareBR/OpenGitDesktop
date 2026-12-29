@@ -28,6 +28,12 @@ const listPullRequests = vi.fn()
 const listPullRequestFiles = vi.fn()
 const listPullRequestComments = vi.fn()
 const getSession = vi.fn()
+const addPullRequestComment = vi.fn()
+const addPullRequestReviewComment = vi.fn()
+const submitPullRequestReview = vi.fn()
+const setPullRequestState = vi.fn()
+const createPullRequest = vi.fn()
+const loginWithPat = vi.fn()
 const deviceFlowStart = vi.fn()
 const deviceFlowPoll = vi.fn()
 vi.stubGlobal('window', {
@@ -53,7 +59,13 @@ vi.stubGlobal('window', {
       listPullRequests,
       listPullRequestFiles,
       listPullRequestComments,
-      getPullRequest: async () => ({}),
+      getPullRequest: async () => ({ number: 7, state: 'open', headSha: 'abc' }),
+      addPullRequestComment,
+      addPullRequestReviewComment,
+      submitPullRequestReview,
+      setPullRequestState,
+      createPullRequest,
+      loginWithPat,
       getSession,
       deviceFlowStart,
       deviceFlowPoll
@@ -302,6 +314,51 @@ describe('pull request store', () => {
     expect(usePullRequestStore.getState().detail).toBeNull()
     expect(usePullRequestStore.getState().isBusy).toBe(false)
   })
+})
+
+describe('a pull request action answered after another repository was opened', () => {
+  const pr = { number: 7, title: 'x', state: 'open', merged: false, headSha: 'abc', headRef: 'f' }
+  const store = usePullRequestStore.getState
+  const actions: [string, ReturnType<typeof vi.fn>, () => Promise<unknown>][] = [
+    ['addComment', addPullRequestComment, () => store().addComment('hi')],
+    ['addLineComment', addPullRequestReviewComment, () => store().addLineComment('a.txt', 1, 'hi')],
+    ['submitReview', submitPullRequestReview, () => store().submitReview('COMMENT', 'hi')],
+    ['setState', setPullRequestState, () => store().setState('closed')],
+    ['createPullRequest', createPullRequest, () => store().createPullRequest({ title: 'x', body: '', head: 'f', base: 'main', draft: false })],
+    ['loginWithToken', loginWithPat, () => store().loginWithToken('t')]
+  ]
+
+  /** Repository B on screen: busy with its own load, and with a PR of the same number. */
+  async function switchDuring(call: ReturnType<typeof vi.fn>, action: () => Promise<unknown>, settle: (d: ReturnType<typeof deferred>) => void) {
+    call.mockReset()
+    listPullRequestComments.mockResolvedValue([{ id: 1, body: 'from A' }])
+    listPullRequests.mockResolvedValue([])
+    remoteUrl.mockResolvedValue(null)
+    usePullRequestStore.setState({
+      remote: { host: 'github.com', owner: 'a', repo: 'a' },
+      user: { login: 'me' },
+      pullRequests: [pr],
+      detail: { pr, files: [], comments: [], selectedFile: null }
+    } as never)
+    const answer = deferred<unknown>()
+    call.mockReturnValueOnce(answer.promise)
+    const running = action()
+    await vi.waitFor(() => expect(call).toHaveBeenCalled())
+    await store().detectRemote()
+    const shown = { user: { login: 'b' }, detail: { pr, files: [], comments: [], selectedFile: null }, isBusy: true, error: null, successMessage: null }
+    usePullRequestStore.setState(shown as never)
+    settle(answer)
+    await running
+    expect(store()).toMatchObject(shown)
+  }
+
+  it.each(actions)('%s leaves the new screen alone', (_name, call, action) =>
+    switchDuring(call, action, (answer) => answer.resolve({ id: 2, body: 'hi', number: 8, login: 'me' }))
+  )
+
+  it.each(actions)('%s leaves the new screen alone when it fails', (_name, call, action) =>
+    switchDuring(call, action, (answer) => answer.reject(new Error('from A')))
+  )
 })
 
 describe('github sign-in', () => {

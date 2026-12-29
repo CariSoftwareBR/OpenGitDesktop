@@ -140,14 +140,18 @@ async function reloadMovedHead(
 // records the error: refreshPullRequests starts by clearing `error`, so setting
 // it earlier would wipe it before anyone saw it. The open PR view is kept (with
 // whatever the user typed) unless the PR is gone from the list or changed state.
+// `generation`: the repository the action ran in; another one's screen gets none of this.
 async function reportActionFailure(
   get: () => PullRequestStoreState,
   set: (partial: Partial<PullRequestStoreState>) => void,
   pr: PullRequest,
-  err: unknown
+  err: unknown,
+  generation: number
 ): Promise<void> {
+  if (generation !== detectRemoteGeneration) return
   const message = describeError(err)
   await get().refreshPullRequests()
+  if (generation !== detectRemoteGeneration) return
   const fresh = get().pullRequests.find((p) => p.number === pr.number)
   const stillValid = !!fresh && fresh.state === pr.state
   set(stillValid ? { error: message } : { error: message, detail: null })
@@ -227,15 +231,17 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   loginWithToken: async (token: string) => {
     const { remote } = get()
     if (!remote) return
+    const generation = detectRemoteGeneration
     set({ isBusy: true, error: null })
     try {
       const user = await useGithubAuthStore.getState().loginWithPat(remote.host, token)
+      if (generation !== detectRemoteGeneration) return
       set({ user })
       await get().refreshPullRequests()
     } catch (err) {
-      set({ error: describeError(err) })
+      if (generation === detectRemoteGeneration) set({ error: describeError(err) })
     } finally {
-      set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set({ isBusy: false })
     }
   },
 
@@ -319,7 +325,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       if (generation === detectRemoteGeneration) set({ error: describeError(err) })
       return false
     } finally {
-      set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set({ isBusy: false })
     }
   },
 
@@ -381,6 +387,8 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   addComment: async (body: string) => {
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return false
+    // Another repository opened meanwhile can have a PR of the same number.
+    const generation = detectRemoteGeneration
     let published = false
     set({ isBusy: true, error: null })
     try {
@@ -398,15 +406,16 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         remote.repo,
         detail.pr.number
       )
+      if (generation !== detectRemoteGeneration) return published
       // GitHub's list can lag behind the write that just succeeded — keep the
       // new comment visible even when the refetch does not include it yet.
       const comments = listed.some((c) => c.id === created.id) ? listed : [...listed, created]
       const current = get().detail
       if (current?.pr.number === detail.pr.number) set({ detail: { ...current, comments } })
     } catch (err) {
-      set({ error: describeError(err) })
+      if (generation === detectRemoteGeneration) set({ error: describeError(err) })
     } finally {
-      set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set({ isBusy: false })
     }
     return published
   },
@@ -414,6 +423,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   addLineComment: async (path: string, line: number, body: string) => {
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return
+    const generation = detectRemoteGeneration
     set({ isBusy: true, error: null })
     try {
       const pr = detail.pr.headSha
@@ -435,27 +445,30 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         remote.repo,
         detail.pr.number
       )
+      if (generation !== detectRemoteGeneration) return
       const comments = listed.some((c) => c.id === created.id) ? listed : [...listed, created]
       const current = get().detail
       if (current?.pr.number === detail.pr.number) {
         set({ detail: { ...current, pr: { ...current.pr, ...pr }, comments } })
       }
     } catch (err) {
-      set({ error: describeError(err) })
+      if (generation === detectRemoteGeneration) set({ error: describeError(err) })
     } finally {
-      set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set({ isBusy: false })
     }
   },
 
   submitReview: async (event, body, comments = []) => {
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return false
+    // Another repository opened meanwhile can have a PR of the same number.
+    const generation = detectRemoteGeneration
     let published = false
     set({ isBusy: true, error: null })
     try {
       const pr = await ensurePullRequestStillOpen(remote, detail.pr)
       if (pr.headSha !== detail.pr.headSha) {
-        await reloadMovedHead(get, set, pr)
+        if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, pr)
         return false
       }
       await window.api.github.submitPullRequestReview(
@@ -475,15 +488,16 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         remote.repo,
         detail.pr.number
       )
+      if (generation !== detectRemoteGeneration) return published
       // Over the detail on screen now, not the copy taken before the awaits.
       const current = get().detail
       if (current?.pr.number === detail.pr.number) {
         set({ detail: { ...current, pr: { ...current.pr, ...pr }, comments: nextComments } })
       }
     } catch (err) {
-      await reportActionFailure(get, set, detail.pr, err)
+      await reportActionFailure(get, set, detail.pr, err, generation)
     } finally {
-      set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set({ isBusy: false })
     }
     return published
   },
@@ -527,7 +541,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         }
       })
     } catch (err) {
-      if (generation === detectRemoteGeneration) await reportActionFailure(get, set, detail.pr, err)
+      await reportActionFailure(get, set, detail.pr, err, generation)
     } finally {
       if (generation === detectRemoteGeneration) set({ isBusy: false, isMerging: false })
     }
@@ -536,13 +550,16 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   setState: async (state) => {
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return
+    const generation = detectRemoteGeneration
     set({ isBusy: true, error: null })
     try {
       if (state === 'closed') {
         await ensurePullRequestStillOpen(remote, detail.pr)
       }
       await window.api.github.setPullRequestState(remote.host, remote.owner, remote.repo, detail.pr.number, state)
+      if (generation !== detectRemoteGeneration) return
       await get().refreshPullRequests()
+      if (generation !== detectRemoteGeneration) return
       // Same feedback a merge gets — otherwise the PR just vanishes from the
       // filtered list with no sign that anything happened.
       set({
@@ -553,9 +570,9 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
             : getT().stores.prReopened(detail.pr.number, detail.pr.title)
       })
     } catch (err) {
-      await reportActionFailure(get, set, detail.pr, err)
+      await reportActionFailure(get, set, detail.pr, err, generation)
     } finally {
-      set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set({ isBusy: false })
     }
   },
 
