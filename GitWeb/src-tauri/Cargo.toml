@@ -31,7 +31,7 @@ getrandom = "0.4"
 keyring-core = "1"
 trash = "5"
 tokio = { version = "1", features = ["process", "io-util", "time", "sync", "macros", "rt-multi-thread", "fs"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "charset", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "charset", "stream", "gzip"] }
 regex = "1"
 url = "2"
 futures-util = "0.3"
