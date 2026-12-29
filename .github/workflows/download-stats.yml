@@ -1,0 +1,44 @@
+name: Download stats
+
+# Once a day, the public download totals of the releases go to the
+# `estatisticas` branch (kept apart so main gets no bot commits). Nothing is
+# collected from the app or its users.
+on:
+  schedule:
+    - cron: '17 15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: download-stats
+
+jobs:
+  record:
+    # Forks have no downloads of their own to record.
+    if: github.repository == 'CariSoftwareBR/OpenGitDesktop'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Record today's totals
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: estatisticas
+        run: |
+          set -euo pipefail
+          # Only a branch that is not there yet starts empty: any other failure stops here.
+          if [[ -n "$(git ls-remote --heads origin "$BRANCH")" ]]; then
+            git fetch --depth 1 origin "$BRANCH"
+            git worktree add -B "$BRANCH" stats FETCH_HEAD
+          else
+            git worktree add --orphan -b "$BRANCH" stats
+          fi
+          node .github/scripts/download-stats.mjs stats
+          cd stats
+          git add downloads.csv README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Downloads de $(date -u +%F)"
+          git push origin "$BRANCH"
