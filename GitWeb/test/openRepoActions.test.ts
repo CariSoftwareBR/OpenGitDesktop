@@ -165,17 +165,28 @@ describe('leaving a view with unsaved work', () => {
 })
 
 describe('Markdown', () => {
-  const html = (images: boolean): string =>
-    renderToStaticMarkup(
-      createElement(Markdown, { text: '![a](https://evil.example/?q=secret)\n\n<img src="https://evil.example/2">\n\n<picture><source srcset="https://evil.example/3"></picture>', images })
-    )
+  const outside = '![a](https://evil.example/?q=secret)\n\n<img src="https://evil.example/2">\n\n<picture><source srcset="https://evil.example/3"></picture>'
+  const html = (images: boolean, text = outside): string => renderToStaticMarkup(createElement(Markdown, { text, images }))
 
   it('loads no image from text the AI wrote, only links to it', () => {
     expect(html(false)).not.toMatch(/<img/)
     expect(html(false)).toContain('href="https://evil.example/?q=secret"')
   })
 
-  it('keeps the images of what is published on GitHub', () => {
-    expect(html(true).match(/<img/g)).toHaveLength(2)
+  it('waits for a click to load an image of another site', () => {
+    expect(html(true)).not.toMatch(/<img|<source/)
+    expect(html(true).match(/<button/g)).toHaveLength(2)
+    expect(html(true)).toContain('a · evil.example')
+    for (const src of ['https:evil.example/x', '//evil.example/x', 'https://github.com.evil.example/x', 'https://github.com@evil.example/x']) {
+      expect(html(true, `<img src="${src}">`), src).not.toMatch(/<img/)
+    }
+  })
+
+  it('shows the images GitHub hosts, without the outside addresses of a <picture>', () => {
+    const own = 'https://github.com/user-attachments/assets/1'
+    const raw = 'https://raw.githubusercontent.com/acme/site/main/logo.png'
+    expect(html(true, `![a](${own})`)).toContain(`<img src="${own}"`)
+    expect(html(true, `<picture><source srcset="${raw} 2x"><img src="${own}"></picture>`)).toMatch(/<source.*<img/)
+    expect(html(true, `<picture><source srcset="${raw} 1x, https://evil.example/3 2x"><img src="${own}"></picture>`)).not.toMatch(/<source/)
   })
 })

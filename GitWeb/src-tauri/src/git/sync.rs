@@ -633,17 +633,18 @@ pub fn first_error_line(value: &str, fallback: Msg) -> Value {
 // - the origin URL, until .git/config changes (adding, removing or re-pointing
 //   a remote always rewrites it; a worktree, whose .git is a file, is simply
 //   not cached);
-// - the ahead/behind counts, keyed by the exact commits compared and computed
-//   from those same object ids: one for-each-ref replaces three
-//   rev-list/rev-parse calls until any of those refs moves.
+// - the last commit and the ahead/behind counts, keyed by the exact commits
+//   compared and computed from those same object ids: one for-each-ref replaces
+//   four log/rev-list/rev-parse calls until any of those refs moves.
 // git status itself is never cached: it is what sees files edited elsewhere.
 /// Remote URL and the .git/config stamp it was read at.
 static REMOTE_URLS: Cache<(Option<String>, String)> = LazyLock::new(Default::default);
 /// Comparison and the ref fingerprint it was counted at.
 static COMPARISONS: Cache<(String, DefaultComparison)> = LazyLock::new(Default::default);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct DefaultComparison {
+    last_commit: Option<LastCommit>,
     vs_head: Option<Counts>,
     has_local_default: bool,
     vs_local_default: Option<Counts>,
@@ -710,7 +711,7 @@ async fn compare_with_default(cwd: &Path, current_branch: Option<&str>, local_re
     if let (Some(head_ref), Some((ids, fingerprint))) = (&head_ref, &snapshot) {
         if let Some((key, result)) = locked(&COMPARISONS).get(&cache_key) {
             if key == fingerprint {
-                return Ok(*result);
+                return Ok(result.clone());
             }
         }
         // Count against the very ids the key was built from, so a ref moving
@@ -718,26 +719,28 @@ async fn compare_with_default(cwd: &Path, current_branch: Option<&str>, local_re
         let head = &ids[head_ref];
         let remote = ids.get(remote_ref).map_or(remote_ref, String::as_str);
         let local = ids.get(local_ref);
-        let (vs_head, vs_local_default) = tokio::try_join!(count_ahead_behind(cwd, head, remote), async {
-            match local {
-                Some(local) => count_ahead_behind(cwd, local, remote).await,
-                None => Ok(None),
-            }
-        })?;
-        let result = DefaultComparison { vs_head, has_local_default: local.is_some(), vs_local_default };
-        locked(&COMPARISONS).insert(cache_key, (fingerprint.clone(), result));
+        let (last_commit, vs_head, vs_local_default) =
+            tokio::try_join!(read_last_commit(cwd, head), count_ahead_behind(cwd, head, remote), async {
+                match local {
+                    Some(local) => count_ahead_behind(cwd, local, remote).await,
+                    None => Ok(None),
+                }
+            })?;
+        let result = DefaultComparison { last_commit, vs_head, has_local_default: local.is_some(), vs_local_default };
+        locked(&COMPARISONS).insert(cache_key, (fingerprint.clone(), result.clone()));
         return Ok(result);
     }
 
     // Detached or unborn HEAD: the uncached path. A missing local default just
-    // makes its rev-list fail (None), so all three can run at once.
-    let (vs_head, has_local_default, vs_local_raw) = tokio::try_join!(
+    // makes its rev-list fail (None), so all of them can run at once.
+    let (last_commit, vs_head, has_local_default, vs_local_raw) = tokio::try_join!(
+        read_last_commit(cwd, "HEAD"),
         count_ahead_behind(cwd, "HEAD", remote_ref),
         ref_exists(cwd, local_ref),
         count_ahead_behind(cwd, local_ref, remote_ref)
     )?;
     locked(&COMPARISONS).remove(&cache_key);
-    Ok(DefaultComparison { vs_head, has_local_default, vs_local_default: if has_local_default { vs_local_raw } else { None } })
+    Ok(DefaultComparison { last_commit, vs_head, has_local_default, vs_local_default: if has_local_default { vs_local_raw } else { None } })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -747,9 +750,9 @@ pub struct LastCommit {
     pub subject: String,
 }
 
-/// HEAD's subject and committer date, or None on an unborn branch.
-async fn read_last_commit(cwd: &Path) -> AppResult<Option<LastCommit>> {
-    let result = read(&["log", "-1", "--format=%cI%x00%s", "HEAD", "--"], cwd).await?;
+/// `rev`'s subject and committer date, or None on an unborn branch.
+async fn read_last_commit(cwd: &Path, rev: &str) -> AppResult<Option<LastCommit>> {
+    let result = read(&["log", "-1", "--format=%cI%x00%s", rev, "--"], cwd).await?;
     if !result.ok() {
         return Ok(None);
     }
@@ -796,9 +799,9 @@ pub struct RepoUpdateStatus {
 /// which is what makes the counts trustworthy.
 pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppResult<RepoUpdateStatus> {
     // All read-only and outside the repository's queue, so they can overlap.
-    let (status, remote_url, last_commit) = tokio::try_join!(super::repo::get_status(cwd), get_remote_url_for_polling(cwd), read_last_commit(cwd))?;
+    let (status, remote_url) = tokio::try_join!(super::repo::get_status(cwd), get_remote_url_for_polling(cwd))?;
     let mut answer = RepoUpdateStatus {
-        last_commit,
+        last_commit: None,
         branch: status.branch,
         default_branch: None,
         behind_default: 0,
@@ -814,11 +817,13 @@ pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppRe
         message: json!(msg!("git.noRemote")),
     };
     if remote_url.is_none() {
+        answer.last_commit = read_last_commit(cwd, "HEAD").await?;
         return Ok(answer);
     }
 
     if fetch {
         if let Err(err) = fetch_remote(ctx, cwd).await {
+            answer.last_commit = read_last_commit(cwd, "HEAD").await?;
             answer.state = "failed";
             answer.message = match err {
                 AppError::Raw(text) => first_error_line(&text, msg!("git.fetchFailed")),
@@ -829,6 +834,7 @@ pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppRe
     }
 
     let Some(default_branch) = resolve_default_branch(ctx, cwd).await? else {
+        answer.last_commit = read_last_commit(cwd, "HEAD").await?;
         answer.state = "noDefaultBranch";
         answer.message = json!(msg!("git.noDefaultBranchDetected"));
         return Ok(answer);
@@ -861,6 +867,7 @@ pub async fn get_repo_update_status(ctx: &Ctx, cwd: &Path, fetch: bool) -> AppRe
     } else {
         json!(msg!("git.upToDateWith", default_branch))
     };
+    answer.last_commit = comparison.last_commit;
     answer.default_branch = Some(default_branch);
     answer.behind_default = behind_default;
     answer.ahead_of_default = comparison.vs_head.map_or(0, |c| c.ahead);
@@ -2973,6 +2980,7 @@ mod tests {
         commit_as_test(&p.repo, "b.txt", "local work");
         let status = poll(&p, false).await;
         assert_eq!((status.ahead_of_default, status.behind_default), (1, 0));
+        assert_eq!(status.last_commit.unwrap().subject, "local work");
     }
 
     #[tokio::test]

@@ -34,6 +34,7 @@ import { searchTerms } from '../../../../shared/historySearch'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
 import { collectCloneBaseFolders, placementPath, repoNameFromCloneUrl } from '../cloneDestination'
 import { basename, displayFolder, joinPath, pathKey } from '../path'
+import { runWithConcurrency } from '../recentRepoScan'
 import { resolveTheme } from '../theme'
 import {
   CASE_COLLISION_DISK_SOURCE,
@@ -2231,14 +2232,18 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       // Which PR each commit came through. A commit pushed straight to the branch, or only local, has none;
       // a lookup that failed is counted apart, so it doesn't read as "no PR".
       const lookupErrors: string[] = []
-      const viaCommits = await Promise.all(
-        history.hits.map(async (hit) => ({
-          hit,
-          prs: await window.assistantApi.github.pullRequestsForCommit(host, owner, repoName, hit.commit.hash).catch((err: unknown) => {
+      const viaCommits = history.hits.map((hit) => ({ hit, prs: [] as PrLineFields[] }))
+      // A few at a time: GitHub limits bursts of requests.
+      await runWithConcurrency(
+        viaCommits,
+        async (entry) => {
+          try {
+            entry.prs = await window.assistantApi.github.pullRequestsForCommit(host, owner, repoName, entry.hit.commit.hash)
+          } catch (err) {
             lookupErrors.push(errorText(err))
-            return []
-          })
-        }))
+          }
+        },
+        4
       )
       const found = new Map<number, { pr: PrLineFields; byText: boolean; commits: string[] }>()
       for (const pr of byText.found) found.set(pr.number, { pr, byText: true, commits: [] })

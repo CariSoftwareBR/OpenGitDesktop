@@ -56,7 +56,7 @@ pub async fn ipc(app: AppHandle, channel: String, args: Vec<Value>, by_assistant
     let args = Args(&args);
     // The calls of the assistant's tools (window.assistantApi).
     if by_assistant == Some(true) {
-        crate::ai_rules::assert_allowed(&ctx, &channel, &args).await?;
+        return crate::ai_rules::run_allowed(&ctx, &channel, &args, route(&ctx, &channel, &args)).await;
     }
     route(&ctx, &channel, &args).await
 }

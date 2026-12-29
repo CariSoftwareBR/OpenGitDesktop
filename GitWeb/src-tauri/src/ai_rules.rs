@@ -3,11 +3,12 @@
 //! word, on every call the assistant's tools make (`byAssistant` in ipc.rs),
 //! with the branch read from git itself. The user's own actions never pass here.
 
+use std::future::Future;
 use std::path::Path;
 
 use crate::ctx::Ctx;
 use crate::error::AppResult;
-use crate::git::{cwd_arg, history::read_branch_and_head, read};
+use crate::git::{cwd_arg, history::read_branch_and_head, in_one_turn, read};
 use crate::github::{client::GitHub, pull_request_base};
 use crate::ipc::{blocking, Args};
 use crate::{msg, settings};
@@ -55,8 +56,34 @@ async fn pushed_branches(cwd: &Path) -> AppResult<Vec<String>> {
     Ok(branches)
 }
 
+/// Which argument names the repository whose current branch `channel` changes.
+fn repo_argument(channel: &str) -> Option<usize> {
+    match channel {
+        // They add commits to, rewrite or publish the current branch.
+        "git:commitAmend" | "git:resetSoftHead" | "git:undoUnpublishedCommit" | "git:continueOperation" | "git:runLocalRebase"
+        | "github:publishRepository" | "git:push" | "git:forcePush" => Some(0),
+        "git:merge" | "git:revertCommit" => Some(1),
+        "git:commit" => Some(2),
+        _ => None,
+    }
+}
+
+/// Runs a call of the assistant's if it may. The branch is read in the same
+/// turn of the repository's queue as `call`, so a checkout that was waiting
+/// there cannot slip in between.
+pub async fn run_allowed<T>(ctx: &Ctx, channel: &str, args: &Args<'_>, call: impl Future<Output = AppResult<T>>) -> AppResult<T> {
+    let checked = async {
+        assert_allowed(ctx, channel, args).await?;
+        call.await
+    };
+    match repo_argument(channel) {
+        Some(index) => in_one_turn(&cwd_arg(args, index)?, checked).await,
+        None => checked.await,
+    }
+}
+
 /// Refuses a call of the assistant's that would change a protected branch.
-pub async fn assert_allowed(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<()> {
+async fn assert_allowed(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<()> {
     check(ctx, channel, args, |host| GitHub::new(ctx, host)).await
 }
 
@@ -71,25 +98,22 @@ pub async fn check(ctx: &Ctx, channel: &str, args: &Args<'_>, github: impl FnOnc
 
     let mut touched: Vec<String> = Vec::new();
     match channel {
-        // They add commits to, rewrite or publish the current branch.
-        "git:commitAmend" | "git:resetSoftHead" | "git:undoUnpublishedCommit" | "git:continueOperation" | "git:runLocalRebase"
-        | "github:publishRepository" => {
-            touched.extend(current_branch(&cwd_arg(args, 0)?).await?);
-        }
         "git:forcePush" => touched.extend(pushed_branches(&cwd_arg(args, 0)?).await?),
         "git:push" => {
             touched.extend(pushed_branches(&cwd_arg(args, 0)?).await?);
             touched.extend(args.get::<Option<String>>(1)?);
         }
-        "git:merge" | "git:revertCommit" => touched.extend(current_branch(&cwd_arg(args, 1)?).await?),
-        "git:commit" => touched.extend(current_branch(&cwd_arg(args, 2)?).await?),
         "github:mergePullRequest" => touched.push(pull_request_base(&github(&args.get::<String>(0)?), args).await?),
         "git:deleteIntegratedBranches" => {
             let mut names: Vec<String> = args.get(1)?;
             names.retain(|name| is_protected_branch(name.strip_prefix("origin/").unwrap_or(name), &patterns) || is_protected_branch(name, &patterns));
             return if names.is_empty() { Ok(()) } else { Err(msg!("ai.protectedBranchDeleteBlocked", names.join(", ")).into()) };
         }
-        _ => {}
+        _ => {
+            if let Some(index) = repo_argument(channel) {
+                touched.extend(current_branch(&cwd_arg(args, index)?).await?);
+            }
+        }
     }
     match touched.iter().find(|branch| is_protected_branch(branch, &patterns)) {
         Some(branch) => Err(msg!("ai.protectedBranchBlocked", branch).into()),
@@ -104,6 +128,36 @@ mod tests {
     use super::*;
     use crate::error::AppError;
     use crate::testing::{commit_file, git, repo, TempDir};
+
+    #[tokio::test]
+    async fn the_branch_is_read_once_the_calls_turn_comes() {
+        let (data, dir) = (protecting(json!(["main"])), repo("ai-rules-queue"));
+        commit_file(&dir.0, "a.txt", "a\n", "first");
+        git(&dir.0, &["checkout", "-q", "-b", "feature"]);
+        let (ctx, _) = Ctx::for_test(data.0.clone());
+
+        // The user's checkout holds the queue when the assistant's call arrives.
+        let turn = crate::git::lock(&dir.0).await;
+        let cwd = dir.0.to_string_lossy().into_owned();
+        let undoing = tokio::spawn(async move {
+            let args = json!([cwd]);
+            let args = Args(args.as_array().unwrap());
+            let undo = crate::git::run(&["reset", "-q", "--soft", "HEAD"], Path::new(&cwd), Default::default());
+            run_allowed(&ctx, "git:resetSoftHead", &args, undo).await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        git(&dir.0, &["checkout", "-q", "main"]);
+        drop(turn);
+        assert_eq!(undoing.await.unwrap().map(|_| ()), blocked("main"));
+
+        // On another branch the call runs, taking the queue it is already in.
+        git(&dir.0, &["checkout", "-q", "feature"]);
+        let args = json!([dir.0.to_string_lossy()]);
+        let args = Args(args.as_array().unwrap());
+        let (ctx, _) = Ctx::for_test(data.0.clone());
+        let status = crate::git::run(&["status"], &dir.0, Default::default());
+        assert!(run_allowed(&ctx, "git:resetSoftHead", &args, status).await.unwrap().ok());
+    }
 
     async fn ask(data: &TempDir, channel: &str, args: Value) -> AppResult<()> {
         let (ctx, _) = Ctx::for_test(data.0.clone());

@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize from 'rehype-sanitize'
 import { isEmptyInvestigationMarkdown, isInvestigationMarkdown } from '../../../shared/aiPrompts'
+import { PublishedImage, PublishedSource } from './PublishedImage'
 import { useAiUi } from '../lib/useAiUi'
 import { useAiStore } from '../store/aiStore'
 import { gitinIconUrl, rehypeGitinIcons } from '../lib/gitinIcons'
@@ -119,7 +120,7 @@ function markdownComponents(
     // Loading an image tells its server about it: text the AI wrote (or was
     // talked into writing) could carry the repository's content out in the URL.
     ...(images
-      ? {}
+      ? { img: PublishedImage, source: PublishedSource }
       : {
           img: ({ src, alt }) =>
             typeof src === 'string' && isSafeHref(src) ? (
@@ -235,7 +236,7 @@ function MarkdownBlock({
 
 /**
  * icons: draw Gitin's icon codes and emojis (lib/gitinIcons) — only in its own replies, not in text others wrote.
- * images: load the images it points at — only for text already published on GitHub, never for the AI's.
+ * images: show the images it points at (PublishedImage) — only for text already published on GitHub, never for the AI's.
  */
 function Markdown({ text, icons = false, images = false }: { text: string; icons?: boolean; images?: boolean }): JSX.Element {
   const ui = useAiUi()

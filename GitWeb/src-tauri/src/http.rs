@@ -318,6 +318,13 @@ pub mod tests {
         (200, vec![("Content-Type".into(), "application/json".into())], body.to_string().into_bytes())
     }
 
+    #[tokio::test]
+    async fn reads_a_compressed_answer() {
+        const GZIP: &[u8] = &[31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 171, 86, 202, 207, 86, 178, 42, 41, 42, 77, 173, 5, 0, 144, 95, 212, 167, 11, 0, 0, 0];
+        let base = serve(|_| (200, vec![("Content-Encoding".into(), "gzip".into())], GZIP.to_vec()));
+        assert_eq!(fetch(Request::get(base), Options::default()).await.unwrap().text(), r#"{"ok":true}"#);
+    }
+
     #[test]
     fn same_origin_needs_the_same_scheme_host_and_port() {
         let base = "https://api.github.com/user/repos";

@@ -102,14 +102,15 @@ pub fn end_all() {
     lifetime::end_all();
 }
 
-/// Ends `pid` and every process it started.
+/// Ends `pid` and every process it started. Does not wait for it: async code
+/// calls this, and whoever runs the process already waits for its exit.
 pub fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
         let mut command = std::process::Command::new("taskkill");
         command.args(["/PID", &pid.to_string(), "/T", "/F"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         lifetime::prepare(&mut command);
-        let _ = command.spawn().and_then(|mut child| child.wait());
+        let _ = command.spawn();
     }
     #[cfg(unix)]
     unsafe {
