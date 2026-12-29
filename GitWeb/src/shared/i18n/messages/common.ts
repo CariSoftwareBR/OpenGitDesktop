@@ -15,6 +15,7 @@ const ptBR = {
   openAiChat: 'Conversar com o Gitin',
   translate: 'Traduzir com a IA',
   showOriginal: 'Ver o original',
+  showImage: 'Mostrar imagem',
   translatedByAi: 'traduzido pela IA',
   // Gitin (said "guitin"), the assistant: friendly, warm and welcoming, like a friend at your side.
   gitin: {
@@ -52,6 +53,7 @@ const en: M = {
   openAiChat: 'Talk to Gitin',
   translate: 'Translate with AI',
   showOriginal: 'See the original',
+  showImage: 'Show image',
   translatedByAi: 'translated by AI',
   gitin: {
     name: 'Gitin',
@@ -86,6 +88,7 @@ const es: M = {
   openAiChat: 'Hablar con Gitin',
   translate: 'Traducir con la IA',
   showOriginal: 'Ver el original',
+  showImage: 'Mostrar imagen',
   translatedByAi: 'traducido por la IA',
   gitin: {
     name: 'Gitin',
