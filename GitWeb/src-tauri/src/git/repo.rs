@@ -465,6 +465,8 @@ async fn trash_item(path: PathBuf) -> Result<(), String> {
 /// for the user to commit. Every other version is still in the last commit,
 /// and disk edits that are in no version go to the OS trash: nothing is lost.
 pub async fn resolve_case_collision(cwd: &Path, keep_path: &str, source: &str) -> AppResult<()> {
+    // One turn for all of it: another write in between would find the index half changed.
+    let _turn = lock(cwd).await;
     // Re-read from the index: the screen or the approval card may be stale.
     let pathspec = format!(":(icase,literal){keep_path}");
     let listed = check(read(&["ls-files", "-s", "-z", "--", &pathspec], cwd).await?, &["ls-files"])?;
@@ -489,8 +491,8 @@ pub async fn resolve_case_collision(cwd: &Path, keep_path: &str, source: &str) -
         if disk_path != keep_path {
             rename_case_only(cwd, &disk_path, keep_path).await?;
         }
-        check(run(&remove_others, cwd, GitOptions::default()).await?, &["rm", "--cached"])?;
-        check(run(&["add", "--", &literal_path(keep_path)], cwd, GitOptions::default()).await?, &["add"])?;
+        check(exec(&remove_others, cwd, GitOptions::default()).await?, &["rm", "--cached"])?;
+        check(exec(&["add", "--", &literal_path(keep_path)], cwd, GitOptions::default()).await?, &["add"])?;
         return Ok(());
     }
 
@@ -498,9 +500,9 @@ pub async fn resolve_case_collision(cwd: &Path, keep_path: &str, source: &str) -
         return Err(msg!("git.caseCollisionGone", source).into());
     };
     // Index first: if it fails, the file on disk is still untouched.
-    check(run(&remove_others, cwd, GitOptions::default()).await?, &["rm", "--cached"])?;
+    check(exec(&remove_others, cwd, GitOptions::default()).await?, &["rm", "--cached"])?;
     let cacheinfo = format!("{},{},{keep_path}", chosen.mode, chosen.blob);
-    check(run(&["update-index", "--cacheinfo", &cacheinfo], cwd, GitOptions::default()).await?, &["update-index"])?;
+    check(exec(&["update-index", "--cacheinfo", &cacheinfo], cwd, GitOptions::default()).await?, &["update-index"])?;
     if let Some(disk_path) = disk_path {
         let target = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), &disk_path)?);
         let disk_blob = disk_blob_of(cwd, &disk_path).await?;
@@ -514,13 +516,13 @@ pub async fn resolve_case_collision(cwd: &Path, keep_path: &str, source: &str) -
             // version back in the index exactly as it was (not reset to HEAD,
             // which may lack them), so a retry still finds the collision.
             let entries: String = group.iter().map(|e| format!("{} {} {}\t{}\0", e.mode, e.blob, e.stage, e.path)).collect();
-            run(&["update-index", "-z", "--index-info"], cwd, GitOptions::stdin(entries)).await?;
+            exec(&["update-index", "-z", "--index-info"], cwd, GitOptions::stdin(entries)).await?;
             return Err(msg!("git.caseCollisionTrashFailed", disk_path).into());
         }
     }
     // Writes the chosen blob under the kept name (case included) with the
     // repository's line-ending filters and file mode.
-    check(run(&["checkout-index", "-f", "--", keep_path], cwd, GitOptions::default()).await?, &["checkout-index"])?;
+    check(exec(&["checkout-index", "-f", "--", keep_path], cwd, GitOptions::default()).await?, &["checkout-index"])?;
     Ok(())
 }
 
@@ -541,6 +543,7 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
     if paths.is_empty() {
         return Ok(());
     }
+    let _turn = lock(cwd).await;
     // A staged rename is the new name plus the old one's deletion: unstaging
     // only the new name would leave the deletion staged for the next commit.
     let status = get_status(cwd).await?;
@@ -556,7 +559,6 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
     // Before the first commit there is no HEAD to restore from: everything staged is new.
     let has_head = read(&["rev-parse", "--verify", "--quiet", "HEAD"], cwd).await?.ok();
     let args = if has_head { &["restore", "--staged"][..] } else { &["rm", "--cached", "-f", "-q"][..] };
-    let _turn = lock(cwd).await;
     check(exec_on_paths(args, &all, cwd, HashMap::new()).await?, &args[..2])?;
     Ok(())
 }
@@ -798,7 +800,8 @@ async fn is_root_commit(cwd: &Path) -> AppResult<bool> {
     Ok(roots.stdout.trim().split('\n').any(|root| root == head.stdout.trim()))
 }
 
-pub async fn commit_amend(cwd: &Path, summary: Option<&str>, description: Option<&str>) -> AppResult<()> {
+/// The caller holds the repository's queue.
+async fn commit_amend_in_queue(cwd: &Path, summary: Option<&str>, description: Option<&str>) -> AppResult<()> {
     let summary = summary.map(str::trim).filter(|s| !s.is_empty());
     let description = description.map(str::trim).filter(|d| !d.is_empty());
     let Some(summary) = summary else {
@@ -806,19 +809,19 @@ pub async fn commit_amend(cwd: &Path, summary: Option<&str>, description: Option
         // typed: reuse the current subject and rewrite the message with the
         // new description.
         if let Some(description) = description {
-            let subject = check(run(&["log", "-1", "--no-show-signature", "--pretty=%s"], cwd, GitOptions::default()).await?, &["log", "-1"])?;
+            let subject = check(exec(&["log", "-1", "--no-show-signature", "--pretty=%s"], cwd, GitOptions::default()).await?, &["log", "-1"])?;
             let args = ["commit", "--amend", "-m", subject.stdout.trim(), "-m", description];
-            check(run(&args, cwd, GitOptions::default()).await?, &["commit", "--amend"])?;
+            check(exec(&args, cwd, GitOptions::default()).await?, &["commit", "--amend"])?;
             return Ok(());
         }
-        check(run(&["commit", "--amend", "--no-edit"], cwd, GitOptions::default()).await?, &["commit", "--amend"])?;
+        check(exec(&["commit", "--amend", "--no-edit"], cwd, GitOptions::default()).await?, &["commit", "--amend"])?;
         return Ok(());
     };
     let mut args = vec!["commit", "--amend", "-m", summary];
     if let Some(description) = description {
         args.extend(["-m", description]);
     }
-    check(run(&args, cwd, GitOptions::default()).await?, &["commit", "--amend"])?;
+    check(exec(&args, cwd, GitOptions::default()).await?, &["commit", "--amend"])?;
     Ok(())
 }
 
@@ -925,6 +928,8 @@ pub async fn assert_changes_within_repo(cwd: &Path) -> AppResult<()> {
 }
 
 pub async fn create_initial_commit(ctx: &Ctx, cwd: &Path, message: &str) -> AppResult<()> {
+    // One turn, so what the sensitive-file guard checks is what gets committed.
+    let _turn = lock(cwd).await;
     if read(&["rev-parse", "-q", "--verify", "HEAD"], cwd).await?.ok() {
         return Ok(());
     }
@@ -941,11 +946,11 @@ pub async fn create_initial_commit(ctx: &Ctx, cwd: &Path, message: &str) -> AppR
         tokio::fs::write(cwd.join("README.md"), format!("# {name}\n")).await?;
     }
     assert_changes_within_repo(cwd).await?;
-    check(run(&["add", "-A"], cwd, GitOptions::default()).await?, &["add", "-A"])?;
+    check(exec(&["add", "-A"], cwd, GitOptions::default()).await?, &["add", "-A"])?;
     assert_no_blocked_sensitive(ctx, cwd, None).await?;
     // Same project credit as every other commit path (see git:commit).
     let credit = if co_author_project(ctx).await { vec!["-m".to_string(), with_project_co_author("")] } else { Vec::new() };
-    check(run(&argv(&["commit", "-m", message], &credit), cwd, GitOptions::default()).await?, &["commit"])?;
+    check(exec(&argv(&["commit", "-m", message], &credit), cwd, GitOptions::default()).await?, &["commit"])?;
     Ok(())
 }
 
@@ -1123,17 +1128,19 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
         }
         "git:resetSoftHead" => json(reset_soft_head(&cwd_arg(args, 0)?).await?)?,
         // Amending rewrites the message whenever a summary or a description is
-        // given (see commit_amend), which would drop the project credit;
+        // given (see commit_amend_in_queue), which would drop the project credit;
         // --no-edit keeps the message, trailer included, so it needs nothing.
         "git:commitAmend" => {
             let cwd = cwd_arg(args, 0)?;
             let (summary, description): (Option<String>, Option<String>) = (args.get(1)?, args.get(2)?);
+            // One turn, so what the guard checks is what gets committed.
+            let _turn = lock(&cwd).await;
             assert_no_blocked_sensitive(ctx, &cwd, None).await?;
             let filled = |text: &Option<String>| text.as_deref().is_some_and(|t| !t.trim().is_empty());
             let rewrites = filled(&summary) || filled(&description);
             let description =
                 if rewrites && co_author_project(ctx).await { Some(with_project_co_author(description.as_deref().unwrap_or(""))) } else { description };
-            json(commit_amend(&cwd, summary.as_deref(), description.as_deref()).await?)?
+            json(commit_amend_in_queue(&cwd, summary.as_deref(), description.as_deref()).await?)?
         }
         "git:scanSensitiveHistory" => json(scan_history(&cwd_arg(args, 0)?).await?)?,
         "git:scanSensitive" => {
@@ -1838,6 +1845,28 @@ mod tests {
         let settings = serde_json::json!({ "sensitiveCheck": true, "sensitiveCheckMode": "block", "coAuthorProject": co_author });
         crate::settings::set_app_settings(&data.0, settings.as_object().unwrap().clone()).unwrap();
         Ctx::for_test(data.0.clone()).0
+    }
+
+    #[tokio::test]
+    async fn an_amend_checks_what_is_staged_once_its_turn_comes() {
+        let (data, dir) = (TempDir::new("amend-data"), repo("amend-queue"));
+        let ctx = publish_ctx(&data, false);
+        commit_file(&dir.0, "a.txt", "a\n", "one");
+
+        let turn = lock(&dir.0).await;
+        let amending = tokio::spawn({
+            let cwd = paths::text(&dir.0);
+            async move { route(&ctx, "git:commitAmend", &Args(&[Value::from(cwd)])).await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+        assert!(!amending.is_finished());
+        // Staged by the write that had the turn.
+        std::fs::write(dir.0.join(".env"), "DB=postgres://u:p@localhost/db\n").unwrap();
+        git(&dir.0, &["add", ".env"]);
+        drop(turn);
+
+        assert_eq!(amending.await.unwrap().unwrap_err(), msg!("git.sensitiveBlocked", ".env").into());
+        assert_eq!(git(&dir.0, &["ls-tree", "--name-only", "HEAD"]), "a.txt");
     }
 
     #[tokio::test]

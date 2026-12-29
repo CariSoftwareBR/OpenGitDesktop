@@ -135,6 +135,8 @@ pub async fn abort_operation(cwd: &Path) -> AppResult<()> {
 /// it empty. Only then: with anything staged or changed against HEAD, a skip
 /// would throw that work away, so it is refused.
 pub async fn continue_operation(cwd: &Path, skip: bool) -> AppResult<GitResult> {
+    // One turn: something staged after the check below would be lost to the skip.
+    let _turn = lock(cwd).await;
     let operation = match get_operation_in_progress(cwd).await? {
         None | Some("merge") => bail!(msg!("git.nothingToContinue")),
         Some(operation) => operation,
@@ -146,7 +148,7 @@ pub async fn continue_operation(cwd: &Path, skip: bool) -> AppResult<GitResult> 
         }
     }
     let env = [("GIT_EDITOR".to_string(), "true".to_string())].into();
-    run(&[operation, if skip { "--skip" } else { "--continue" }], cwd, GitOptions::env(env)).await
+    exec(&[operation, if skip { "--skip" } else { "--continue" }], cwd, GitOptions::env(env)).await
 }
 
 // --- Conflicts --------------------------------------------------------------
@@ -187,14 +189,15 @@ pub async fn resolve_conflict_with_side(cwd: &Path, relative_path: &str, side: &
         _ => bail!(msg!("git.invalidValue", js::string(side))),
     };
     assert_worktree_paths_within_repo(&text(cwd), &[relative_path.to_string()])?;
+    let _turn = lock(cwd).await;
     let sides = get_conflict_sides(cwd, relative_path).await?;
     let literal = literal_path(relative_path);
     if if side == "ours" { sides.ours } else { sides.theirs } {
         let flag = format!("--{side}");
-        check(run(&["checkout", &flag, "--", &literal], cwd, GitOptions::default()).await?, &["checkout", &flag])?;
-        check(run(&["add", "--", &literal], cwd, GitOptions::default()).await?, &["add"])?;
+        check(exec(&["checkout", &flag, "--", &literal], cwd, GitOptions::default()).await?, &["checkout", &flag])?;
+        check(exec(&["add", "--", &literal], cwd, GitOptions::default()).await?, &["add"])?;
     } else {
-        check(run(&["rm", "-q", "--", &literal], cwd, GitOptions::default()).await?, &["rm"])?;
+        check(exec(&["rm", "-q", "--", &literal], cwd, GitOptions::default()).await?, &["rm"])?;
     }
     Ok(())
 }
@@ -1282,6 +1285,26 @@ mod tests {
         assert_eq!(skipped.exit_code, Some(0));
         assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
         assert_eq!(git(cwd, &["rev-parse", "HEAD"]), head);
+    }
+
+    #[tokio::test]
+    async fn a_skip_looks_for_changes_once_its_turn_comes() {
+        let dir = conflict_repo();
+        git_may_fail(&dir.0, &["cherry-pick", "feature~1"]);
+        resolve_conflict_with_side(&dir.0, "a.txt", &Value::from("ours")).await.unwrap();
+
+        let turn = lock(&dir.0).await;
+        let cwd = dir.0.clone();
+        let skipping = tokio::spawn(async move { continue_operation(&cwd, true).await });
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        assert!(!skipping.is_finished());
+        // Staged by the write that had the turn: a skip now would throw it away.
+        write_file(&dir, "stray.txt", "x\n");
+        git(&dir.0, &["add", "stray.txt"]);
+        drop(turn);
+
+        assert_eq!(key(skipping.await.unwrap().unwrap_err()), "git.skipNotEmpty");
+        assert!(Path::new(&dir.path("stray.txt")).exists());
     }
 
     #[tokio::test]
