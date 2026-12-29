@@ -100,7 +100,7 @@ export default function SideMenu({ open, floating, onToggle }: Props): JSX.Eleme
   const pendingMessages = useInboxStore(pendingMessageCount)
   const user = useGithubAuthStore((s) => s.user)
   const loadCurrentUser = useGithubAuthStore((s) => s.loadCurrentUser)
-  const updateStatus = useUpdateStatus()
+  const [updateStatus] = useUpdateStatus()
   const messages = useT()
   const t = messages.topBar
   const updateLabel = updateStatusLabel(messages.about, updateStatus)

@@ -95,7 +95,9 @@ pub async fn lock(cwd: &Path) -> OwnedMutexGuard<()> {
     static QUEUES: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
     let queue = {
         let mut queues = QUEUES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        queues.entry(queue_key(cwd)).or_default().clone()
+        // Reached through a link or a junction, it is still the same repository.
+        let real = crate::fsops::fs_realpath(crate::paths::text(cwd));
+        queues.entry(queue_key(real.as_ref().map_or(cwd, Path::new))).or_default().clone()
     };
     queue.lock_owned().await
 }
@@ -295,6 +297,23 @@ mod tests {
         assert!(read(&["--version"], &dir.0).await.unwrap().ok());
         drop(held);
         assert!(queued.await.unwrap().unwrap().ok());
+    }
+
+    #[tokio::test]
+    async fn a_repository_reached_through_a_link_has_the_same_queue() {
+        let dir = TempDir::new("git-queue-link");
+        let real = PathBuf::from(dir.dir("real"));
+        let link = dir.0.join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        // A junction: unlike a symlink, it needs no privilege on Windows.
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args([&link, &real]).output().unwrap().status.success());
+
+        let held = lock(&real).await;
+        assert!(tokio::time::timeout(Duration::from_millis(200), lock(&link)).await.is_err());
+        drop(held);
+        lock(&link).await;
     }
 
     #[tokio::test]

@@ -159,7 +159,7 @@ interface RepoState {
   /** `expected`: the commit an approval card showed; main stages its paths and commits only if nothing moved. */
   commitChanges: (summary: string, description: string, expected?: CommitTarget, api?: Window['api']) => Promise<void>
   /** Creates the repo on GitHub, sets origin and pushes; null (with `error` set) on failure. */
-  publishRepository: (input: PublishRepositoryInput) => Promise<PublishRepositoryResult | null>
+  publishRepository: (input: PublishRepositoryInput, api?: Window['api']) => Promise<PublishRepositoryResult | null>
   /** With `expectedHash`, refuses unless HEAD is still that commit and unpublished. */
   undoLastCommit: (expectedHash?: string, api?: Window['api']) => Promise<void>
   amendCommit: (summary?: string, description?: string) => Promise<void>
@@ -914,12 +914,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     }
   },
 
-  publishRepository: async (input) => {
+  publishRepository: async (input, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return null
     set({ isBusy: true, error: null })
     try {
-      const result = await window.api.github.publishRepository(currentRepoPath, input)
+      const result = await api.github.publishRepository(currentRepoPath, input)
       set({ lastFetchedAt: Date.now() })
       return result
     } catch (err) {

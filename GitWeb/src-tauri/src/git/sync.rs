@@ -401,6 +401,9 @@ pub async fn get_upstream_status(cwd: &Path) -> AppResult<Option<UpstreamStatus>
 /// and the user decides. A failed send keeps the local update.
 pub async fn sync_with_upstream(ctx: &Ctx, cwd: &Path) -> AppResult<UpstreamSyncResult> {
     fetch_upstream(ctx, cwd).await?;
+    // From here on in one turn: a checkout in between would bring the
+    // original's commits into another branch.
+    let _turn = lock(cwd).await;
     let Some(status) = get_upstream_status(cwd).await? else { bail!(msg!("git.upstreamMissing")) };
     let UpstreamStatus { branch, behind, ahead, has_local_branch, .. } = status;
     if !has_local_branch {
@@ -418,12 +421,12 @@ pub async fn sync_with_upstream(ctx: &Ctx, cwd: &Path) -> AppResult<UpstreamSync
     if current.ok() && current.stdout.trim() == branch {
         // Checked out: a fast-forward merge also updates the files, and git
         // refuses it if that would overwrite local changes.
-        check(run(&["merge", "--ff-only", &remote_ref], cwd, GitOptions::default()).await?, &["merge", "--ff-only"])?;
+        check(exec(&["merge", "--ff-only", &remote_ref], cwd, GitOptions::default()).await?, &["merge", "--ff-only"])?;
     } else {
         // Not checked out: move the branch without touching the working tree.
         // A fetch into a branch refuses anything but a fast-forward.
         let refspec = format!("{remote_ref}:refs/heads/{branch}");
-        check(run(&["fetch", ".", &refspec], cwd, GitOptions::default()).await?, &["fetch", "."])?;
+        check(exec(&["fetch", ".", &refspec], cwd, GitOptions::default()).await?, &["fetch", "."])?;
     }
 
     let Some(origin) = get_remote_url(cwd, "origin", false).await? else {
@@ -431,7 +434,7 @@ pub async fn sync_with_upstream(ctx: &Ctx, cwd: &Path) -> AppResult<UpstreamSync
     };
     let env = auth_env(ctx, Some(&origin)).await?;
     let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
-    let push = run(&["push", "origin", &refspec], cwd, GitOptions::env(env)).await?;
+    let push = exec(&["push", "origin", &refspec], cwd, GitOptions::env(env)).await?;
     if push.ok() {
         return Ok(UpstreamSyncResult { branch, brought: behind, pushed: true, push_error: None });
     }
@@ -500,7 +503,7 @@ async fn fetch_lfs_before_pull(cwd: &Path, env: &HashMap<String, String>) -> App
         return Ok(None);
     }
     // Any other failure here is left for the pull itself to report.
-    if !run(&["fetch"], cwd, GitOptions::env(env.clone())).await?.ok() {
+    if !exec(&["fetch"], cwd, GitOptions::env(env.clone())).await?.ok() {
         return Ok(None);
     }
     let changed = read(&["lfs", "ls-files", "--name-only", "HEAD", "@{upstream}"], cwd).await?;
@@ -508,26 +511,28 @@ async fn fetch_lfs_before_pull(cwd: &Path, env: &HashMap<String, String>) -> App
         return Ok(None);
     }
     let download = ["lfs", "fetch", "origin", "@{upstream}"];
-    let with_token = run(&download, cwd, GitOptions::env(env.clone())).await?;
+    let with_token = exec(&download, cwd, GitOptions::env(env.clone())).await?;
     if with_token.ok() || !oauth_app_refused(&with_token.stderr) {
         return Ok(None);
     }
-    let without_token = run(&download, cwd, GitOptions::default()).await?;
+    let without_token = exec(&download, cwd, GitOptions::default()).await?;
     Ok((!without_token.ok()).then_some(without_token))
 }
 
-/// Every pull goes through here, with the remote's `auth_env`.
+/// Every pull goes through here, with the remote's `auth_env`. The caller
+/// holds the repository's queue.
 async fn run_pull(args: &[&str], cwd: &Path, env: &HashMap<String, String>) -> AppResult<GitResult> {
     if let Some(refused) = fetch_lfs_before_pull(cwd, env).await? {
         return Ok(refused);
     }
-    run(args, cwd, GitOptions::env(env.clone())).await
+    exec(args, cwd, GitOptions::env(env.clone())).await
 }
 
 /// A pull can legitimately "fail" with exit code 1 on conflicts: that is a
 /// state the UI reads from status afterwards, so the result is returned.
 pub async fn pull(ctx: &Ctx, cwd: &Path) -> AppResult<GitResult> {
     let env = origin_auth_env(ctx, cwd).await?;
+    let _turn = lock(cwd).await;
     run_pull(&["pull"], cwd, &env).await
 }
 
@@ -1384,6 +1389,9 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
     };
     assert_not_option(&default_branch, msg!("git.labels.defaultBranch"))?;
 
+    // One turn from the checks to the update: a checkout in between would
+    // pull into another branch.
+    let _turn = lock(cwd).await;
     let local_ref = format!("refs/heads/{default_branch}");
     if !ref_exists(cwd, &local_ref).await? {
         return Ok(update_result("skippedNoDefault", json!(msg!("git.noLocalBranch", default_branch)), 0));
@@ -1419,7 +1427,7 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
     // git itself refuses to write a branch that is checked out (here or in a
     // worktree).
     let refspec = format!("{default_branch}:{default_branch}");
-    let result = run(&["fetch", "origin", &refspec], cwd, GitOptions::env(env)).await?;
+    let result = exec(&["fetch", "origin", &refspec], cwd, GitOptions::env(env)).await?;
     if !result.ok() {
         return Ok(update_result("failed", first_error_line(&result.stderr, msg!("git.advanceFailed", default_branch)), 0));
     }
@@ -1433,12 +1441,12 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
 /// pushed. Rebasing onto the upstream there resurrects exactly what the user
 /// removed. The branch reflog is what remembers it.
 async fn upstream_was_local_tip(cwd: &Path) -> AppResult<bool> {
-    let upstream = run(&["rev-parse", "--verify", "--quiet", "@{upstream}"], cwd, GitOptions::default()).await?;
-    let head = run(&["symbolic-ref", "--quiet", "HEAD"], cwd, GitOptions::default()).await?;
+    let upstream = exec(&["rev-parse", "--verify", "--quiet", "@{upstream}"], cwd, GitOptions::default()).await?;
+    let head = exec(&["symbolic-ref", "--quiet", "HEAD"], cwd, GitOptions::default()).await?;
     if !upstream.ok() || !head.ok() {
         return Ok(false);
     }
-    let reflog = run(&["reflog", "show", "--format=%H", "-n", "200", head.stdout.trim(), "--"], cwd, GitOptions::default()).await?;
+    let reflog = exec(&["reflog", "show", "--format=%H", "-n", "200", head.stdout.trim(), "--"], cwd, GitOptions::default()).await?;
     if !reflog.ok() {
         return Ok(false);
     }
@@ -1446,8 +1454,9 @@ async fn upstream_was_local_tip(cwd: &Path) -> AppResult<bool> {
     Ok(reflog.stdout.split('\n').any(|line| line == tip))
 }
 
+/// The caller holds the repository's queue.
 async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>) -> AppResult<()> {
-    let behind = run(&["rev-list", "--count", "HEAD..@{upstream}"], cwd, GitOptions::default()).await?;
+    let behind = exec(&["rev-list", "--count", "HEAD..@{upstream}"], cwd, GitOptions::default()).await?;
     if !behind.ok() {
         return Ok(());
     }
@@ -1469,7 +1478,7 @@ async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>)
     // their feature branch, conflicts already resolved) would be flattened
     // into its commits and the resolution replayed, or lost. When the
     // unpublished commits contain a merge, integrate with a merge instead.
-    let local_merges = run(&["rev-list", "--merges", "--count", "@{upstream}..HEAD"], cwd, GitOptions::default()).await?;
+    let local_merges = exec(&["rev-list", "--merges", "--count", "@{upstream}..HEAD"], cwd, GitOptions::default()).await?;
     if local_merges.ok() && local_merges.stdout.trim().parse::<f64>().is_ok_and(|count| count > 0.0) {
         // --ff overrides a user's pull.ff=only, which older git (< 2.34)
         // applies even with an explicit --no-rebase and would refuse the
@@ -1478,7 +1487,7 @@ async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>)
         if merge.ok() {
             return Ok(());
         }
-        let _ = run(&["merge", "--abort"], cwd, GitOptions::default()).await;
+        let _ = exec(&["merge", "--abort"], cwd, GitOptions::default()).await;
         let stderr = merge.stderr.trim();
         bail!(if stderr.is_empty() { AppError::from(msg!("git.divergedMergeFailed")) } else { AppError::raw(stderr) });
     }
@@ -1487,7 +1496,7 @@ async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>)
     if rebase.ok() {
         return Ok(());
     }
-    let _ = run(&["rebase", "--abort"], cwd, GitOptions::default()).await;
+    let _ = exec(&["rebase", "--abort"], cwd, GitOptions::default()).await;
     let stderr = rebase.stderr.trim();
     bail!(if stderr.is_empty() { AppError::from(msg!("git.divergedRebaseFailed")) } else { AppError::raw(stderr) })
 }
@@ -1497,15 +1506,17 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
         assert_not_option(branch, msg!("git.labels.branchName"))?;
     }
     let env = origin_auth_env(ctx, cwd).await?;
+    // One turn: a checkout between the integration and the push would send another branch.
+    let _turn = lock(cwd).await;
 
     // The first publish has no upstream yet: nothing to integrate.
     if !set_upstream {
-        check(run(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
+        check(exec(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
         integrate_upstream_if_behind(cwd, &env).await?;
     }
 
     let args = if set_upstream { vec!["push", "-u", "origin", branch] } else { vec!["push"] };
-    let result = run(&args, cwd, GitOptions::env(env.clone())).await?;
+    let result = exec(&args, cwd, GitOptions::env(env.clone())).await?;
     if result.ok() {
         return Ok(());
     }
@@ -1513,9 +1524,9 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
     // Race: the remote moved between fetch and push, one more integrate attempt.
     static REJECTED: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)non-fast-forward|fetch first|behind"));
     if REJECTED.is_match(&format!("{}\n{}", result.stderr, result.stdout)) {
-        check(run(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
+        check(exec(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
         integrate_upstream_if_behind(cwd, &env).await?;
-        check(run(&args, cwd, GitOptions::env(env)).await?, &args)?;
+        check(exec(&args, cwd, GitOptions::env(env)).await?, &args)?;
         return Ok(());
     }
     check(result, &args)?;
@@ -1591,9 +1602,18 @@ pub async fn set_git_identity(cwd: &Path, scope: &str, values: &GitIdentity) -> 
     if scope != "local" && scope != "global" {
         bail!(msg!("git.invalidValue", scope));
     }
+    let name = values.name.as_deref().filter(|v| !v.is_empty());
+    let email = values.email.as_deref().filter(|v| !v.is_empty());
+    // Both before either is written.
+    if let Some(name) = name {
+        assert_identity_name(name)?;
+    }
+    if let Some(email) = email {
+        assert_identity_email(email)?;
+    }
     let scope = format!("--{scope}");
-    for (key, value) in [("user.name", &values.name), ("user.email", &values.email)] {
-        if let Some(value) = value.as_deref().filter(|v| !v.is_empty()) {
+    for (key, value) in [("user.name", name), ("user.email", email)] {
+        if let Some(value) = value {
             check(run(&["config", &scope, key, value], cwd, GitOptions::env(config_env())).await?, &["config"])?;
         }
     }
@@ -1777,10 +1797,14 @@ pub async fn get_identity_overview(ctx: &Ctx, cwd: Option<&Path>) -> AppResult<I
     Ok(IdentityOverview { global, profiles, repo })
 }
 
-fn assert_identity(name: &str, email: &str) -> AppResult<()> {
+fn assert_identity_name(name: &str) -> AppResult<()> {
     if !is_valid_name(name) {
         bail!(msg!("identity.invalidName"));
     }
+    Ok(())
+}
+
+fn assert_identity_email(email: &str) -> AppResult<()> {
     if !is_valid_email(email) {
         bail!(msg!("identity.invalidEmail", email));
     }
@@ -1813,7 +1837,9 @@ pub struct NewIdentity {
 
 pub async fn set_global_identity(ctx: &Ctx, values: &NewIdentity) -> AppResult<IdentityOverview> {
     let (name, email) = (values.name.trim().to_string(), values.email.trim().to_string());
-    assert_identity(&name, &email)?;
+    // Here too: set_git_identity leaves an empty one as it was.
+    assert_identity_name(&name)?;
+    assert_identity_email(&email)?;
     set_identity_keeping_profiles(ctx, &home(), "global", &GitIdentity { name: Some(name), email: Some(email) }).await?;
     get_identity_overview(ctx, None).await
 }
@@ -2475,6 +2501,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn updating_the_default_branch_looks_at_the_branch_once_its_turn_comes() {
+        let r = remotes();
+        commit_file(&r.other, "other.txt", "o\n", "teammate work");
+        git(&r.other, &["push", "-q"]);
+        git(&r.local, &["fetch", "-q"]);
+        // The refs it reads before queueing are cached by this first look.
+        let ctx = test_ctx(&r.root);
+        assert_eq!(resolve_default_branch(&ctx, &r.local).await.unwrap().as_deref(), Some("main"));
+
+        let turn = lock(&r.local).await;
+        let updating = tokio::spawn({
+            let (ctx, local) = (ctx.clone(), r.local.clone());
+            async move { update_to_default_branch(&ctx, &local).await }
+        });
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert!(!updating.is_finished());
+        // The write that had the turn was a checkout.
+        git(&r.local, &["checkout", "-q", "-b", "feature"]);
+        let feature = git(&r.local, &["rev-parse", "feature"]);
+        drop(turn);
+
+        assert_eq!(updating.await.unwrap().unwrap().outcome, "updated");
+        assert_eq!(git(&r.local, &["rev-parse", "feature"]), feature);
+        assert_eq!(git(&r.local, &["log", "-1", "--format=%s", "main"]), "teammate work");
+    }
+
+    #[tokio::test]
     async fn push_still_rebases_a_linear_branch() {
         let r = remotes();
         commit_file(&r.local, "mine.txt", "x\n", "my work");
@@ -2507,6 +2560,19 @@ mod tests {
         let values = GitIdentity { name: Some("x".into()), email: None };
         assert_eq!(set_git_identity(&repo.0, "file=evil", &values).await.unwrap_err(), msg!("git.invalidValue", "file=evil").into());
         assert!(!repo.0.join("evil").exists());
+    }
+
+    #[tokio::test]
+    async fn refuses_an_identity_git_could_not_use_and_writes_none_of_it() {
+        let repo = repo("sync-identity");
+        let set = |name: &str, email: &str| GitIdentity { name: Some(name.into()), email: Some(email.into()) };
+        assert_eq!(set_git_identity(&repo.0, "local", &set("Ana", "ana")).await.unwrap_err(), msg!("identity.invalidEmail", "ana").into());
+        assert_eq!(set_git_identity(&repo.0, "local", &set("<>", "ana@x.com")).await.unwrap_err(), msg!("identity.invalidName").into());
+        assert_eq!(git(&repo.0, &["config", "--local", "user.name"]), "Test");
+        // One of the two alone is still fine.
+        set_git_identity(&repo.0, "local", &GitIdentity { name: Some("Ana".into()), email: None }).await.unwrap();
+        assert_eq!(git(&repo.0, &["config", "--local", "user.name"]), "Ana");
+        assert_eq!(git(&repo.0, &["config", "--local", "user.email"]), "test@example.com");
     }
 
     // --- A fork's upstream (test/fork.test.ts) ---
