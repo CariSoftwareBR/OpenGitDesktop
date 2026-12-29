@@ -7,6 +7,7 @@
 //! take the index lock either.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -89,17 +90,35 @@ pub fn queue_key(cwd: &Path) -> String {
     }
 }
 
+tokio::task_local! {
+    /// The queue whose turn `in_one_turn` already holds for the running call.
+    static HELD: String;
+}
+
+/// `cwd`'s queue. Reached through a link or a junction, it is still the same repository.
+fn real_queue_key(cwd: &Path) -> String {
+    let real = crate::fsops::fs_realpath(crate::paths::text(cwd));
+    queue_key(real.as_ref().map_or(cwd, Path::new))
+}
+
 /// Holds `cwd`'s queue for a sequence of commands that must not interleave
 /// with any other write (run them with `exec`, which does not queue again).
-pub async fn lock(cwd: &Path) -> OwnedMutexGuard<()> {
+/// None inside `in_one_turn`, which holds it already.
+pub async fn lock(cwd: &Path) -> Option<OwnedMutexGuard<()>> {
     static QUEUES: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Default::default);
-    let queue = {
-        let mut queues = QUEUES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        // Reached through a link or a junction, it is still the same repository.
-        let real = crate::fsops::fs_realpath(crate::paths::text(cwd));
-        queues.entry(queue_key(real.as_ref().map_or(cwd, Path::new))).or_default().clone()
-    };
-    queue.lock_owned().await
+    let key = real_queue_key(cwd);
+    if HELD.try_with(|held| *held == key).unwrap_or(false) {
+        return None;
+    }
+    let queue = QUEUES.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(key).or_default().clone();
+    Some(queue.lock_owned().await)
+}
+
+/// Runs `work`, which takes `cwd`'s queue by itself, as part of one single
+/// turn. `work` must not wait on a spawned task that uses the queue.
+pub async fn in_one_turn<T>(cwd: &Path, work: impl Future<Output = T>) -> T {
+    let _turn = lock(cwd).await;
+    HELD.scope(real_queue_key(cwd), work).await
 }
 
 /// A command that may write: waits its turn in the repository's queue.
