@@ -136,27 +136,6 @@ jobs:
           uploadUpdaterJson: false
           args: ${{ matrix.args }}
 
-      # Users still on the Electron build (0.1.95 and earlier) update through
-      # latest.yml / latest-linux.yml: point those at this release's installers
-      # so they move to Tauri on their own. See scripts/electron-update-feed.mjs.
-      - name: Update feed for Electron installs
-        if: runner.os != 'macOS'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          set -euo pipefail
-          BUNDLE=src-tauri/target/release/bundle
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            FEED=latest.yml
-            node scripts/electron-update-feed.mjs "$FEED" "$BUNDLE"/nsis/*-setup.exe
-          else
-            FEED=latest-linux.yml
-            node scripts/electron-update-feed.mjs "$FEED" "$BUNDLE"/appimage/*.AppImage "$BUNDLE"/deb/*.deb
-          fi
-          gh release upload "$TAG" "$FEED" --clobber --repo "${{ github.repository }}"
-
   release:
     needs: [prepare, build]
     runs-on: ubuntu-latest
