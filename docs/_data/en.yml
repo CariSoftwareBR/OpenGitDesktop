@@ -49,7 +49,7 @@ assistant:
   points:
     - { name: "Asks before it acts", text: "Branches, commits, PRs and tags: every change waits for your OK. Reading the repo does not." }
     - { name: "Finds things by topic", text: "Searches the history and the pull requests by what they are about." }
-    - { name: "Always at hand", text: "Lives on the edge of the app. Pull it out or pin it beside your work." }
+    - { name: "Always at hand", text: "Lives in a corner of the app. Click to open it or pin it beside your work." }
   providers_title: "Bring your own AI, or none"
   providers:
     - { name: "With an API key", list: "OpenAI, Claude, OpenRouter, or any OpenAI-compatible service" }
