@@ -77,10 +77,13 @@ function DiffLine({
 }): JSX.Element {
   const t = useT().ui
   const commentable = onComment && line.newLine != null && line.kind !== 'remove' && line.kind !== 'hunk' && line.kind !== 'meta'
+  // The comment button's column, kept on the lines without one so that every line starts at the same place.
+  const commentGap = onComment && !commentable && <span className="w-6 shrink-0 select-none" aria-hidden />
   if (line.kind === 'hunk') {
     return (
       <div className="diff-hunk-row flex min-w-0 items-center">
         <span className="w-24 shrink-0 select-none" aria-hidden />
+        {commentGap}
         <div className="min-w-0 flex-1 px-4 py-1">
           <HunkHeaderText text={line.text} />
         </div>
@@ -109,6 +112,7 @@ function DiffLine({
           <Plus size={11} aria-hidden />
         </button>
       )}
+      {commentGap}
       <div className="min-w-0 flex-1 px-4">{line.text || ' '}</div>
     </div>
   )
