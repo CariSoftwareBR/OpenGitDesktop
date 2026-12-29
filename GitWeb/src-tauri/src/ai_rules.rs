@@ -72,7 +72,8 @@ pub async fn check(ctx: &Ctx, channel: &str, args: &Args<'_>, github: impl FnOnc
     let mut touched: Vec<String> = Vec::new();
     match channel {
         // They add commits to, rewrite or publish the current branch.
-        "git:commitAmend" | "git:resetSoftHead" | "git:undoUnpublishedCommit" | "git:continueOperation" | "git:runLocalRebase" => {
+        "git:commitAmend" | "git:resetSoftHead" | "git:undoUnpublishedCommit" | "git:continueOperation" | "git:runLocalRebase"
+        | "github:publishRepository" => {
             touched.extend(current_branch(&cwd_arg(args, 0)?).await?);
         }
         "git:forcePush" => touched.extend(pushed_branches(&cwd_arg(args, 0)?).await?),
@@ -132,6 +133,7 @@ mod tests {
             ("git:revertCommit", json!(["abc", cwd])),
             ("git:push", json!([cwd])),
             ("git:forcePush", json!([cwd])),
+            ("github:publishRepository", json!([cwd, {}])),
         ]
     }
 

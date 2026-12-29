@@ -125,7 +125,15 @@ const WRITE_TOOLS = new Set([
 // Tools that add commits to, move or publish the current branch. The
 // protected-branch rule (Settings › Ações da IA) refuses them before the
 // approval card exists — approval cannot override it.
-const CURRENT_BRANCH_WRITE_TOOLS = new Set(['commit', 'continue_operation', 'undo_last_commit', 'push', 'merge_branch', 'reorganize_local_commits'])
+const CURRENT_BRANCH_WRITE_TOOLS = new Set([
+  'commit',
+  'continue_operation',
+  'undo_last_commit',
+  'push',
+  'publish_repository',
+  'merge_branch',
+  'reorganize_local_commits'
+])
 
 /** A Settings rule stopped the action; the chat shows it like any failed proposal, and the log records it as blocked. */
 export class AiRuleBlockedError extends Error {
@@ -3291,12 +3299,15 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'publish_repository': {
-      const result = await repo.publishRepository({
-        owner: a.owner,
-        name: a.name,
-        description: a.description ?? '',
-        private: a.visibility !== 'public'
-      })
+      const result = await repo.publishRepository(
+        {
+          owner: a.owner,
+          name: a.name,
+          description: a.description ?? '',
+          private: a.visibility !== 'public'
+        },
+        window.assistantApi
+      )
       if (!result) throw new Error(useRepoStore.getState().error ?? getT().publish.title)
       return getT().publish.aiPublished(result.fullName, result.htmlUrl, result.branch)
     }

@@ -28,7 +28,7 @@ const assistantApi = {
     runLocalRebase: refused,
     deleteIntegratedBranches: refused
   },
-  github: { ...api.github, mergePullRequest: refused }
+  github: { ...api.github, mergePullRequest: refused, publishRepository: refused }
 }
 vi.stubGlobal('window', { api, assistantApi })
 
@@ -60,7 +60,7 @@ describe('protected branches for the assistant', () => {
   it('blocks commit, push, merge and history rewrites on a protected branch, and nothing else', () => {
     protect('main')
     onBranch('main', 'main')
-    for (const tool of ['commit', 'push', 'merge_branch', 'undo_last_commit', 'reorganize_local_commits']) {
+    for (const tool of ['commit', 'push', 'publish_repository', 'merge_branch', 'undo_last_commit', 'reorganize_local_commits']) {
       expect(() => assertAllowedByRules(tool), tool).toThrow(AiRuleBlockedError)
     }
     expect(() => assertAllowedByRules('create_branch')).not.toThrow()
@@ -103,6 +103,7 @@ describe('calls the backend checks', () => {
   it.each([
     ['commit', { summary: 'x', paths: '[]' }],
     ['push', { branch: 'feature' }],
+    ['publish_repository', { owner: 'me', name: 'site', visibility: 'private' }],
     ['merge_branch', { source_branch: 'other', expected_branch: 'feature' }],
     ['continue_operation', {}],
     ['undo_last_commit', { hash: 'abc' }],
@@ -111,6 +112,9 @@ describe('calls the backend checks', () => {
     ['merge_pull_request', { pull_request_number: '42' }]
   ])('%s goes out as the assistant', async (name, args) => {
     usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    // Publishing reloads the repository even after a refusal.
+    const loaded = async (): Promise<void> => undefined
+    useRepoStore.setState({ refreshStatus: loaded, refreshBranches: loaded, refreshLog: loaded })
     await expect(executeToolCall({ id: '1', name, arguments: args as Record<string, string> })).rejects.toThrow(/refused by the backend/)
   })
 
