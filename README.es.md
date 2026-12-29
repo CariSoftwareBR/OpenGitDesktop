@@ -19,7 +19,7 @@
 
 <br>
 
-<img src="docs/readme/gitin-es.svg" alt="Conoce a Gitin, el asistente con cara: mira alrededor, piensa, espera tu OK, celebra el push y duerme la siesta cuando no hay nada que hacer. Pregunta antes de cada acción, encuentra cosas en el historial y en los pull requests por tema, vive en el borde de la app y viene en vidrio oscuro, perlado o blanco" width="100%">
+<img src="docs/readme/gitin-es.svg" alt="Conoce a Gitin, el asistente con cara: mira alrededor, piensa, espera tu OK, celebra el push y duerme la siesta cuando no hay nada que hacer. Pregunta antes de cada acción, encuentra cosas en el historial y en los pull requests por tema, vive en una esquina de la app y viene en vidrio oscuro, perlado o blanco" width="100%">
 
 <br>
 <br>

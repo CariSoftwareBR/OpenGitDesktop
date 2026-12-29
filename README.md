@@ -19,7 +19,7 @@
 
 <br>
 
-<img src="docs/readme/gitin-en.svg" alt="Meet Gitin, the assistant with a face: it looks around, thinks, waits for your OK, cheers a push and naps when idle. It asks before every action, finds things in the history and pull requests by topic, lives on the edge of the app and comes in dark glass, pearl or white" width="100%">
+<img src="docs/readme/gitin-en.svg" alt="Meet Gitin, the assistant with a face: it looks around, thinks, waits for your OK, cheers a push and naps when idle. It asks before every action, finds things in the history and pull requests by topic, lives in a corner of the app and comes in dark glass, pearl or white" width="100%">
 
 <br>
 <br>

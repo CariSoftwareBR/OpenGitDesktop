@@ -49,7 +49,7 @@ assistant:
   points:
     - { name: "Pregunta antes de actuar", text: "Ramas, commits, PRs y tags: cada cambio espera tu OK. Leer el repo, no." }
     - { name: "Encuentra por tema", text: "Busca en el historial y en los pull requests según de qué tratan." }
-    - { name: "Siempre a mano", text: "Vive en el borde de la app. Sácalo o fíjalo junto a tu trabajo." }
+    - { name: "Siempre a mano", text: "Vive en una esquina de la app. Haz clic para abrirlo o fíjalo junto a tu trabajo." }
   providers_title: "Usa tu IA, o ninguna"
   providers:
     - { name: "Con clave de API", list: "OpenAI, Claude, OpenRouter o cualquier servicio compatible con OpenAI" }
