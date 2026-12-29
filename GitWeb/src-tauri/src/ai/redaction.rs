@@ -18,17 +18,26 @@ pub fn redact_for_ai(dir: &Path, messages: Vec<ChatMessage>, placeholder: &str) 
     }
     messages
         .into_iter()
-        .map(|m| {
-            if m.content.is_empty() {
-                m
-            } else {
-                ChatMessage {
-                    content: redact_sensitive_text(&m.content, placeholder).0,
-                    ..m
-                }
+        .map(|mut m| {
+            if !m.content.is_empty() {
+                m.content = redact_sensitive_text(&m.content, placeholder).0;
             }
+            // Written by the model, but replayed to whichever provider is active now.
+            for call in m.tool_calls.iter_mut().flatten() {
+                redact_strings(&mut call.arguments, placeholder);
+            }
+            m
         })
         .collect()
+}
+
+fn redact_strings(value: &mut Value, placeholder: &str) {
+    match value {
+        Value::String(text) => *text = redact_sensitive_text(text, placeholder).0,
+        Value::Object(fields) => fields.values_mut().for_each(|field| redact_strings(field, placeholder)),
+        Value::Array(items) => items.iter_mut().for_each(|item| redact_strings(item, placeholder)),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -56,7 +65,9 @@ mod tests {
     fn masks_secrets_only_while_the_check_is_on() {
         let dir = TempDir::new("redact");
         let secret = "+API_KEY=ghp_abcdefghijklmnopqrstuvwxyz0123456789";
-        let messages = vec![message("system", ""), message("user", secret)];
+        let call = crate::ai::ToolCallRequest { arguments: json!({ "path": "a.txt", "content": secret }), ..Default::default() };
+        let calling = ChatMessage { tool_calls: Some(vec![call]), ..message("assistant", "") };
+        let messages = vec![message("system", ""), message("user", secret), calling];
 
         set(&dir, json!({ "sensitiveCheck": true }));
         let redacted = redact_for_ai(&dir.0, messages.clone(), "[omitted]");
@@ -65,6 +76,9 @@ mod tests {
         assert!(redacted[1]
             .content
             .contains("[omitted]"));
+        let arguments = &redacted[2].tool_calls.as_ref().unwrap()[0].arguments;
+        assert_eq!(arguments["path"], "a.txt");
+        assert!(!arguments["content"].as_str().unwrap().contains("ghp_"));
 
         set(&dir, json!({ "sensitiveCheck": false }));
         assert_eq!(redact_for_ai(&dir.0, messages, "[omitted]")[1].content, secret);

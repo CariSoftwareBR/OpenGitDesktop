@@ -9,6 +9,7 @@ import Github from '../components/icons/Github'
 import type { UpdateStatus } from '../../../shared/updates'
 import { allTranslations, type Locale, type Messages } from '../../../shared/i18n'
 import { useLocale, useT } from '../lib/i18n'
+import { useUpdateStatus } from '../lib/useUpdateStatus'
 
 type AboutMessages = Messages['about']
 
@@ -133,7 +134,7 @@ function AboutView(): JSX.Element {
   const t = messages.about
   const locale = useLocale()
   const [version, setVersion] = useState<string | null>(null)
-  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
+  const [updateStatus, setUpdateStatus] = useUpdateStatus()
   const [checking, setChecking] = useState(false)
   // Version and notes are remembered across states (the main process repeats
   // them on 'downloading' too), so the notes never vanish for the download
@@ -142,8 +143,6 @@ function AboutView(): JSX.Element {
 
   useEffect(() => {
     void window.api.app.getVersion().then(setVersion)
-    void window.api.app.getUpdateStatus().then(setUpdateStatus)
-    return window.api.app.onUpdateStatus(setUpdateStatus)
   }, [])
 
   useEffect(() => {

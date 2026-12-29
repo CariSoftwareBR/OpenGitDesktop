@@ -150,7 +150,8 @@ pub fn set_app_settings(dir: &Path, partial: Map<String, Value>) -> AppResult<Ma
         for (key, value) in partial {
             next.insert(key, value);
         }
-        next
+        // Again, for the values just given: the answer is what the next read gives.
+        normalize_settings(Value::Object(next))
     })?)
 }
 
@@ -424,6 +425,15 @@ mod tests {
         let next = set_app_settings(&dir.0, Map::from_iter([("commitAndPush".to_string(), json!(true))])).unwrap();
         assert_eq!(next["lastRepositoryPath"], json!("C:\\repo"));
         assert_eq!(get_settings(&dir.0)["commitAndPush"], json!(true));
+    }
+
+    #[test]
+    fn an_invalid_value_is_neither_kept_nor_answered() {
+        let dir = TempDir::new("settings-invalid");
+        let answered = set_app_settings(&dir.0, Map::from_iter([("colorScheme".to_string(), json!("neon"))])).unwrap();
+        assert_eq!(answered["colorScheme"], default_app_settings()["colorScheme"]);
+        assert_eq!(answered, get_settings(&dir.0));
+        assert_eq!(read_json(&dir.0.join(FILE_NAME)).unwrap()["colorScheme"], answered["colorScheme"]);
     }
 
     #[test]

@@ -16,6 +16,9 @@ interface AppSettingsState {
 // Bumps on every load/update so an in-flight get() cannot overwrite a newer
 // toggle the user just made (classic SettingsView mount race).
 let settingsEpoch = 0
+// One update at a time: the answer to the last one then holds every change
+// before it, whatever order the backend would have run them in.
+let lastUpdate: Promise<unknown> = Promise.resolve()
 
 export const useAppSettingsStore = create<AppSettingsState>((set) => ({
   settings: null,
@@ -27,7 +30,7 @@ export const useAppSettingsStore = create<AppSettingsState>((set) => ({
       .getSystemLocale()
       .then((systemLocale) => set({ systemLocale }))
       .catch(() => undefined)
-    const settings = await window.api.settings.get()
+    const settings = await lastUpdate.then(() => window.api.settings.get())
     if (epoch !== settingsEpoch) return
     set({ settings })
   },
@@ -37,8 +40,10 @@ export const useAppSettingsStore = create<AppSettingsState>((set) => ({
     set((state) => ({
       settings: { ...(state.settings ?? DEFAULTS), ...partial }
     }))
+    const update = lastUpdate.then(() => window.api.settings.setAppSettings(partial))
+    lastUpdate = update.catch(() => undefined)
     try {
-      const settings = await window.api.settings.setAppSettings(partial)
+      const settings = await update
       if (epoch !== settingsEpoch) return
       set({ settings })
     } catch (err) {
