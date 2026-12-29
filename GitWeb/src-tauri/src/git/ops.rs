@@ -92,13 +92,17 @@ pub async fn merge_branch(branch_name: &str, cwd: &Path) -> AppResult<GitResult>
 /// conflicts, usually), or None. A rebase is told by its folder only: git
 /// leaves REBASE_HEAD behind after the rebase is over.
 pub async fn get_operation_in_progress(cwd: &Path) -> AppResult<Option<&'static str>> {
-    // One git call, then plain file checks: the status poll runs this every
-    // few seconds. The per-worktree git dir is where these files live.
-    let git_dir = read(&["rev-parse", "--absolute-git-dir"], cwd).await?;
-    if !git_dir.ok() {
-        return Ok(None);
+    // At most one git call, then plain file checks: the status poll runs this
+    // every few seconds. The per-worktree git dir is where these files live.
+    // A worktree's `.git` is a file: only then is git asked where it is.
+    let mut git_dir = cwd.join(".git");
+    if !git_dir.is_dir() {
+        let asked = read(&["rev-parse", "--absolute-git-dir"], cwd).await?;
+        if !asked.ok() {
+            return Ok(None);
+        }
+        git_dir = PathBuf::from(js::trim(&asked.stdout));
     }
-    let git_dir = PathBuf::from(js::trim(&git_dir.stdout));
     Ok(blocking(move || {
         let exists = |parts: &[&str]| path_exists(&text(&parts.iter().fold(git_dir.clone(), |path, part| path.join(part))));
         if exists(&["rebase-merge"]) {
@@ -646,18 +650,29 @@ pub async fn locate_file_in_history(cwd: &str, relative_path: &str) -> AppResult
         let fp_result = read(&fp_args, repo).await?;
         let first_parents: Vec<&str> =
             if fp_result.ok() { fp_result.stdout.split('\n').map(js::trim).filter(|line| !line.is_empty()).collect() } else { Vec::new() };
-        for commit in &local_commits {
-            let mut index = first_parents.iter().position(|hash| *hash == commit.hash);
-            if index.is_none() {
-                for (i, first_parent) in first_parents.iter().enumerate().rev() {
-                    if read(&["merge-base", "--is-ancestor", &commit.hash, first_parent], repo).await?.ok() {
-                        index = Some(i);
-                        break;
-                    }
+        let mut graph_args = vec!["rev-list", "--parents"];
+        graph_args.extend(UNPUBLISHED_RANGE);
+        let graph = read(&graph_args, repo).await?;
+        let mut parents: HashMap<&str, Vec<&str>> = graph
+            .stdout
+            .lines()
+            .filter_map(|line| {
+                let mut hashes = line.split(' ');
+                Some((hashes.next()?, hashes.collect()))
+            })
+            .collect();
+        // Oldest first: each first parent claims the commits no older one contains.
+        let mut undos: HashMap<&str, usize> = HashMap::new();
+        for (index, first_parent) in first_parents.iter().enumerate().rev() {
+            let mut reached = vec![*first_parent];
+            while let Some(hash) = reached.pop() {
+                if let Some(next) = parents.remove(hash) {
+                    undos.insert(hash, index + 1);
+                    reached.extend(next);
                 }
             }
-            undo_count = undo_count.max(index.map_or(0, |i| i + 1));
         }
+        undo_count = local_commits.iter().filter_map(|commit| undos.get(commit.hash.as_str()).copied()).max().unwrap_or(0);
     }
 
     let remote_result = read(&["log", "-1", "--format=%h", "--remotes", "--", &literal], repo).await?;
@@ -1738,6 +1753,12 @@ mod tests {
         // sits behind the merge, which is HEAD: one first-parent undo, not four.
         assert_eq!(summaries(&info), ["add dump"]);
         assert_eq!(info.undo_count, 1);
+        // The oldest merge that contains it counts, not a later one.
+        git(local, &["checkout", "-q", "feature"]);
+        commit_file(local, "again.txt", "x\n", "work after the merge");
+        git(local, &["checkout", "-q", "main"]);
+        git(local, &["merge", "-q", "--no-ff", "--no-edit", "feature"]);
+        assert_eq!(locate(local, "big.sql").await.undo_count, 2);
     }
 
     #[tokio::test]
