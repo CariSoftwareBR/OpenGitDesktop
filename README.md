@@ -2,11 +2,11 @@
 
 Gerado uma vez por dia por `.github/workflows/download-stats.yml`, com os totais públicos das releases. O histórico completo está em [downloads.csv](downloads.csv).
 
-## Total até 2026-12-29
+## Total até 2026-12-30
 
 | Windows (.exe) | Linux (.deb) | Linux (.AppImage) | macOS (.dmg) | macOS (atualização) | Consultas de atualização |
 | --: | --: | --: | --: | --: | --: |
-| 176 | 75 | 71 | 114 | 125 | 319 |
+| 179 | 75 | 72 | 117 | 125 | 334 |
 
 ## Por dia
 
@@ -14,7 +14,7 @@ Cada linha conta desde o registro anterior.
 
 | Dia | Windows (.exe) | Linux (.deb) | Linux (.AppImage) | macOS (.dmg) | macOS (atualização) | Consultas de atualização |
 | --- | --: | --: | --: | --: | --: | --: |
-| (a partir do segundo registro) | | | | | | |
+| 2026-12-30 | 3 | 0 | 1 | 3 | 0 | 15 |
 
 ## Como ler
 
