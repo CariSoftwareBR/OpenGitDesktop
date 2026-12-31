@@ -189,7 +189,7 @@ export interface Api {
     fetchDryRun: (cwd: string) => Promise<GitResult>
     pull: (cwd: string) => Promise<GitResult>
     push: (cwd: string, branch: string, setUpstream: boolean) => Promise<void>
-    forcePush: (cwd: string) => Promise<void>
+    forcePush: (cwd: string, branch: string) => Promise<void>
     stashPatch: (cwd: string, ref: string) => Promise<string>
     revertCommit: (hash: string, cwd: string) => Promise<GitResult>
     remoteBranches: (cwd: string) => Promise<string[]>
@@ -198,7 +198,7 @@ export interface Api {
     checkoutRemoteBranch: (remoteBranch: string, cwd: string) => Promise<SwitchBranchResult>
     deleteBranch: (name: string, cwd: string, force: boolean) => Promise<void>
     branchDeleteCheck: (cwd: string, name: string) => Promise<BranchDeleteCheck>
-    deleteCheckedBranch: (cwd: string, name: string, expectedTip: string) => Promise<void>
+    deleteCheckedBranch: (cwd: string, name: string, expectedTip: string, merged: boolean) => Promise<void>
     renameBranch: (oldName: string, newName: string, cwd: string) => Promise<void>
     deleteRemoteBranch: (name: string, cwd: string, expectedTip?: string) => Promise<void>
 

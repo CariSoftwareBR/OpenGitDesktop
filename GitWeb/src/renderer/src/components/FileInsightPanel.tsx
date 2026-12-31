@@ -102,7 +102,9 @@ function FileInsightPanel(): JSX.Element | null {
   const [timeline, setTimeline] = useState<FileTimelineEntry[] | null>(null)
   const [rev, setRev] = useState<string | null>(null)
   const [blame, setBlame] = useState<FileBlame | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [timelineError, setTimelineError] = useState<string | null>(null)
+  const [blameError, setBlameError] = useState<string | null>(null)
+  const error = blameError ?? timelineError
   const [focusLine, setFocusLine] = useState<number | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -116,11 +118,11 @@ function FileInsightPanel(): JSX.Element | null {
     let cancelled = false
     setTimeline(null)
     setRev(null)
-    setError(null)
+    setTimelineError(null)
     window.api.git
       .fileTimeline(repoPath, path, 200)
       .then((entries) => !cancelled && setTimeline(entries))
-      .catch((err) => !cancelled && setError(err instanceof Error ? err.message : String(err)))
+      .catch((err) => !cancelled && setTimelineError(err instanceof Error ? err.message : String(err)))
     return () => {
       cancelled = true
     }
@@ -131,18 +133,21 @@ function FileInsightPanel(): JSX.Element | null {
     setRev(null)
   }, [insight?.nonce, insight?.line])
 
+  // An older version may have had another name.
+  const revPath = (rev && timeline?.find((entry) => entry.hash === rev)?.path) || path
   useEffect(() => {
-    if (!path || !repoPath) return
+    if (!revPath || !repoPath) return
     let cancelled = false
     setBlame(null)
+    setBlameError(null)
     window.api.git
-      .fileBlame(repoPath, path, rev ?? undefined)
+      .fileBlame(repoPath, revPath, rev ?? undefined)
       .then((result) => !cancelled && setBlame(result))
-      .catch((err) => !cancelled && setError(err instanceof Error ? err.message : String(err)))
+      .catch((err) => !cancelled && setBlameError(err instanceof Error ? err.message : String(err)))
     return () => {
       cancelled = true
     }
-  }, [path, repoPath, rev])
+  }, [revPath, repoPath, rev])
 
   const ages = useMemo(() => {
     if (!blame) return { newest: 0, oldest: 0 }
@@ -309,7 +314,7 @@ function FileInsightPanel(): JSX.Element | null {
               {t.truncated(fmt.number(blame.lines.length), fmt.number(blame.totalLines))}
             </p>
           )}
-          {!blame ? (
+          {blameError ? null : !blame ? (
             <div className="flex flex-1 items-center justify-center gap-1.5 text-caption text-tertiary-text">
               <Loader2 size={13} className="animate-spin" aria-hidden /> {t.loading}
             </div>

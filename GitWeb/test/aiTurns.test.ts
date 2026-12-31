@@ -24,7 +24,7 @@ const api = {
     resolveConflictWithSide: vi.fn(async () => undefined)
   },
   aiLog: { record: vi.fn(async (_entry: { repoPath: string; outcome: string }) => null) },
-  ai: { sendToolAwareChatRequest: vi.fn(), sendChatRequest: vi.fn(), abortChatRequest: vi.fn(async () => undefined) },
+  ai: { sendToolAwareChatRequest: vi.fn(), sendChatRequest: vi.fn(), listModels: vi.fn(async () => ['m1']), abortChatRequest: vi.fn(async () => undefined) },
   fs: { readRepoFile: vi.fn(), writeRepoFile: vi.fn(async () => undefined) }
 }
 vi.stubGlobal('window', { api, assistantApi: api, matchMedia: () => ({ matches: false }) })
@@ -209,6 +209,91 @@ describe('lookups', () => {
   })
 })
 
+describe('a chat turn overtaken by something else', () => {
+  type Sent = { role: string; content: string }[]
+  const sent = (n: number): Sent => (api.ai.sendToolAwareChatRequest.mock.calls[n] as unknown[])[2] as Sent
+  const held = (): { promise: Promise<object>; resolve: (value: object) => void } => {
+    let resolve!: (value: object) => void
+    return { promise: new Promise((r) => (resolve = r)), resolve }
+  }
+
+  it('prepares nothing for a repository opened while the model answered', async () => {
+    const reply = held()
+    api.ai.sendToolAwareChatRequest.mockReturnValueOnce(reply.promise)
+    const sending = useAiStore.getState().sendMessage('stash my changes')
+    await vi.waitFor(() => expect(api.ai.sendToolAwareChatRequest).toHaveBeenCalled())
+    useRepoStore.setState({ currentRepoPath: 'C:/other' })
+    reply.resolve(answer('', { toolCalls: [{ id: 'a', name: 'stash', arguments: { message: 'wip' } }] }))
+    await sending
+    const made = useAiStore.getState().messages.flatMap((m) => m.toolCalls ?? [])[0]
+    expect(made.status).toBe('failed')
+    expect(made.result).toContain('C:/r')
+  })
+
+  it('ends with the user when an older card is answered after a newer reply', async () => {
+    chat([stash('a')])
+    await useAiStore.getState().sendMessage('something else')
+    await useAiStore.getState().approveToolCall('m', 'a')
+    expect(sent(1).at(-1)?.role).toBe('user')
+    expect(sent(1).map((m) => m.role)).toContain('tool')
+  })
+
+  it('stops the running request before starting another for an approved card', async () => {
+    const reply = held()
+    api.ai.sendToolAwareChatRequest.mockReturnValueOnce(reply.promise)
+    chat([stash('a')])
+    const asking = useAiStore.getState().sendMessage('a question')
+    await vi.waitFor(() => expect(api.ai.sendToolAwareChatRequest).toHaveBeenCalled())
+    await useAiStore.getState().approveToolCall('m', 'a')
+    expect(api.ai.abortChatRequest).toHaveBeenCalledTimes(1)
+    reply.resolve(answer('late'))
+    await asking
+  })
+
+  it('stays busy when a model list arrives before the answer', async () => {
+    const reply = held()
+    api.ai.sendToolAwareChatRequest.mockReturnValueOnce(reply.promise)
+    const asking = useAiStore.getState().sendMessage('a question')
+    await vi.waitFor(() => expect(api.ai.sendToolAwareChatRequest).toHaveBeenCalled())
+    await useAiStore.getState().loadModels()
+    expect(useAiStore.getState().models).toEqual(['m1'])
+    expect(useAiStore.getState().isBusy).toBe(true)
+    reply.resolve(answer('done'))
+    await asking
+    expect(useAiStore.getState().isBusy).toBe(false)
+  })
+
+  it('stays busy while an action approved during a model list still runs', async () => {
+    let list: (models: string[]) => void = () => undefined
+    let finish: () => void = () => undefined
+    api.ai.listModels.mockReturnValueOnce(new Promise<string[]>((resolve) => (list = resolve)))
+    api.git.stashPush.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+    chat([stash('a')])
+    const loading = useAiStore.getState().loadModels()
+    const running = useAiStore.getState().approveToolCall('m', 'a')
+    await vi.waitFor(() => expect(api.git.stashPush).toHaveBeenCalled())
+    list(['m1'])
+    await loading
+    expect(useAiStore.getState().isBusy).toBe(true)
+    finish()
+    await running
+    expect(useAiStore.getState().isBusy).toBe(false)
+  })
+
+  it('does not bring back a card approved between two retries', async () => {
+    const second = held()
+    chat([{ ...stash('a'), status: 'failed' }])
+    api.git.status.mockResolvedValueOnce(status('feature')).mockReturnValueOnce(second.promise)
+    const retry = useAiStore.getState().retryToolCall
+    const [first, late] = [retry('m', 'a'), retry('m', 'a')]
+    await first
+    await useAiStore.getState().approveToolCall('m', 'a')
+    second.resolve(status('feature'))
+    await late
+    expect(useAiStore.getState().messages.flatMap((m) => m.toolCalls ?? [])[0].status).toBe('completed')
+  })
+})
+
 describe('ignore_files', () => {
   it('stops tracking a file with a comma in its name', async () => {
     await executeToolCall(call('ignore_files', { patterns: 'data', untrack: 'data/x,config.json' }))
@@ -224,6 +309,14 @@ describe('a proposed fix', () => {
     await useAiStore.getState().proposeFix(finding)
     expect(useAiStore.getState().error).toContain('C:/a')
     expect(api.fs.readRepoFile).not.toHaveBeenCalled()
+  })
+
+  it('keeps the line endings of the file', async () => {
+    api.ai.sendChatRequest.mockResolvedValue({ content: JSON.stringify({ content: 'a\nB\nc\n' }), toolCalls: [], truncated: false })
+    const input = { finding, fileContent: 'a\r\nb\r\nc\r\n', language: 'pt-BR', config: {}, apiKey: 'k', requestId: 'r' } as never
+    const fix = await proposeFileFix(input)
+    expect(fix.content).toBe('a\r\nB\r\nc\r\n')
+    expect(fix.diff.match(/^[+-][^+-]/gm)).toHaveLength(2)
   })
 
   it('never takes half a file as the whole one', async () => {

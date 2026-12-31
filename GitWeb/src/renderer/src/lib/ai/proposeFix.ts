@@ -7,6 +7,7 @@ import {
   type AiLanguage
 } from '../../../../shared/aiPrompts'
 import { hasMaskedContent, sendChatRequest, wholeContent } from './providers'
+import { usesCrlf, withLineEndings } from '../lineEndings'
 import { unifiedPreview } from '../../../../shared/patch'
 import type { ResolvedAiConfig } from '../../../../shared/ai'
 
@@ -43,8 +44,7 @@ export async function proposeFileFix(input: {
   if (hasMaskedContent(parsed.content)) {
     throw new Error(proposeFixMaskedContentError(input.language))
   }
-  return {
-    content: parsed.content,
-    diff: unifiedPreview(input.finding.path, input.fileContent, parsed.content)
-  }
+  // Models answer with \n: written as it comes, every line of a CRLF file would change.
+  const content = withLineEndings(parsed.content, usesCrlf(input.fileContent))
+  return { content, diff: unifiedPreview(input.finding.path, input.fileContent, content) }
 }

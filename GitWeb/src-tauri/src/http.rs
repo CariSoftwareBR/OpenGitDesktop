@@ -182,7 +182,9 @@ pub fn describe_network_error(text: &str, url: &str) -> AppError {
 }
 
 async fn send_once(request: &Request, url: &str, keep_last_bytes: Option<usize>, max_body_bytes: usize) -> AppResult<Response> {
-    let network = |err: reqwest::Error| describe_network_error(&chain(&err), url);
+    // Without the URL: its query may be signed, and its words (a repository named
+    // "certificate") would be read as the cause. The message names the host.
+    let network = |err: reqwest::Error| describe_network_error(&chain(&err.without_url()), url);
     let mut builder = client().request(request.method.clone(), url);
     for (name, value) in &request.headers {
         if let (Ok(name), Ok(value)) = (HeaderName::try_from(name.as_str()), HeaderValue::try_from(value.as_str())) {

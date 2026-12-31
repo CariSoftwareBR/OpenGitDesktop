@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { changedLineNumbers, splitPatchByFile, unifiedPreview } from '../src/shared/patch'
+import { changedLineNumbers, extractHunkPatch, parseFileDiff, splitPatchByFile, unifiedPreview } from '../src/shared/patch'
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -43,6 +43,36 @@ describe('unifiedPreview', () => {
     writeFileSync(join(repo, 'fix.patch'), `${patch}\n`)
     // Throws on a corrupt or non-applying patch.
     git(repo, 'apply', '--check', 'fix.patch')
+  })
+})
+
+describe('extractHunkPatch', () => {
+  it('unstages one hunk of a renamed file and keeps the rename', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'ogd-rename-'))
+    try {
+      git(repo, 'init', '-q', '-b', 'main')
+      git(repo, 'config', 'core.autocrlf', 'false')
+      const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`)
+      writeFileSync(join(repo, 'velho nome.txt'), `${lines.join('\n')}\n`)
+      git(repo, 'add', '-A')
+      git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'a')
+      git(repo, 'mv', 'velho nome.txt', 'ação nova.txt')
+      lines[1] = 'FIRST'
+      lines[37] = 'SECOND'
+      writeFileSync(join(repo, 'ação nova.txt'), `${lines.join('\n')}\n`)
+      git(repo, 'add', '-A')
+      const diff = execFileSync('git', ['diff', '--cached', '-M', '-U3'], { cwd: repo, encoding: 'utf8' })
+      const parsed = parseFileDiff(diff)!
+      expect(parsed.hunks).toHaveLength(2)
+      writeFileSync(join(repo, 'hunk.patch'), extractHunkPatch(parsed, 0))
+      git(repo, 'apply', '--cached', '-R', 'hunk.patch')
+      const after = git(repo, 'diff', '--cached', '-M', '-U0')
+      expect(after).toContain('rename from')
+      expect(after).toContain('+SECOND')
+      expect(after).not.toContain('+FIRST')
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
   })
 })
 

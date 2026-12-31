@@ -157,16 +157,23 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
   ): Promise<boolean> {
     const where = currentRemote()
     if (!where || get().isSaving) return false
+    // Another repository opened meanwhile: only a failure is shown there, naming the one it came from.
+    const left = (): boolean => currentRemote()?.key !== where.key
     set({ isSaving: true })
     usePullRequestStore.setState({ error: null, successMessage: null })
     try {
       await action(where)
-      usePullRequestStore.setState({ successMessage: success })
     } catch (err) {
-      usePullRequestStore.setState({ error: describeError(err) })
+      const message = describeError(err)
+      usePullRequestStore.setState({ error: left() ? `${where.owner}/${where.repo}: ${message}` : message })
       set({ isSaving: false })
       return false
     }
+    if (left()) {
+      set({ isSaving: false })
+      return true
+    }
+    usePullRequestStore.setState({ successMessage: success })
     // Still saving until the refresh lands: a second click meanwhile would send the write again.
     try {
       await after()
@@ -204,6 +211,9 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
       const where = currentRemote()
       if (!where) return
       if (get().sessionKey !== where.key) {
+        // Answers still on their way are about the previous repository.
+        jobsGeneration++
+        logGeneration++
         set({ sessionKey: where.key, runs: [], total: 0, page: 1, loadError: null, ...NO_SELECTION, workflows: null, workflowsError: null, selectedWorkflowPath: null })
       }
       const { filter, branchOnly, page } = get()
@@ -308,6 +318,7 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
       const cwd = useRepoStore.getState().currentRepoPath
       if (!where) return
       const generation = ++workflowsGeneration
+      const current = (): boolean => generation === workflowsGeneration && currentRemote()?.key === where.key
       set({ workflowsLoading: true })
       try {
         const [remote, files] = await Promise.all([
@@ -316,9 +327,9 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
           cwd ? window.api.git.listFiles(cwd, WORKFLOWS_DIR).catch(() => [] as string[]) : Promise.resolve([] as string[])
         ])
         const localPaths = files.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/i.test(f))
-        if (generation === workflowsGeneration) set({ workflows: mergeWorkflows(remote, localPaths), workflowsError: null })
+        if (current()) set({ workflows: mergeWorkflows(remote, localPaths), workflowsError: null })
       } catch (err) {
-        if (generation === workflowsGeneration) set({ workflowsError: describeError(err) })
+        if (current()) set({ workflowsError: describeError(err) })
       } finally {
         if (generation === workflowsGeneration) set({ workflowsLoading: false })
       }

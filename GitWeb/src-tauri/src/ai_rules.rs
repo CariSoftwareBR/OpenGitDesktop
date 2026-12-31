@@ -90,7 +90,7 @@ async fn assert_allowed(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<
 /// `github`: the GitHub of a host, which the tests answer for.
 pub async fn check(ctx: &Ctx, channel: &str, args: &Args<'_>, github: impl FnOnce(&str) -> GitHub) -> AppResult<()> {
     let dir = ctx.user_data.clone();
-    let settings = blocking(move || settings::get_settings(&dir)).await;
+    let settings = blocking(move || settings::load_settings(&dir)).await?;
     let patterns = settings.get("aiProtectedBranches").map(settings::sanitize_branch_list).unwrap_or_default();
     if patterns.is_empty() {
         return Ok(());
@@ -98,8 +98,7 @@ pub async fn check(ctx: &Ctx, channel: &str, args: &Args<'_>, github: impl FnOnc
 
     let mut touched: Vec<String> = Vec::new();
     match channel {
-        "git:forcePush" => touched.extend(pushed_branches(&cwd_arg(args, 0)?).await?),
-        "git:push" => {
+        "git:push" | "git:forcePush" => {
             touched.extend(pushed_branches(&cwd_arg(args, 0)?).await?);
             touched.extend(args.get::<Option<String>>(1)?);
         }
@@ -186,7 +185,7 @@ mod tests {
             ("git:merge", json!(["feature", cwd])),
             ("git:revertCommit", json!(["abc", cwd])),
             ("git:push", json!([cwd])),
-            ("git:forcePush", json!([cwd])),
+            ("git:forcePush", json!([cwd, "feature"])),
             ("github:publishRepository", json!([cwd, {}])),
         ]
     }

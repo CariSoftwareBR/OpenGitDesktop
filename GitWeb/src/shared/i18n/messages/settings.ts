@@ -67,7 +67,8 @@ const ptBR = {
       unknownOwner: 'Não deu para identificar a conta pelo remoto',
       targetExists: 'Já existe uma pasta com esse nome no destino',
       ownerFolderIsRepo: 'A pasta da conta é outro repositório',
-      hasWorktrees: 'Tem worktrees ligadas, que parariam de funcionar'
+      hasWorktrees: 'Tem worktrees ligadas, que parariam de funcionar',
+      sharedObjects: 'Compartilha objetos do Git com outro repositório, e um deles pararia de funcionar'
     },
     safetyNote:
       'Commits, branches e arquivos não são alterados, só a pasta muda. Feche editores e terminais abertos nessas pastas. Atalhos e scripts de fora do app que usem o caminho antigo precisarão ser atualizados.',
@@ -382,7 +383,8 @@ const en: M = {
       unknownOwner: 'Could not tell the account from the remote',
       targetExists: 'A folder with this name already exists at the destination',
       ownerFolderIsRepo: 'The account folder is another repository',
-      hasWorktrees: 'Has linked worktrees, which would stop working'
+      hasWorktrees: 'Has linked worktrees, which would stop working',
+      sharedObjects: 'Shares Git objects with another repository, and one of them would stop working'
     },
     safetyNote:
       'Commits, branches and files are not changed; only the folder does. Close editors and terminals open in these folders. Shortcuts and scripts outside the app that use the old path will need updating.',
@@ -695,7 +697,8 @@ const es: M = {
       unknownOwner: 'No se pudo identificar la cuenta por el remoto',
       targetExists: 'Ya existe una carpeta con ese nombre en el destino',
       ownerFolderIsRepo: 'La carpeta de la cuenta es otro repositorio',
-      hasWorktrees: 'Tiene worktrees vinculados, que dejarían de funcionar'
+      hasWorktrees: 'Tiene worktrees vinculados, que dejarían de funcionar',
+      sharedObjects: 'Comparte objetos de Git con otro repositorio, y uno de ellos dejaría de funcionar'
     },
     safetyNote:
       'Los commits, ramas y archivos no se modifican, solo cambia la carpeta. Cierra los editores y terminales abiertos en esas carpetas. Los accesos directos y scripts fuera de la app que usen la ruta antigua deberán actualizarse.',

@@ -143,10 +143,17 @@ export function splitPatchByFile(patch: string): { path: string; diff: string }[
   return files
 }
 
+/** One hunk of a renamed file changes the file under its new name; the rename itself stays as it is. */
+function withoutRename(preamble: string[]): string[] {
+  const renamed = preamble.find((line) => line.startsWith('+++ '))
+  if (!renamed || !preamble.some((line) => line.startsWith('rename from '))) return preamble
+  return [renamed.replace(/^\+\+\+ ("?)[^/]+\//, '--- $1a/'), renamed]
+}
+
 export function extractHunkPatch(file: ParsedFileDiff, hunkIndex: number): string {
   const hunk = file.hunks[hunkIndex]
   if (!hunk) return ''
-  const preamble = ensureDiffPreamble(file)
+  const preamble = withoutRename(ensureDiffPreamble(file))
   return `${preamble.join('\n')}\n${hunk.header}\n${hunk.lines.join('\n')}\n`
 }
 

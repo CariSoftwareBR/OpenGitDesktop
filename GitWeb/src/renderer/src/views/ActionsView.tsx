@@ -517,11 +517,19 @@ function ActionsPanel({ remote, user }: { remote: RemoteInfo; user: GitHubUser }
     useRepoStore.setState({
       leaveViewGuard: (leave) => {
         if (!dirtyRef.current) return false
-        setPendingLeave(() => leave)
+        // Still unsaved until this view is really gone: leaving can fail.
+        setPendingLeave(() => () => {
+          dirtyRef.current = true
+          leave()
+        })
         return true
       }
     })
-    return () => useRepoStore.setState({ leaveViewGuard: null })
+    return () => {
+      // Nothing left to lose here: a guard put back later must not hold a view that is gone.
+      dirtyRef.current = false
+      useRepoStore.setState({ leaveViewGuard: null })
+    }
   }, [editing])
 
   // A workflow list from before the mode was opened in this session is refreshed on mount.

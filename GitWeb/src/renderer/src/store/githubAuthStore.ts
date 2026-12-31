@@ -103,11 +103,14 @@ export const useGithubAuthStore = create<GithubAuthStoreState>((set, get) => ({
       }))
       return null
     } catch (err) {
-      // A failed start has no flow of its own to mark; a failed poll only its own.
-      if (get().deviceFlow?.flowId !== flowId) return null
-      set((state) => ({
-        deviceFlow: state.deviceFlow ? { ...state.deviceFlow, status: 'error', errorMessage: describeError(err) } : null
-      }))
+      const failed = { status: 'error' as const, errorMessage: describeError(err) }
+      const { deviceFlow } = get()
+      if (flowId === null) {
+        // Never started: there is no code to show, only why. A newer flow keeps its own.
+        if (!deviceFlow) set({ deviceFlow: { host, flowId: '', userCode: '', verificationUri: '', ...failed } })
+      } else if (deviceFlow?.flowId === flowId) {
+        set({ deviceFlow: { ...deviceFlow, ...failed } })
+      }
       return null
     }
   },

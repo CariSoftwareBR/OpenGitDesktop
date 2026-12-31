@@ -543,6 +543,10 @@ pub async fn pull(ctx: &Ctx, cwd: &Path) -> AppResult<GitResult> {
 // for the life of the process (failures are not, so a repository checked while
 // offline can still resolve later).
 static DEFAULT_BRANCHES: Cache<String> = LazyLock::new(Default::default);
+/// The remote branches known when the remote answered without naming a default
+/// one (an empty repository, a --single-branch clone): asked again once they
+/// change, not on every check.
+static NO_DEFAULT_BRANCH: Cache<String> = LazyLock::new(Default::default);
 
 async fn read_origin_head(cwd: &Path) -> AppResult<Option<String>> {
     let result = read(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd).await?;
@@ -573,11 +577,19 @@ pub async fn resolve_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<Option<S
 
     let mut name = read_origin_head(cwd).await?;
     if name.is_none() {
-        // Asks the remote and writes refs/remotes/origin/HEAD, so at most one
-        // network round-trip per repository per process.
-        let env = origin_auth_env(ctx, cwd).await?;
-        run(&["remote", "set-head", "origin", "--auto"], cwd, GitOptions::env(env)).await?;
-        name = read_origin_head(cwd).await?;
+        let known = read(&["for-each-ref", "--format=%(refname)", "refs/remotes/origin"], cwd).await?.stdout;
+        let asked = locked(&NO_DEFAULT_BRANCH).get(&key) == Some(&known);
+        if !asked {
+            // Asks the remote and writes refs/remotes/origin/HEAD, so at most one
+            // network round-trip per repository per process.
+            let env = origin_auth_env(ctx, cwd).await?;
+            let answer = run(&["remote", "set-head", "origin", "--auto"], cwd, GitOptions::env(env)).await?;
+            name = read_origin_head(cwd).await?;
+            // 128 is a remote that could not be reached: worth asking again.
+            if name.is_none() && answer.exit_code == Some(1) {
+                locked(&NO_DEFAULT_BRANCH).insert(key.clone(), known);
+            }
+        }
     }
     if name.is_none() {
         for candidate in ["main", "master"] {
@@ -1267,10 +1279,29 @@ pub async fn get_branch_delete_check(ctx: &Ctx, cwd: &Path, name: &str) -> AppRe
 /// Deletes a local branch the user confirmed after seeing its delete check.
 /// -D, because the check (not git's HEAD-relative -d) is what decided; the
 /// tip guard makes sure what gets deleted is what the dialog described.
-pub async fn delete_checked_branch(cwd: &Path, name: &str, expected_tip: &str) -> AppResult<()> {
+/// `merged`: `expected_tip` is the commit a pull request merged, and a branch
+/// that is only behind it holds nothing else.
+pub async fn delete_checked_branch(ctx: &Ctx, cwd: &Path, name: &str, expected_tip: &str, merged: bool) -> AppResult<()> {
     assert_not_option(name, msg!("git.optionLabel.branchName"))?;
-    check(delete_branch_at_tip(cwd, name, expected_tip).await?, &["branch", "-D", name])?;
+    let behind = if merged { tip_behind(ctx, cwd, name, expected_tip).await? } else { None };
+    check(delete_branch_at_tip(cwd, name, behind.as_deref().unwrap_or(expected_tip)).await?, &["branch", "-D", name])?;
     Ok(())
+}
+
+/// The branch's tip when `commit` already has all of it. A commit made on
+/// GitHub ("Update branch") may not be here yet: it is fetched.
+async fn tip_behind(ctx: &Ctx, cwd: &Path, name: &str, commit: &str) -> AppResult<Option<String>> {
+    assert_not_option(commit, msg!("git.labels.commitRef"))?;
+    if !read(&["rev-parse", "--verify", "--quiet", &format!("{commit}^{{commit}}")], cwd).await?.ok() {
+        let env = origin_auth_env(ctx, cwd).await?;
+        let _turn = lock(cwd).await;
+        let args = ["fetch", "--no-tags", "origin", commit];
+        check(exec(&args, cwd, GitOptions::env(env)).await?, &args)?;
+    }
+    let reference = format!("refs/heads/{name}");
+    let tip = read(&["rev-parse", "--verify", "--quiet", &reference], cwd).await?;
+    let behind = tip.ok() && read(&["merge-base", "--is-ancestor", tip.stdout.trim(), commit], cwd).await?.ok();
+    Ok(behind.then(|| tip.stdout.trim().to_string()))
 }
 
 /// `branch -D` only while the branch still points at `expected_tip` (a full or
@@ -1453,12 +1484,13 @@ async fn upstream_was_local_tip(cwd: &Path) -> AppResult<bool> {
     if !upstream.ok() || !head.ok() {
         return Ok(false);
     }
-    let reflog = exec(&["reflog", "show", "--format=%H", "-n", "200", head.stdout.trim(), "--"], cwd, GitOptions::default()).await?;
-    if !reflog.ok() {
-        return Ok(false);
-    }
-    let tip = upstream.stdout.trim();
-    Ok(reflog.stdout.split('\n').any(|line| line == tip))
+    was_tip_of(cwd, head.stdout.trim(), upstream.stdout.trim()).await
+}
+
+/// Whether the reflog of `branch_ref` (a full ref) has `commit` as one of its tips.
+async fn was_tip_of(cwd: &Path, branch_ref: &str, commit: &str) -> AppResult<bool> {
+    let reflog = exec(&["reflog", "show", "--format=%H", "-n", "200", branch_ref, "--"], cwd, GitOptions::default()).await?;
+    Ok(reflog.ok() && reflog.stdout.split('\n').any(|line| line == commit))
 }
 
 /// The caller holds the repository's queue.
@@ -1540,17 +1572,36 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
     Ok(())
 }
 
-/// Publishes a locally rewritten branch over its upstream. --force-with-lease
-/// refuses if the remote moved since our last fetch, so it can only overwrite
-/// the commits the user themselves replaced, never someone else's new work.
-pub async fn force_push_branch(ctx: &Ctx, cwd: &Path) -> AppResult<()> {
+/// Publishes a locally rewritten `branch`, whichever one is checked out now.
+/// It can only overwrite the commits the user themselves replaced, never
+/// someone else's new work: what the remote has must have been this branch's
+/// own tip once, which a teammate's commit never was (not even one that an
+/// editor fetched meanwhile), and the lease names that very commit.
+pub async fn force_push_branch(ctx: &Ctx, cwd: &Path, branch: &str) -> AppResult<()> {
     let env = origin_auth_env(ctx, cwd).await?;
-    // Deliberately no fetch here: the lease compares the remote against our
-    // origin/<branch> as of the push that detected the rewrite. Fetching first
-    // would move that ref to whatever the remote has now, and the "lease"
-    // would then happily overwrite a teammate's commit pushed meanwhile.
-    let args = ["push", "--force-with-lease"];
-    check(run(&args, cwd, GitOptions::env(env)).await?, &args)?;
+    let _turn = lock(cwd).await;
+    let local_ref = format!("refs/heads/{branch}");
+    let target = exec(&["for-each-ref", "--format=%(push)%00%(push:remotename)%00%(upstream:remotename)", &local_ref], cwd, GitOptions::default()).await?;
+    let target: Vec<&str> = target.stdout.trim_end().split('\0').collect();
+    let [tracking, remote, upstream_remote] = target[..] else { bail!(msg!("git.notALocalBranch", branch)) };
+    let folder = format!("refs/remotes/{remote}/");
+    // Pushing to another remote than the one it pulls from (remote.pushDefault),
+    // git uses the branch's own name, but leaves %(push) empty.
+    let elsewhere = tracking.is_empty() && ![remote, upstream_remote].contains(&"") && remote != upstream_remote;
+    let tracking = if elsewhere { format!("{folder}{branch}") } else { tracking.to_string() };
+    let Some(name) = tracking.strip_prefix(&folder) else { bail!(msg!("git.noPushTarget", branch)) };
+    let tip = exec(&["rev-parse", "--verify", "--quiet", &tracking], cwd, GitOptions::default()).await?;
+    if !tip.ok() || !was_tip_of(cwd, &local_ref, tip.stdout.trim()).await? {
+        bail!(msg!("git.leaseRejected"));
+    }
+    let lease = format!("--force-with-lease=refs/heads/{name}:{}", tip.stdout.trim());
+    let refspec = format!("{local_ref}:refs/heads/{name}");
+    let args = ["push", lease.as_str(), remote, refspec.as_str()];
+    let result = exec(&args, cwd, GitOptions::env(env)).await?;
+    if !result.ok() && result.stderr.contains("(stale info)") {
+        bail!(msg!("git.leaseRejected"));
+    }
+    check(result, &args)?;
     Ok(())
 }
 
@@ -2133,7 +2184,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
             let set_upstream: Option<bool> = args.get(2)?;
             json(push_branch(ctx, &cwd_arg(args, 0)?, &branch.unwrap_or_default(), set_upstream.unwrap_or(false)).await?)?
         }
-        "git:forcePush" => json(force_push_branch(ctx, &cwd_arg(args, 0)?).await?)?,
+        "git:forcePush" => json(force_push_branch(ctx, &cwd_arg(args, 0)?, &args.get::<String>(1)?).await?)?,
         "git:repoUpdateStatus" => {
             let options: Option<UpdateStatusOptions> = args.get(1)?;
             let fetch = options.unwrap_or_default().fetch.unwrap_or(false);
@@ -2150,7 +2201,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
             json(delete_integrated_branches(ctx, &cwd_arg(args, 0)?, &args.get::<Vec<String>>(1)?, base.as_deref()).await?)?
         }
         "git:branchDeleteCheck" => json(get_branch_delete_check(ctx, &cwd_arg(args, 0)?, &args.get::<String>(1)?).await?)?,
-        "git:deleteCheckedBranch" => json(delete_checked_branch(&cwd_arg(args, 0)?, &args.get::<String>(1)?, &args.get::<String>(2)?).await?)?,
+        "git:deleteCheckedBranch" => json(delete_checked_branch(ctx, &cwd_arg(args, 0)?, &args.get::<String>(1)?, &args.get::<String>(2)?, args.get(3)?).await?)?,
         "identity:getOverview" => {
             let cwd: Option<String> = args.get(0)?;
             json(get_identity_overview(ctx, cwd.as_deref().filter(|c| !c.is_empty()).map(Path::new)).await?)?
@@ -2231,6 +2282,90 @@ mod tests {
         git(&other, &["pull", "-q", "origin", "main"]);
         git(&other, &["branch", "-q", "--set-upstream-to=origin/main"]);
         Remotes { root, remote, local, other }
+    }
+
+    /// `local` on `feat`, whose published commit was amended.
+    fn rewritten_feat(r: &Remotes) {
+        git(&r.local, &["switch", "-q", "-c", "feat"]);
+        commit_file(&r.local, "x.txt", "x\n", "mine");
+        git(&r.local, &["push", "-q", "-u", "origin", "feat"]);
+        git(&r.local, &["commit", "-q", "--amend", "-m", "mine v2"]);
+    }
+
+    fn subjects(cwd: &Path, branch: &str) -> String {
+        git(cwd, &["log", "--format=%s", branch]).replace('\n', ",")
+    }
+
+    #[tokio::test]
+    async fn a_force_push_replaces_only_the_named_branch_even_with_another_checked_out() {
+        let r = remotes();
+        rewritten_feat(&r);
+        commit_file(&r.other, "m.txt", "m\n", "MAIN WORK");
+        git(&r.other, &["push", "-q", "origin", "main"]);
+        git(&r.local, &["fetch", "-q"]);
+        git(&r.local, &["switch", "-q", "main"]);
+
+        force_push_branch(&test_ctx(&r.root), &r.local, "feat").await.unwrap();
+        assert_eq!(subjects(&r.remote, "feat"), "mine v2,base");
+        assert_eq!(subjects(&r.remote, "main"), "MAIN WORK,base");
+    }
+
+    #[tokio::test]
+    async fn a_force_push_goes_to_the_push_remote_when_the_branch_pulls_from_another() {
+        let r = remotes();
+        let fork = r.root.0.join("fork.git");
+        git(&r.root.0, &["clone", "-q", "--bare", s(&r.remote), s(&fork)]);
+        git(&r.local, &["remote", "add", "fork", s(&fork)]);
+        git(&r.local, &["config", "remote.pushDefault", "fork"]);
+        git(&r.local, &["switch", "-q", "-c", "feat"]);
+        commit_file(&r.local, "x.txt", "x\n", "mine");
+        git(&r.local, &["push", "-q", "fork", "feat"]);
+        git(&r.local, &["push", "-q", "-u", "origin", "feat"]);
+        git(&r.local, &["commit", "-q", "--amend", "-m", "mine v2"]);
+        force_push_branch(&test_ctx(&r.root), &r.local, "feat").await.unwrap();
+        assert_eq!((subjects(&fork, "feat"), subjects(&r.remote, "feat")), ("mine v2,base".into(), "mine,base".into()));
+    }
+
+    #[tokio::test]
+    async fn a_merged_branch_that_is_only_behind_the_merged_commit_is_deleted() {
+        let r = remotes();
+        rewritten_feat(&r);
+        git(&r.local, &["push", "-q", "--force", "origin", "feat"]);
+        git(&r.local, &["switch", "-q", "main"]);
+        // "Update branch" on GitHub: a commit this clone never fetched.
+        git(&r.other, &["fetch", "-q"]);
+        git(&r.other, &["switch", "-q", "feat"]);
+        commit_file(&r.other, "y.txt", "y\n", "theirs");
+        git(&r.other, &["push", "-q", "origin", "feat"]);
+        let merged = git(&r.other, &["rev-parse", "HEAD"]);
+        let ctx = test_ctx(&r.root);
+
+        git(&r.local, &["branch", "-q", "ahead", "feat"]);
+        git(&r.local, &["switch", "-q", "ahead"]);
+        commit_file(&r.local, "z.txt", "z\n", "only here");
+        git(&r.local, &["switch", "-q", "main"]);
+        assert!(delete_checked_branch(&ctx, &r.local, "ahead", &merged, true).await.is_err());
+        assert!(delete_checked_branch(&ctx, &r.local, "feat", &merged, false).await.is_err());
+        delete_checked_branch(&ctx, &r.local, "feat", &merged, true).await.unwrap();
+        assert_eq!(git(&r.local, &["branch", "--list", "feat"]), "");
+    }
+
+    #[tokio::test]
+    async fn a_force_push_never_replaces_a_teammates_commit_fetched_or_not() {
+        for fetched in [false, true] {
+            let r = remotes();
+            rewritten_feat(&r);
+            git(&r.other, &["fetch", "-q"]);
+            git(&r.other, &["switch", "-q", "feat"]);
+            commit_file(&r.other, "t.txt", "t\n", "TEAMMATE");
+            git(&r.other, &["push", "-q", "origin", "feat"]);
+            if fetched {
+                git(&r.local, &["fetch", "-q"]);
+            }
+            let refused = force_push_branch(&test_ctx(&r.root), &r.local, "feat").await.unwrap_err();
+            assert_eq!(refused, AppError::from(msg!("git.leaseRejected")), "fetched: {fetched}");
+            assert_eq!(subjects(&r.remote, "feat"), "TEAMMATE,mine,base");
+        }
     }
 
     #[tokio::test]
@@ -2895,11 +3030,11 @@ mod tests {
         commit_file(cwd, "late.txt", "late\n", "late work");
         git(cwd, &["checkout", "-q", "main"]);
 
-        assert!(delete_checked_branch(cwd, "pending", &checked.branch.tip).await.is_err());
+        assert!(delete_checked_branch(&ctx, cwd, "pending", &checked.branch.tip, false).await.is_err());
         assert_ne!(git(cwd, &["branch", "--list", "pending"]), "");
 
         let fresh = get_branch_delete_check(&ctx, cwd, "pending").await.unwrap();
-        delete_checked_branch(cwd, "pending", &fresh.branch.tip).await.unwrap();
+        delete_checked_branch(&ctx, cwd, "pending", &fresh.branch.tip, false).await.unwrap();
         assert_eq!(git(cwd, &["branch", "--list", "pending"]), "");
     }
 
@@ -3387,5 +3522,29 @@ mod tests {
         git(cwd, &["checkout", "-q", "main"]);
         git(cwd, &["cherry-pick", &work]);
         assert_eq!(find_equivalent(cwd, "main", &BaseScans::default(), "feature", 2).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_remote_without_a_default_branch_is_asked_once_until_its_branches_change() {
+        let root = TempDir::new("no-default");
+        let (remote, local) = (root.0.join("r.git"), root.0.join("l"));
+        git(&root.0, &["init", "-q", "--bare", "-b", "trunk", s(&remote)]);
+        fs::create_dir(&local).unwrap();
+        init_repo(&local);
+        commit_file(&local, "a.txt", "a\n", "a");
+        git(&local, &["remote", "add", "origin", s(&remote)]);
+        let ctx = test_ctx(&root);
+        assert_eq!(resolve_default_branch(&ctx, &local).await.unwrap(), None);
+        assert!(locked(&NO_DEFAULT_BRANCH).contains_key(&queue_key(&local)));
+        git(&local, &["push", "-q", "origin", "HEAD:trunk"]);
+        assert_eq!(resolve_default_branch(&ctx, &local).await.unwrap().as_deref(), Some("trunk"));
+
+        // Unreachable is not an answer: asked again next time.
+        let gone = root.0.join("g");
+        fs::create_dir(&gone).unwrap();
+        init_repo(&gone);
+        git(&gone, &["remote", "add", "origin", s(&root.0.join("nowhere.git"))]);
+        assert_eq!(resolve_default_branch(&ctx, &gone).await.unwrap(), None);
+        assert!(!locked(&NO_DEFAULT_BRANCH).contains_key(&queue_key(&gone)));
     }
 }

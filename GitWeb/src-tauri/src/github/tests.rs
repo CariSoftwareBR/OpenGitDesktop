@@ -482,7 +482,7 @@ async fn removal_uses_its_own_endpoints_and_the_username_cannot_aim_elsewhere() 
 
 #[test]
 fn github_logins_take_users_organizations_and_apps_only() {
-    assert!(issues::is_github_login("octocat") && issues::is_github_login("Cari-Software") && issues::is_github_login("dependabot[bot]"));
+    assert!(issues::is_github_login("octocat") && issues::is_github_login("Cari-Software") && issues::is_github_login("dependabot[bot]") && issues::is_github_login("octocat_acme"));
     assert!(!issues::is_github_login("octocat repo:other/x") && !issues::is_github_login("-octocat") && !issues::is_github_login(""));
 }
 
@@ -1117,11 +1117,15 @@ async fn pull_requests_and_notifications_are_read_past_the_first_page() {
     let pull = |number: u64| with(pr(), json!({ "number": number }));
     let api = paged_api(move |seen| match query_param(&seen.path, "page").as_deref() {
         None => (ok(Value::Array((1..=100).map(pull).collect())), Some("/repos/o/r/pulls?state=open&per_page=100&page=2".into())),
-        _ => (ok(json!([pull(101)])), None),
+        Some("2") => (ok(json!([pull(101)])), None),
+        _ => (ok(json!([])), None),
     });
     let prs = pulls::list_pull_requests(&api.gh, "o", "r", None, None).await.unwrap();
     assert_eq!((prs.len(), prs[100].number), (101, 101));
-    assert_eq!(api.urls(), ["/repos/o/r/pulls?state=open&per_page=100", "/repos/o/r/pulls?state=open&per_page=100&page=2"]);
+    let mut urls = api.urls();
+    urls.sort();
+    let page = |n: u8| format!("/repos/o/r/pulls?state=open&per_page=100&page={n}");
+    assert_eq!(urls, ["/repos/o/r/pulls?state=open&per_page=100".to_string(), page(2), page(3), page(4)]);
 
     let notification = |id: u64| json!({ "id": id.to_string(), "reason": "mention", "updated_at": "", "subject": { "title": "t", "type": "Issue", "url": null }, "repository": { "full_name": "o/r", "html_url": "h" } });
     let api = paged_api(move |seen| match query_param(&seen.path, "page").as_deref() {
@@ -1208,6 +1212,50 @@ async fn the_device_flow_can_be_cancelled_and_is_only_for_github_com() {
     assert_eq!(api.token(), None);
 }
 
+/// A flow whose polls are answered by `poll` (their number, from 0), and whose account is read by `account` (its number too).
+async fn device_sign_in(poll: impl Fn(usize) -> Answer + Send + 'static, account: impl Fn(usize) -> Answer + Send + 'static, cancel_after_ms: Option<u64>) -> (Value, Option<String>) {
+    let (polls, reads) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+    let api = signed_out(move |seen| match seen.path.as_str() {
+        "/login/device/code" => ok(json!({ "device_code": "dc", "user_code": "C", "verification_uri": "u", "expires_in": 900, "interval": 0.05 })),
+        "/login/oauth/access_token" => poll(polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst)),
+        _ => account(reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst)),
+    });
+    let base = api.gh.rest_base().unwrap();
+    let start = device_flow::start_device_flow("github.com", &base).await.unwrap();
+    if let Some(after) = cancel_after_ms {
+        let flow_id = start.flow_id.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+            device_flow::cancel_device_flow(&flow_id);
+        });
+    }
+    let dir = api.dir.0.clone();
+    let result = device_flow::poll_device_flow(&start.flow_id, &base, |host| GitHub::at(&base, &dir, host)).await;
+    (to_json(result), api.token())
+}
+
+#[tokio::test]
+async fn the_device_flow_outlives_a_failed_poll_but_not_a_github_that_stays_down() {
+    let token = || ok(json!({ "access_token": "oauth-token" }));
+    let (result, stored) = device_sign_in(move |n| if n < 2 { (502, Some(json!({}))) } else { token() }, |_| ok(json!({ "login": "ana" })), None).await;
+    assert_eq!((&result["status"], stored.as_deref()), (&json!("success"), Some("oauth-token")));
+    let (result, _) = device_sign_in(|_| (502, Some(json!({}))), |_| ok(json!({ "login": "ana" })), None).await;
+    assert_eq!(result["errorMessage"], to_json(msg!("github.deviceFlowPollFailed", 502, "{}")));
+    // The code is spent once the token came: a bad moment of the account's address must not lose it.
+    let (result, stored) = device_sign_in(move |_| token(), |n| if n < 2 { (502, Some(json!({}))) } else { ok(json!({ "login": "ana" })) }, None).await;
+    assert_eq!((&result["status"], stored.as_deref()), (&json!("success"), Some("oauth-token")));
+}
+
+#[tokio::test]
+async fn a_sign_in_closed_while_the_account_is_read_stores_no_token() {
+    let slow_account = |_| {
+        std::thread::sleep(Duration::from_millis(600));
+        ok(json!({ "login": "ana" }))
+    };
+    let (result, stored) = device_sign_in(|_| ok(json!({ "access_token": "oauth-token" })), slow_account, Some(350)).await;
+    assert_eq!((result, stored), (json!({ "status": "cancelled" }), None));
+}
+
 #[test]
 fn the_oauth_app_info_names_the_scopes_and_where_to_revoke() {
     let info = to_json(device_flow::get_oauth_app_info());
@@ -1231,4 +1279,23 @@ async fn the_assistant_cannot_merge_a_pull_request_into_a_protected_branch() {
     assert_eq!(ask("feature", vec![("/pulls/84", ok(pr()))]).await, Ok(()));
     // Without knowing the base, the merge does not go ahead.
     assert!(ask("main", vec![]).await.is_err());
+}
+
+#[tokio::test]
+async fn same_named_jobs_of_two_workflows_are_two_checks() {
+    let job = |id: u64, suite: u64, conclusion: &str, at: &str| {
+        with(check_run(id, conclusion), json!({ "name": "build", "started_at": at, "app": { "slug": "github-actions" }, "check_suite": { "id": suite } }))
+    };
+    // Workflow 7 ran twice (push, pull_request): its newest passed. Workflow 8 failed before that.
+    let runs = [job(1, 11, "failure", "2026-12-10T00:00:01Z"), job(2, 12, "success", "2026-12-10T00:00:03Z"), job(3, 13, "failure", "2026-12-10T00:00:02Z")];
+    let api = api(issue_routes(vec![
+        ("/repos/acme/site/commits/main/check-runs", json!({ "total_count": 3, "check_runs": runs })),
+        ("/repos/acme/site/commits/main/status", json!({ "sha": "abc", "total_count": 0, "statuses": [] })),
+        ("/repos/acme/site/actions/runs", json!({ "total_count": 3, "workflow_runs": [
+            { "check_suite_id": 11, "workflow_id": 7 }, { "check_suite_id": 12, "workflow_id": 7 }, { "check_suite_id": 13, "workflow_id": 8 }
+        ] })),
+    ]));
+    let report = actions::get_ci_failures(&api.gh, "acme", "site", "main").await.unwrap();
+    assert_eq!(report.failures.len(), 1);
+    assert!(api.urls().iter().any(|url| url.contains("/check-runs/3") || url.contains("/jobs/3")), "{:?}", api.urls());
 }

@@ -630,7 +630,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
     if (!forking) onClose()
   }
 
-  useFocusTrap(panelRef, open, { onEscape: requestClose, initialFocusRef: activeTabRef })
+  useFocusTrap(panelRef, open && !loginModalOpen, { onEscape: requestClose, initialFocusRef: activeTabRef })
 
   const baseFolders = useMemo(
     () =>

@@ -1,4 +1,4 @@
-import { Children, isValidElement, useState, type ReactNode } from 'react'
+import { Children, isValidElement, memo, useMemo, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, Info, Loader2 } from 'lucide-react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -209,7 +209,8 @@ function markdownComponents(
   }
 }
 
-function MarkdownBlock({
+// Parsed once per text: a chat or a comment thread re-renders on every key typed next to it.
+const MarkdownBlock = memo(function MarkdownBlock({
   text,
   isInvestigationResult = false,
   enableDescriptionHelp = false,
@@ -223,16 +224,21 @@ function MarkdownBlock({
   images?: boolean
 }): JSX.Element {
   const ui = useAiUi()
+  // New component types would make React rebuild the whole text, closing what the reader had open in it.
+  const components = useMemo(
+    () => markdownComponents(isInvestigationResult, enableDescriptionHelp, ui.bugDescriptionHeading, images),
+    [isInvestigationResult, enableDescriptionHelp, ui.bugDescriptionHeading, images]
+  )
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       rehypePlugins={icons ? [rehypeRaw, rehypeSanitize, rehypeGitinIcons] : [rehypeRaw, rehypeSanitize]}
-      components={markdownComponents(isInvestigationResult, enableDescriptionHelp, ui.bugDescriptionHeading, images)}
+      components={components}
     >
       {text}
     </ReactMarkdown>
   )
-}
+})
 
 /**
  * icons: draw Gitin's icon codes and emojis (lib/gitinIcons) — only in its own replies, not in text others wrote.

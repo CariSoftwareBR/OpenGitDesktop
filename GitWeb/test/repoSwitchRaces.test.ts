@@ -163,6 +163,33 @@ describe('commitChanges with commit-and-push', () => {
   })
 })
 
+describe('an action that ends after another repository was opened', () => {
+  it('leaves what is on screen alone and names the repository that failed', async () => {
+    const slow = deferred<void>()
+    commit.mockReturnValueOnce(slow.promise)
+    useRepoStore.setState({ currentRepoPath: '/work/A', status: repoStatus('main', 'origin/main') })
+    const committing = useRepoStore.getState().commitChanges('x', '')
+    await vi.waitFor(() => expect(commit).toHaveBeenCalled())
+    await useRepoStore.getState().openRepository('/work/B')
+    useRepoStore.setState({ selectedFile: { path: 'b.txt', staged: false, conflicted: false } as never, diffText: 'diff of B', isBusy: true })
+    slow.reject(new Error('hook refused'))
+    expect(await committing).toBe(false)
+    const now = useRepoStore.getState()
+    expect([now.selectedFile?.path, now.diffText, now.isBusy]).toEqual(['b.txt', 'diff of B', true])
+    expect(now.error).toBe('A: hook refused')
+  })
+
+  it('says the commit was made when only the push failed', async () => {
+    useAppSettingsStore.setState({ settings: { commitAndPush: true } as never })
+    useRepoStore.setState({ currentRepoPath: '/work/A', status: repoStatus('main', 'origin/main') })
+    commit.mockResolvedValue(undefined)
+    push.mockRejectedValue(new Error('offline'))
+    expect(await useRepoStore.getState().commitChanges('x', '')).toBe(true)
+    expect(useRepoStore.getState().error).toContain('offline')
+    expect(useRepoStore.getState().isBusy).toBe(false)
+  })
+})
+
 describe('refreshLog', () => {
   it('keeps the newest request when an older one answers last', async () => {
     useRepoStore.setState({ currentRepoPath: '/repo' })

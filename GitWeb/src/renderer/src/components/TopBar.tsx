@@ -213,7 +213,7 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
                     disabled={repo.missing}
                     onClick={() => {
                       setOpen(false)
-                      if (!isCurrent) leaveView(() => void openRepository(repo.path))
+                      if (!isCurrent) leaveView(() => openRepository(repo.path))
                     }}
                   >
                     <span className={`truncate ${isCurrent ? 'font-semibold' : ''} ${repo.missing ? 'opacity-50' : ''}`}>{repo.name}</span>
@@ -263,7 +263,8 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
   useClickOutside([ref, menuRef], close)
   useMenuKeyboard(menuRef, open, close)
 
-  const currentBranch = branches.find((b) => b.isCurrent)?.name ?? status?.branch ?? '—'
+  const { detachedHead } = useT().tools
+  const currentBranch = branches.find((b) => b.isCurrent)?.name ?? (status ? (status.branch ?? detachedHead) : '—')
   const query = filter.trim().toLowerCase()
   const visibleLocal = query ? branches.filter((b) => b.name.toLowerCase().includes(query)) : branches
   const visibleRemote = query ? remoteBranches.filter((b) => b.toLowerCase().includes(query)) : remoteBranches

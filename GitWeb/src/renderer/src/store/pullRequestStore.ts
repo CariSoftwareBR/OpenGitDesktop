@@ -33,6 +33,11 @@ interface PullRequestStoreState {
   successMessage: string | null
   /** The PR merged from this screen, for the follow-up actions (switch to base, delete branch). */
   lastMerged: { number: number; headRef: string; baseRef: string; headSha: string; fromFork: boolean } | null
+  /** Comments being written, by pull request: the field is open on the ones that have an entry. */
+  drafts: Partial<Record<number, string>>
+  /** What was typed in a review or a line comment that was not published, offered again in the same place. */
+  unsentReview: { number: number; body: string } | null
+  unsentLineComment: { number: number; path: string; line: number; body: string } | null
 
   detectRemote: () => Promise<void>
   /**
@@ -57,6 +62,8 @@ interface PullRequestStoreState {
   selectPullRequest: (number: number, known?: PullRequest) => Promise<void>
   clearPullRequestDetail: () => void
   selectPullRequestFile: (filename: string) => void
+  /** `text` undefined closes the field. */
+  setDraft: (number: number, text: string | undefined) => void
   /** False when it was not published, so the caller keeps the text. */
   addComment: (body: string) => Promise<boolean>
   addLineComment: (path: string, line: number, body: string) => Promise<void>
@@ -122,6 +129,9 @@ export function pullRequestForBranch(
 }
 let selectPullRequestGeneration = 0
 
+/** Text written on the pull requests of a repository or account that is no longer on screen. */
+const NOTHING_WRITTEN = { drafts: {}, unsentReview: null, unsentLineComment: null }
+
 // The screen shows the files of the head it was opened with: commits pushed
 // since would be approved or merged unseen. Loads them and lets the user look.
 async function reloadMovedHead(
@@ -132,7 +142,7 @@ async function reloadMovedHead(
   const generation = detectRemoteGeneration
   await get().refreshPullRequests()
   if (generation !== detectRemoteGeneration) return
-  await get().selectPullRequest(fresh.number, fresh)
+  if (get().detail?.pr.number === fresh.number) await get().selectPullRequest(fresh.number, fresh)
   if (generation === detectRemoteGeneration) set({ error: getT().stores.prHeadMoved(fresh.number) })
 }
 
@@ -154,7 +164,13 @@ async function reportActionFailure(
   if (generation !== detectRemoteGeneration) return
   const fresh = get().pullRequests.find((p) => p.number === pr.number)
   const stillValid = !!fresh && fresh.state === pr.state
-  set(stillValid ? { error: message } : { error: message, detail: null })
+  set({ error: message, detail: stillValid ? get().detail : detailWithout(get, pr.number) })
+}
+
+/** The detail on screen, or null when it is that pull request's: another one may have been opened meanwhile. */
+function detailWithout(get: () => PullRequestStoreState, number: number): PullRequestDetail | null {
+  const { detail } = get()
+  return detail?.pr.number === number ? null : detail
 }
 
 export const usePullRequestStore = create<PullRequestStoreState>((set, get) => ({
@@ -168,6 +184,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   error: null,
   successMessage: null,
   lastMerged: null,
+  ...NOTHING_WRITTEN,
 
   detectRemote: async () => {
     const generation = ++detectRemoteGeneration
@@ -185,7 +202,8 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       isBusy: false,
       isMerging: false,
       successMessage: null,
-      lastMerged: null
+      lastMerged: null,
+      ...NOTHING_WRITTEN
     })
     if (!repoPath) return
 
@@ -253,7 +271,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   logout: async () => {
     const { remote } = get()
     if (remote) await useGithubAuthStore.getState().logout(remote.host)
-    set({ user: null, pullRequests: [], detail: null })
+    set({ user: null, pullRequests: [], detail: null, ...NOTHING_WRITTEN })
   },
 
   reset: () => {
@@ -268,7 +286,8 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       isBusy: false,
       isMerging: false,
       successMessage: null,
-      lastMerged: null
+      lastMerged: null,
+      ...NOTHING_WRITTEN
     })
   },
 
@@ -312,7 +331,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       if (generation !== detectRemoteGeneration) return true
       await get().refreshPullRequests()
       if (generation !== detectRemoteGeneration) return true
-      if (get().error) return false
+      // A list that did not reload does not undo the PR that was created.
       // Land on what was just created instead of an empty "select a PR" pane.
       // The list can lag a moment behind the create, so the new PR is added
       // to it here when the refetch did not bring it yet.
@@ -384,6 +403,8 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     set({ detail: null })
   },
 
+  setDraft: (number, text) => set((state) => ({ drafts: { ...state.drafts, [number]: text } })),
+
   addComment: async (body: string) => {
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return false
@@ -424,6 +445,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return
     const generation = detectRemoteGeneration
+    let published = false
     set({ isBusy: true, error: null })
     try {
       const pr = detail.pr.headSha
@@ -439,6 +461,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         path,
         line
       )
+      published = true
       const listed = await window.api.github.listPullRequestComments(
         remote.host,
         remote.owner,
@@ -454,7 +477,12 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     } catch (err) {
       if (generation === detectRemoteGeneration) set({ error: describeError(err) })
     } finally {
-      if (generation === detectRemoteGeneration) set({ isBusy: false })
+      if (generation === detectRemoteGeneration) {
+        // Published: only its own text goes, not one still unsent on another line.
+        const kept = get().unsentLineComment
+        const same = kept?.number === detail.pr.number && kept.path === path && kept.line === line
+        set({ isBusy: false, unsentLineComment: published ? (same ? null : kept) : { number: detail.pr.number, path, line, body } })
+      }
     }
   },
 
@@ -469,7 +497,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       const pr = await ensurePullRequestStillOpen(remote, detail.pr)
       if (pr.headSha !== detail.pr.headSha) {
         if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, pr)
-        return false
+        return published
       }
       await window.api.github.submitPullRequestReview(
         remote.host,
@@ -497,7 +525,11 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     } catch (err) {
       await reportActionFailure(get, set, detail.pr, err, generation)
     } finally {
-      if (generation === detectRemoteGeneration) set({ isBusy: false })
+      if (generation === detectRemoteGeneration) {
+        const kept = get().unsentReview
+        const left = kept?.number === detail.pr.number ? null : kept
+        set({ isBusy: false, ...(event === 'REQUEST_CHANGES' && { unsentReview: published ? left : { number: detail.pr.number, body } }) })
+      }
     }
     return published
   },
@@ -530,7 +562,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       await get().refreshPullRequests()
       if (generation !== detectRemoteGeneration) return
       set({
-        detail: null,
+        detail: detailWithout(get, number),
         successMessage: getT().stores.prMerged(number, prTitle),
         lastMerged: {
           number,
@@ -563,7 +595,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       // Same feedback a merge gets — otherwise the PR just vanishes from the
       // filtered list with no sign that anything happened.
       set({
-        detail: null,
+        detail: detailWithout(get, detail.pr.number),
         successMessage:
           state === 'closed'
             ? getT().stores.prClosed(detail.pr.number, detail.pr.title)

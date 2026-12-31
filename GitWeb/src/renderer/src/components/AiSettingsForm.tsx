@@ -16,6 +16,7 @@ import {
   type SamplingProfile
 } from '../../../shared/ai'
 import { credentialKey, useAiStore } from '../store/aiStore'
+import { formatAiError } from '../lib/ai/errors'
 import { modelChoices } from '../lib/ai/modelChoices'
 import { apiProviderOptions, providerName } from '../lib/ai/providerOptions'
 import { AiChoiceTile } from './settings/ChoicePickers'
@@ -279,7 +280,8 @@ function AiSettingsForm(): JSX.Element | null {
   const t = useT().aiSettings
 
   const [draft, setDraft] = useState<AiSettings | null>(settings)
-  const [apiKeyDraft, setApiKeyDraft] = useState('')
+  // null until this provider's key is read or typed: Save leaves the stored one alone.
+  const [apiKeyDraft, setApiKeyDraft] = useState<string | null>(null)
   const [savedFlash, setSavedFlash] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -309,7 +311,16 @@ function AiSettingsForm(): JSX.Element | null {
     if (!activeProvider) return
     // A result from the previous provider would be read as this one's.
     useAiStore.setState({ testResult: null })
-    window.api.secrets.get(credentialKey(activeProvider)).then((key) => setApiKeyDraft(key ?? ''))
+    // oxlint-disable-next-line react/set-state-in-effect -- the previous provider's key must not stay in the field
+    setApiKeyDraft(null)
+    let alive = true
+    window.api.secrets
+      .get(credentialKey(activeProvider))
+      .then((key) => alive && setApiKeyDraft((typed) => typed ?? key ?? ''))
+      .catch((err: unknown) => alive && useAiStore.setState({ testResult: { ok: false, message: formatAiError(err) } }))
+    return () => {
+      alive = false
+    }
   }, [activeProvider])
 
   if (!draft) return null
@@ -341,7 +352,7 @@ function AiSettingsForm(): JSX.Element | null {
 
   async function handleSave(): Promise<void> {
     if (!draft) return
-    if (!isHarnessProvider(draft.activeProvider)) await window.api.secrets.save(credentialKey(draft.activeProvider), apiKeyDraft)
+    if (!isHarnessProvider(draft.activeProvider) && apiKeyDraft !== null) await window.api.secrets.save(credentialKey(draft.activeProvider), apiKeyDraft)
     await saveSettings(draft)
     // saveSettings applies the floor; show the value that was really saved.
     setDraft((d) => (d ? { ...d, maxDiffChars: normalizeMaxDiffChars(d.maxDiffChars) } : d))
@@ -367,7 +378,9 @@ function AiSettingsForm(): JSX.Element | null {
   const activeProviderConfig = draft.providers[draft.activeProvider]
   const activeHarness = isHarnessProvider(draft.activeProvider) ? draft.activeProvider : null
   const detectedHarness = harnesses?.find((h) => h.id === activeHarness)
-  const modelOptions = modelChoices(models, activeProviderConfig.model, activeHarness !== null).map((m) => ({
+  // The list was read for the saved provider: another one picked here has its own.
+  const listedModels = draft.activeProvider === settings?.activeProvider ? models : []
+  const modelOptions = modelChoices(listedModels, activeProviderConfig.model, activeHarness !== null).map((m) => ({
     value: m,
     label: m || t.harnessDefaultModel
   }))
@@ -449,7 +462,7 @@ function AiSettingsForm(): JSX.Element | null {
                 <input
                   type="password"
                   aria-describedby={apiKeyHintId}
-                  value={apiKeyDraft}
+                  value={apiKeyDraft ?? ''}
                   onChange={(e) => setApiKeyDraft(e.target.value)}
                   placeholder="sk-…"
                   className="field pr-8"

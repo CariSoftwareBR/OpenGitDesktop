@@ -211,7 +211,7 @@ pub async fn get_ci_failures(gh: &GitHub, owner: &str, repo: &str, reference: &s
         Err(err) => (ApiCombinedStatus::default(), Some(err.error.to_value())),
     };
     let (items, total) = checks;
-    let latest = latest_check_runs(&items);
+    let latest = latest_check_runs(gh, &base, &token, &items).await;
     let failed_runs: Vec<&ApiCheckRun> = latest.iter().filter(|r| r.status == "completed" && is_failed(r.conclusion.as_deref())).collect();
     let mut failures =
         futures_util::future::join_all(failed_runs.iter().enumerate().map(|(i, run)| describe_failed_run(gh, owner, repo, run, &token, i < MAX_FAILURE_DETAILS))).await;

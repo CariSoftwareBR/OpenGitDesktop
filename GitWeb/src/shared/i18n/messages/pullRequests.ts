@@ -29,6 +29,8 @@ const ptBR = {
   newBranchRequired: 'Informe um nome para a nova branch.',
   noDiff: 'Não há diferenças para gerar um título e descrição.',
   defaultCommitMessage: 'Atualização',
+  wizardBranchChanged: (head: string, current: string) =>
+    `Esta PR é da branch ${head}, mas a branch atual agora é ${current}. Volte para ${head} e tente de novo.`,
   wizardNeedsForcePush: (branch: string) =>
     `O histórico de ${branch} foi reescrito e o push precisa ser forçado. Responda à pergunta de forçar o push e tente de novo.`,
 
@@ -197,6 +199,8 @@ const en: M = {
   newBranchRequired: 'Enter a name for the new branch.',
   noDiff: 'There are no differences to generate a title and description from.',
   defaultCommitMessage: 'Update',
+  wizardBranchChanged: (head, current) =>
+    `This PR is for the branch ${head}, but the current branch is now ${current}. Go back to ${head} and try again.`,
   wizardNeedsForcePush: (branch) =>
     `The history of ${branch} was rewritten and the push must be forced. Answer the force-push question and try again.`,
 
@@ -364,6 +368,8 @@ const es: M = {
   newBranchRequired: 'Indica un nombre para la nueva rama.',
   noDiff: 'No hay diferencias para generar un título y una descripción.',
   defaultCommitMessage: 'Actualización',
+  wizardBranchChanged: (head, current) =>
+    `Esta PR es de la rama ${head}, pero la rama actual ahora es ${current}. Vuelve a ${head} e inténtalo de nuevo.`,
   wizardNeedsForcePush: (branch) =>
     `El historial de ${branch} se reescribió y el push debe forzarse. Responde a la pregunta de forzar el push e inténtalo de nuevo.`,
 

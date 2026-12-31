@@ -36,7 +36,7 @@ const SCAN_DEPTH: usize = 4;
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Skipped {
     pub path: String,
-    #[cfg_attr(test, ts(type = "'noRemote' | 'unknownOwner' | 'targetExists' | 'ownerFolderIsRepo' | 'hasWorktrees'"))]
+    #[cfg_attr(test, ts(type = "'noRemote' | 'unknownOwner' | 'targetExists' | 'ownerFolderIsRepo' | 'hasWorktrees' | 'sharedObjects'"))]
     pub reason: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -172,17 +172,35 @@ fn has_module_worktrees(git_dir: &str) -> io::Result<bool> {
 /// .git/modules): walking the whole working tree took minutes on folders with
 /// large dependency trees.
 fn has_linked_worktrees(path: &str) -> io::Result<bool> {
-    let mut git_dir = paths::join(&[path, ".git"]);
-    // Gone since the scan, or a broken link: nothing there to link to, and one
-    // folder must not sink the whole plan.
-    let Ok(meta) = fs::metadata(&git_dir) else { return Ok(false) };
-    if !meta.is_dir() {
-        let content = fs::read_to_string(&git_dir)?;
-        let Some(target) = content.lines().find_map(|line| line.strip_prefix("gitdir:")) else { return Ok(false) };
-        git_dir = resolve(path, js::trim(target));
-    }
+    let Some(git_dir) = git_dir_of(path)? else { return Ok(false) };
     // The folder itself may be a linked checkout, with an absolute backlink.
     Ok(path_exists(&paths::join(&[&git_dir, "commondir"])) || has_worktree_registrations(&git_dir)? || has_module_worktrees(&git_dir)?)
+}
+
+fn git_dir_of(path: &str) -> io::Result<Option<String>> {
+    let git_dir = paths::join(&[path, ".git"]);
+    // Gone since the scan, or a broken link: nothing there to link to, and one
+    // folder must not sink the whole plan.
+    let Ok(meta) = fs::metadata(&git_dir) else { return Ok(None) };
+    if meta.is_dir() {
+        return Ok(Some(git_dir));
+    }
+    let content = fs::read_to_string(&git_dir)?;
+    Ok(content.lines().find_map(|line| line.strip_prefix("gitdir:")).map(|target| resolve(path, js::trim(target))))
+}
+
+/// The object folders `path` reads from besides its own (`git clone --shared`
+/// or `--reference`), and whether each is written relative to its own.
+fn borrowed_objects(path: &str) -> io::Result<Vec<(String, bool)>> {
+    let Some(git_dir) = git_dir_of(path)? else { return Ok(Vec::new()) };
+    let objects = paths::join(&[&git_dir, "objects"]);
+    let content = match fs::read(paths::join(&[&objects, "info", "alternates"])) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        content => content?,
+    };
+    let content = String::from_utf8_lossy(&content);
+    let lines = content.lines().filter(|line| !line.is_empty() && !line.starts_with('#'));
+    Ok(lines.map(|line| (resolve(&objects, line), !Path::new(line).is_absolute())).collect())
 }
 
 /// Folders above the target that are themselves repositories (the repository's own folder aside).
@@ -190,7 +208,7 @@ fn repositories_above_target(root: &str, plan: &RepoMove) -> Vec<String> {
     let mut found = Vec::new();
     let mut dir = dirname(&plan.to);
     while is_inside(root, &dir) {
-        if has_git_dir(&dir) && !same_path(&dir, &plan.from) {
+        if path_exists(&paths::join(&[&dir, ".git"])) && !same_path(&dir, &plan.from) {
             found.push(dir.clone());
         }
         dir = dirname(&dir);
@@ -252,6 +270,7 @@ pub async fn plan_reorganization(root_path: &str) -> AppResult<ReorganizePlan> {
     let remotes = join_all(found.iter().map(|path| async move { get_remote_url(Path::new(path), "origin", false).await.ok().flatten() })).await;
 
     let mut candidates = Vec::new();
+    let everyone = found.clone();
     for (path, remote) in found.into_iter().zip(remotes) {
         let Some(remote) = remote else {
             plan.skipped.push(Skipped { path, reason: "noRemote", target: None });
@@ -273,9 +292,25 @@ pub async fn plan_reorganization(root_path: &str) -> AppResult<ReorganizePlan> {
     candidates.sort_by(|a, b| js::locale_compare_variant(&a.to, &b.to));
     let (skipped, scheduled, blocked) = blocking(move || -> AppResult<_> {
         let (mut claimed, mut possible, mut skipped) = (HashSet::new(), Vec::new(), Vec::new());
+        let mut borrowed = Vec::new();
+        // Git writes the real address, whatever link the folder was reached through.
+        let real = |path: &str| fsops::fs_realpath(path.to_string()).unwrap_or_else(|_| path.to_string());
+        for path in &everyone {
+            // One that can't be read is broken for git too, and must not sink the whole plan.
+            let objects = borrowed_objects(path).unwrap_or_default();
+            borrowed.extend(objects.into_iter().map(|(objects, relative)| (path, real(&objects), relative)));
+        }
         for candidate in candidates {
+            // Another repository reads its objects by this path, or it reads another's by a path relative to here.
+            let from = real(&candidate.from);
+            let shared = borrowed.iter().any(|(by, objects, relative)| {
+                let inside = is_same_or_inside(&from, objects);
+                if same_path(by, &candidate.from) { *relative && !inside } else { inside }
+            });
             if has_linked_worktrees(&candidate.from)? {
                 skipped.push(Skipped { path: candidate.from, reason: "hasWorktrees", target: Some(candidate.to) });
+            } else if shared {
+                skipped.push(Skipped { path: candidate.from, reason: "sharedObjects", target: Some(candidate.to) });
             } else if claimed.contains(&path_key(&candidate.to)) || path_exists(&candidate.to) {
                 skipped.push(Skipped { path: candidate.from, reason: "targetExists", target: Some(candidate.to) });
             } else {
@@ -484,10 +519,15 @@ pub async fn apply_reorganization(ctx: &Ctx, root_path: &str, confirmed_moves: &
         }
     }
 
-    for planned in &plan.moves {
-        if !confirmed.contains(&path_key(&planned.from)) {
-            continue;
-        }
+    let moves: Vec<&RepoMove> = plan.moves.iter().filter(|planned| confirmed.contains(&path_key(&planned.from))).collect();
+    // All pictures before the first move: one that breaks another repository
+    // would otherwise make "broken" that one's picture of before. Without a
+    // picture, the check still confirms Git finds the repository where it went.
+    let mut pictures = Vec::new();
+    for planned in &moves {
+        pictures.push(snapshot(&planned.from).await.ok());
+    }
+    for (planned, before) in moves.into_iter().zip(pictures) {
         // Earlier moves may have failed: what looked clear in the plan may not be.
         let in_the_way = repositories_above_target(&plan.root, planned);
         if path_exists(&planned.to) {
@@ -500,9 +540,6 @@ pub async fn apply_reorganization(ctx: &Ctx, root_path: &str, confirmed_moves: &
             continue;
         }
         ctx.emit("repoOrganize:progress", Progress { from: &planned.from, state: "moving" });
-        // Without a picture of before, the check still confirms Git finds the
-        // repository where it went.
-        let before = snapshot(&planned.from).await.ok();
         match move_repository(planned, &plan.root).await {
             Err(MoveError::Stranded(location)) => fail(&mut result, planned, "stranded", Some(location)),
             Err(MoveError::Fs(err)) if is_lock_error(&err) => fail(&mut result, planned, "inUse", None),
@@ -1013,5 +1050,44 @@ mod tests {
         assert_eq!(result.applied.moved, [mv(&api, &root.join(&["acme", "api"]))]);
         assert!(result.recent_error.is_some());
         assert!(result.recent.repos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn leaves_a_repository_whose_objects_another_one_reads() {
+        let root = Root::new();
+        let lender = root.repo("lender", Some("https://github.com/acme/lender.git"));
+        let borrower = root.join(&["borrower"]);
+        git(Path::new(&root.path), &["clone", "-q", "--shared", &lender, &borrower]);
+        git(Path::new(&borrower), &["remote", "set-url", "origin", "https://github.com/acme/borrower.git"]);
+        let plan = plan_reorganization(&root.path).await.unwrap();
+        assert_eq!(reasons(&plan), [(lender.as_str(), "sharedObjects")]);
+        let (applied, _) = apply(&root, &plan.moves).await;
+        assert_eq!((applied.moved.len(), applied.suspect.len()), (1, 0));
+        git(Path::new(&applied.moved[0].to), &["log", "-1"]);
+    }
+
+    #[tokio::test]
+    async fn finds_borrowed_objects_through_a_link_and_past_a_broken_repository() {
+        let root = Root::new();
+        let (real, link) = (root.join(&["real"]), root.join(&["link"]));
+        fs::create_dir(&real).unwrap();
+        crate::testing::link_dir(Path::new(&real), Path::new(&link));
+        root.repo("real/lender", Some("https://github.com/acme/lender.git"));
+        git(Path::new(&link), &["clone", "-q", "--shared", "lender", "borrower"]);
+        let broken = root.repo("real/broken", None);
+        fs::write(paths::join(&[&broken, ".git", "objects", "info", "alternates"]), b"/caf\xe9/objects\n").unwrap();
+        let plan = plan_reorganization(&link).await.unwrap();
+        assert!(reasons(&plan).contains(&(paths::join(&[&link, "lender"]).as_str(), "sharedObjects")), "{:?}", reasons(&plan));
+    }
+
+    #[tokio::test]
+    async fn never_moves_into_a_worktree_that_has_the_name_of_the_account() {
+        let root = Root::new();
+        let main = root.repo("main", None);
+        git(Path::new(&main), &["worktree", "add", "-q", "-b", "side", &root.join(&["acme"])]);
+        root.repo("site", Some("https://github.com/acme/site.git"));
+        let plan = plan_reorganization(&root.path).await.unwrap();
+        assert!(plan.moves.is_empty());
+        assert!(reasons(&plan).iter().any(|(_, reason)| *reason == "ownerFolderIsRepo"));
     }
 }

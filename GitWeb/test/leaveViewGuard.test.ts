@@ -22,4 +22,20 @@ describe('leaving a view with unsaved work', () => {
     expect(useRepoStore.getState().view).toBe('history')
     expect(useRepoStore.getState().leaveViewGuard).toBeNull()
   })
+
+  it('is asked by every way out, and asks again when nothing opened', async () => {
+    const guard = vi.fn(() => true)
+    const openRepository = vi.fn(async () => undefined)
+    useRepoStore.setState({ view: 'actions', currentRepoPath: '/A', logPath: null, log: [{ hash: 'abc' }] as never, leaveViewGuard: guard, openRepository })
+    await useRepoStore.getState().openWorktree('/B')
+    await useRepoStore.getState().focusCommitInHistory('abc')
+    expect(guard).toHaveBeenCalledTimes(2)
+    expect(openRepository).not.toHaveBeenCalled()
+    expect(useRepoStore.getState().view).toBe('actions')
+
+    guard.mockReturnValue(false)
+    await useRepoStore.getState().openWorktree('/B')
+    expect(openRepository).toHaveBeenCalledWith('/B')
+    await vi.waitFor(() => expect(useRepoStore.getState().leaveViewGuard).toBe(guard))
+  })
 })

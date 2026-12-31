@@ -107,6 +107,8 @@ function Combobox({
   function handleKeyDown(e: React.KeyboardEvent): void {
     if (e.key === 'Escape') {
       e.preventDefault()
+      // Only the list closes: a dialog around it also listens for Escape (useFocusTrap).
+      e.stopPropagation()
       setOpen(false)
       triggerRef.current?.focus()
       return

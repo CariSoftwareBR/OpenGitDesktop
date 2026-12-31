@@ -179,14 +179,27 @@ impl DeviceFlowPollResult {
     }
 }
 
-async fn poll_once(origin: &str, device_code: &str, cancel: &CancellationToken) -> AppResult<Value> {
+/// Polls without an answer in a row (offline, GitHub's 5xx) before giving up:
+/// the code on screen stays good meanwhile.
+const MAX_FAILED_POLLS: u32 = 5;
+
+struct PollFailure {
+    error: AppError,
+    /// Another poll may well work.
+    transient: bool,
+}
+
+async fn poll_once(origin: &str, device_code: &str, cancel: &CancellationToken) -> Result<Value, PollFailure> {
     let body = json!({ "client_id": client_id(), "device_code": device_code, "grant_type": "urn:ietf:params:oauth:grant-type:device_code" });
-    let response = http::fetch(json_request(format!("{origin}/login/oauth/access_token"), body), Options { cancel: Some(cancel.clone()), ..Default::default() }).await?;
+    let response = http::fetch(json_request(format!("{origin}/login/oauth/access_token"), body), Options { cancel: Some(cancel.clone()), ..Default::default() })
+        .await
+        .map_err(|error| PollFailure { error, transient: true })?;
     if !response.ok() {
         let text = response.text();
-        return Err(msg!("github.deviceFlowPollFailed", response.status.as_u16(), js::head(&text, 200)).into());
+        let error = msg!("github.deviceFlowPollFailed", response.status.as_u16(), js::head(&text, 200)).into();
+        return Err(PollFailure { error, transient: response.status.is_server_error() });
     }
-    response.json()
+    response.json().map_err(|error| PollFailure { error, transient: false })
 }
 
 /// Polls until the flow reaches a terminal state (success, expired, denied,
@@ -208,15 +221,45 @@ pub async fn poll_device_flow(flow_id: &str, origin: &str, github: impl FnOnce(&
 
 async fn poll_until_done(flow: &PendingFlow, origin: &str, gh: &GitHub) -> AppResult<DeviceFlowPollResult> {
     let mut interval = flow.interval;
+    let mut failed_polls = 0;
     while flow.expires_at.is_some_and(|at| Instant::now() < at) {
         let wait = Duration::from_secs_f64(if interval > 0.0 { interval } else { 0.0 });
         tokio::select! {
             _ = flow.cancel.cancelled() => return Err(msg!("network.cancelled").into()),
             _ = tokio::time::sleep(wait) => {}
         }
-        let result = poll_once(origin, &flow.device_code, &flow.cancel).await?;
+        let result = match poll_once(origin, &flow.device_code, &flow.cancel).await {
+            Ok(result) => result,
+            Err(failure) => {
+                failed_polls += 1;
+                if !failure.transient || failed_polls >= MAX_FAILED_POLLS {
+                    return Err(failure.error);
+                }
+                continue;
+            }
+        };
+        failed_polls = 0;
         if let Some(token) = result.get("access_token").filter(|t| js::truthy(Some(t))).map(js::string) {
-            let user = fetch_user(gh, &token).await?;
+            // The code is spent by now: giving up on one bad answer would mean signing in all over again.
+            let user = loop {
+                match fetch_user(gh, &token).await {
+                    Ok(user) => break user,
+                    Err(err) => {
+                        failed_polls += 1;
+                        if (err.status != 0 && err.status < 500) || failed_polls >= MAX_FAILED_POLLS {
+                            return Err(err.into());
+                        }
+                    }
+                }
+                tokio::select! {
+                    _ = flow.cancel.cancelled() => return Err(msg!("network.cancelled").into()),
+                    _ = tokio::time::sleep(wait) => {}
+                }
+            };
+            // Closed meanwhile: the UI shows nobody signed in, so nobody is.
+            if flow.cancel.is_cancelled() {
+                return Err(msg!("network.cancelled").into());
+            }
             gh.save_token(&token).await?;
             return Ok(DeviceFlowPollResult { status: "success", user: Some(user), error_message: None });
         }

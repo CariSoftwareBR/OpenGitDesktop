@@ -9,4 +9,4 @@ rootIsRepository: boolean,
 /**
  * In the order they have to run.
  */
-moves: Array<RepoMove>, alreadyOrganized: number, skipped: Array<{ path: string, reason: 'noRemote' | 'unknownOwner' | 'targetExists' | 'ownerFolderIsRepo' | 'hasWorktrees', target?: string, }>, };
+moves: Array<RepoMove>, alreadyOrganized: number, skipped: Array<{ path: string, reason: 'noRemote' | 'unknownOwner' | 'targetExists' | 'ownerFolderIsRepo' | 'hasWorktrees' | 'sharedObjects', target?: string, }>, };

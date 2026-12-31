@@ -75,12 +75,53 @@ describe('another repository opened while an action runs', () => {
     expect(repo().forcePushPrompt).toBeNull()
   })
 
+  it('forces the push of the branch the question was about', async () => {
+    git.forcePush = vi.fn(async () => undefined)
+    useRepoStore.setState({ status: status('b-main'), forcePushPrompt: { branch: 'feat' } })
+    await repo().forcePush()
+    expect(git.forcePush).toHaveBeenCalledWith('/A', 'feat')
+  })
+
   it('never receives the merge', async () => {
     git.merge = vi.fn()
     git.checkoutRemoteBranch = vi.fn()
     await openAnotherDuring(git, 'fetch', (d) => d.resolve(undefined), () => repo().integrateBaseIntoBranch('feat', 'main'))
     expect(git.checkoutRemoteBranch).not.toHaveBeenCalled()
     expect(git.merge).not.toHaveBeenCalled()
+  })
+
+  it('hears only of a failure, with the name of where it happened', async () => {
+    const boom = (d: { reject: (e: Error) => void }): void => d.reject(new Error('boom'))
+    const actions: [string, () => Promise<unknown>][] = [
+      ['stage', () => repo().stagePaths(['f'])],
+      ['unstage', () => repo().unstagePaths(['f'])],
+      ['createTag', () => repo().createTag('t', 'x')],
+      ['pushTag', () => repo().pushTag('t')],
+      ['stashPush', () => repo().stashAndSwitch()],
+      ['pruneWorktrees', () => repo().pruneWorktreesAndSwitch('z')],
+      ['runLocalRebase', () => repo().runLocalRebase([], 'x')],
+      ['fetch', () => repo().integrateBaseIntoBranch('f', 'main')],
+      ['diff', () => repo().applyHunk('f', 0, 'stage')]
+    ]
+    for (const [name, action] of actions) {
+      useRepoStore.setState({ currentRepoPath: '/A', error: null, switchBlocked: { from: 'a', target: 'z', remote: false, files: [] } })
+      // /B is busy with something of its own by the time the action ends.
+      await openAnotherDuring(git, name, (d) => { useRepoStore.setState({ isBusy: true }); boom(d) }, action)
+      expect(repo().error, name).toBe('A: boom')
+      expect(repo().isBusy, name).toBe(true)
+    }
+  })
+
+  it('keeps its own commit on screen and its own fetch time', async () => {
+    const selectedCommit = { hash: 'bbb', files: [], selectedPath: null } as never
+    for (const [name, action] of [
+      ['runLocalRebase', () => repo().runLocalRebase([], 'x')],
+      ['fetch', () => repo().integrateBaseIntoBranch('f', 'main')]
+    ] as [string, () => Promise<unknown>][]) {
+      useRepoStore.setState({ currentRepoPath: '/A' })
+      await openAnotherDuring(git, name, (d) => { useRepoStore.setState({ selectedCommit, lastFetchedAt: null }); d.resolve({ commitCount: 1 }) }, action)
+      expect(repo(), name).toMatchObject({ selectedCommit, lastFetchedAt: null })
+    }
   })
 
   it('does not offer to delete the branch merged in the previous one', async () => {
@@ -140,6 +181,31 @@ describe('a pull request on screen', () => {
   })
 })
 
+describe('a review text that was not published', () => {
+  it('stays until that same text goes out', async () => {
+    const offline = vi.fn(async () => Promise.reject(new Error('offline')))
+    show(pr())
+    github.addPullRequestReviewComment = offline
+    await prs().addLineComment('a.ts', 10, 'long text')
+    github.addPullRequestReviewComment = vi.fn(async () => ({ id: 1 }))
+    await prs().addLineComment('a.ts', 20, 'other')
+    expect(prs().unsentLineComment).toEqual({ number: 1, path: 'a.ts', line: 10, body: 'long text' })
+    await prs().addLineComment('a.ts', 10, 'long text')
+    expect(prs().unsentLineComment).toBeNull()
+
+    github.getPullRequest = vi.fn(async (_h, _o, _r, number) => pr({ number }))
+    github.submitPullRequestReview = offline
+    await prs().submitReview('REQUEST_CHANGES', 'review of 1')
+    github.submitPullRequestReview = vi.fn(async () => undefined)
+    show(pr({ number: 2 }))
+    await prs().submitReview('REQUEST_CHANGES', 'review of 2')
+    expect(prs().unsentReview).toEqual({ number: 1, body: 'review of 1' })
+    show(pr())
+    await prs().submitReview('REQUEST_CHANGES', 'review of 1')
+    expect(prs().unsentReview).toBeNull()
+  })
+})
+
 describe('resolving a conflict', () => {
   it('refuses when the file changed since it was shown', async () => {
     fs.readRepoFile = vi.fn(async () => 'edited in another program')
@@ -161,6 +227,29 @@ describe('leaving a view with unsaved work', () => {
     expect(leave).not.toHaveBeenCalled()
     agree()
     expect(leave).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('unsaved work on screen when an action ends', () => {
+  it('is asked about before the view changes', async () => {
+    const guard = vi.fn(() => true)
+    const conflicted = status('f', { entries: [{ path: 'a', index: 'U', worktree: 'U' }] })
+    git.status = vi.fn(async () => conflicted)
+    git.merge = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }))
+    git.revertCommit = vi.fn(async () => ({ exitCode: 1, stdout: '', stderr: '' }))
+    useRepoStore.setState({ status: conflicted, view: 'actions', leaveViewGuard: guard })
+    await repo().integrateBaseIntoBranch('f', 'main')
+    await repo().revertCommit('abc')
+    expect(guard).toHaveBeenCalledTimes(2)
+    expect(repo().view).toBe('actions')
+  })
+
+  it('does not hide that the clone was left without its original', async () => {
+    git.clone = vi.fn(async () => ({ status: 'ok' }))
+    git.addUpstreamRemote = vi.fn(async () => Promise.reject(new Error('no upstream')))
+    useRepoStore.setState({ view: 'actions', leaveViewGuard: () => true })
+    expect(await repo().cloneRepository('u', '/C', { upstreamUrl: 'x' })).toBe('ok')
+    expect(repo().error).toContain('no upstream')
   })
 })
 

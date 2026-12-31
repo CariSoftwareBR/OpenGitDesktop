@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -158,6 +158,7 @@ pub struct RunOptions<'a> {
 // After a timeout kill: how long to wait for the process to exit before
 // giving up on it (a helper that outlives the kill can hold the pipes).
 const KILL_GRACE: Duration = Duration::from_secs(10);
+const PIPES_GRACE: Duration = Duration::from_secs(2);
 
 /// How many bytes at the end of `bytes` start a character that is not all
 /// there yet. Looked for at the end alone: an invalid byte earlier on (a
@@ -170,10 +171,18 @@ fn split_character_len(bytes: &[u8]) -> usize {
         .unwrap_or(0)
 }
 
-/// Reads a pipe to the end as UTF-8, holding back a character split between
-/// two reads so it is not turned into two replacement characters.
-async fn pump(mut source: impl AsyncRead + Unpin, on_chunk: Option<ChunkFn>) -> String {
-    let mut text = String::new();
+/// Reads a pipe to the end into `text` as UTF-8, holding back a character
+/// split between two reads so it is not turned into two replacement
+/// characters. Once nobody holds `text` it only drains, so whoever still
+/// writes there is not cut off.
+async fn pump(mut source: impl AsyncRead + Unpin, on_chunk: Option<ChunkFn>, text: Weak<Mutex<String>>) {
+    let keep = |chunk: &str| {
+        let Some(text) = text.upgrade() else { return };
+        if let Some(on_chunk) = &on_chunk {
+            on_chunk(chunk);
+        }
+        text.lock().unwrap_or_else(|p| p.into_inner()).push_str(chunk);
+    };
     let mut buffer = vec![0u8; 64 * 1024];
     let mut pending: Vec<u8> = Vec::new();
     loop {
@@ -185,22 +194,13 @@ async fn pump(mut source: impl AsyncRead + Unpin, on_chunk: Option<ChunkFn>) -> 
         let complete = pending.len() - split_character_len(&pending);
         if complete > 0 {
             let rest = pending.split_off(complete);
-            let chunk = String::from_utf8_lossy(&pending).into_owned();
-            if let Some(on_chunk) = &on_chunk {
-                on_chunk(&chunk);
-            }
-            text.push_str(&chunk);
+            keep(&String::from_utf8_lossy(&pending));
             pending = rest;
         }
     }
     if !pending.is_empty() {
-        let chunk = String::from_utf8_lossy(&pending).into_owned();
-        if let Some(on_chunk) = &on_chunk {
-            on_chunk(&chunk);
-        }
-        text.push_str(&chunk);
+        keep(&String::from_utf8_lossy(&pending));
     }
-    text
 }
 
 /// Runs `program` to the end and returns what it wrote. A non-zero exit is
@@ -239,14 +239,16 @@ pub async fn run(program: &str, args: &[String], options: RunOptions<'_>) -> Res
             drop(pipe);
         })
     });
-    let stdout_task = tokio::spawn(pump(child.stdout.take().expect("piped stdout"), options.on_stdout));
-    let stderr_task = tokio::spawn(pump(child.stderr.take().expect("piped stderr"), options.on_stderr));
+    let (stdout, stderr) = (Arc::new(Mutex::new(String::new())), Arc::new(Mutex::new(String::new())));
+    let stdout_task = tokio::spawn(pump(child.stdout.take().expect("piped stdout"), options.on_stdout, Arc::downgrade(&stdout)));
+    let stderr_task = tokio::spawn(pump(child.stderr.take().expect("piped stderr"), options.on_stderr, Arc::downgrade(&stderr)));
 
     let finished = async {
         let status = child.wait().await;
-        let stdout = stdout_task.await.unwrap_or_default();
-        let stderr = stderr_task.await.unwrap_or_default();
-        (status, stdout, stderr)
+        // What the program wrote is already in the pipes; they stay open while a
+        // process it left behind (a hook's background job) holds them.
+        let _ = tokio::time::timeout(PIPES_GRACE, async { tokio::join!(stdout_task, stderr_task) }).await;
+        status
     };
     tokio::pin!(finished);
 
@@ -268,9 +270,10 @@ pub async fn run(program: &str, args: &[String], options: RunOptions<'_>) -> Res
     if let Some(task) = stdin_task {
         task.abort();
     }
-    let (status, stdout, stderr) = result.ok_or(RunError::TimedOut)?;
+    let status = result.ok_or(RunError::TimedOut)?;
     let exit_code = status.ok().and_then(|status| status.code());
-    Ok(Output { stdout, stderr, exit_code })
+    let take = |text: Arc<Mutex<String>>| std::mem::take(&mut *text.lock().unwrap_or_else(|p| p.into_inner()));
+    Ok(Output { stdout: take(stdout), stderr: take(stderr), exit_code })
 }
 
 #[cfg(test)]
@@ -335,5 +338,15 @@ mod tests {
         let result = run(&program, &args, RunOptions { timeout: Some(Duration::from_millis(300)), ..Default::default() }).await;
         assert!(matches!(result, Err(RunError::TimedOut)));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn does_not_wait_for_what_the_program_left_running() {
+        // Git runs hooks through sh, which holds the pipes for its background jobs.
+        let args: Vec<String> = ["-c", "alias.leave=!echo done; sleep 12 &", "leave"].map(String::from).into();
+        let started = std::time::Instant::now();
+        let output = run("git", &args, RunOptions::default()).await.unwrap();
+        assert_eq!((output.stdout.trim(), output.exit_code), ("done", Some(0)));
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
     }
 }
