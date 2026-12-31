@@ -328,6 +328,24 @@ const DIRECT: &str = "/repos/o/r/collaborators?affiliation=direct&per_page=100";
 const INVITATIONS: &str = "/repos/o/r/invitations?per_page=100";
 
 #[tokio::test]
+async fn commit_authors_are_the_accounts_behind_each_email_once() {
+    let commit = |email: &str, author: Value| json!({ "commit": { "author": { "name": "x", "email": email } }, "author": author });
+    let ana = json!({ "login": "ana", "avatar_url": "https://a/ana" });
+    let api = api(routes(vec![(
+        "/repos/o/r/commits?per_page=100",
+        one(ok(json!([
+            commit("Ana@Example.com", ana.clone()),
+            commit("ana@example.com", ana.clone()),
+            commit("nobody@example.com", Value::Null),
+            commit("empty@example.com", json!({})),
+            json!({ "commit": { "author": null }, "author": ana }),
+        ]))),
+    )]));
+    let authors = people::get_commit_authors(&api.gh, "o", "r").await.unwrap();
+    assert_eq!(to_json(authors), json!([{ "email": "ana@example.com", "login": "ana", "avatarUrl": "https://a/ana" }]));
+}
+
+#[tokio::test]
 async fn search_users_returns_people_with_their_names_and_leaves_out_what_is_not_a_user() {
     let api = api(routes(vec![(
         "/graphql",

@@ -5123,21 +5123,96 @@
     cursor: default;
   }
   .churn-bar {
+    position: relative;
     display: block;
     min-height: 0;
-    border-radius: 2px;
     transition: opacity 150ms var(--ease-out-expo);
-    animation: churn-rise 760ms var(--ease-out-expo) both;
+    animation: churn-rise 900ms cubic-bezier(0.34, 1.36, 0.64, 1) both;
   }
   .churn-bar.is-add {
-    background: var(--color-success-green);
+    border-radius: 3px 3px 0 0;
+    background: linear-gradient(var(--color-success-green), color-mix(in oklab, var(--color-success-green) 45%, transparent));
     transform-origin: bottom;
   }
   .churn-bar.is-del {
-    background: var(--color-danger-red);
+    border-radius: 0 0 3px 3px;
+    background: linear-gradient(color-mix(in oklab, var(--color-danger-red) 45%, transparent), var(--color-danger-red));
     transform-origin: top;
-    opacity: 0.8;
   }
+  /* A bar taller than the chart: a slanted slit near its end says it goes on. */
+  .churn-bar.is-cut::after {
+    position: absolute;
+    right: -2px;
+    left: -2px;
+    height: 4px;
+    background: var(--color-obsidian-panel);
+    content: '';
+    transform: skewY(-18deg);
+  }
+  .churn-bar.is-add.is-cut::after {
+    top: 12px;
+  }
+  .churn-bar.is-del.is-cut::after {
+    bottom: 12px;
+  }
+  .churn-cut-label {
+    position: absolute;
+    left: calc(100% + 6px);
+    font-size: var(--text-meta);
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--color-secondary-text);
+    animation: viz-fade 400ms ease-out 900ms both;
+  }
+  .churn-cut-label.is-add {
+    top: 0;
+  }
+  .churn-cut-label.is-del {
+    bottom: 0;
+  }
+  .churn-cut-label.is-left {
+    right: calc(100% + 6px);
+    left: auto;
+  }
+
+  /* A chart waits, still, until it is scrolled into view. */
+  .viz-stage:not([data-seen]) * {
+    animation-play-state: paused !important;
+  }
+
+  .activity-area {
+    animation: viz-fade 900ms ease-out 700ms both;
+  }
+  .activity-line {
+    animation: viz-draw 1600ms var(--activity-ease) both;
+  }
+  .activity-line.activity-glow {
+    stroke-width: 7;
+    opacity: 0.5;
+    filter: blur(7px);
+  }
+  .activity-line,
+  .activity-spark {
+    --activity-ease: cubic-bezier(0.45, 0, 0.15, 1);
+  }
+  .activity-spark {
+    fill: #ffffff;
+    stroke: var(--viz-1);
+    stroke-width: 2;
+    filter: drop-shadow(0 0 6px var(--viz-1)) drop-shadow(0 0 14px var(--viz-1));
+    offset-rotate: 0deg;
+    opacity: 0;
+    animation: activity-ride 1600ms var(--activity-ease) both;
+  }
+  [data-theme$='hc'] :is(.activity-glow, .activity-spark) {
+    display: none;
+  }
+
+  .heat-cell {
+    animation: heat-in 520ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  }
+
   .churn-axis {
     height: 1px;
     margin: 1px 0;
@@ -5176,19 +5251,52 @@
     background: var(--color-command-blue-soft);
   }
 
+  .recent-list {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    margin: -8px -12px 0;
+  }
+  /* The thread from the newest commit back, lit where the work is. */
   .recent-spine {
     position: absolute;
-    top: 18px;
-    bottom: 18px;
-    left: 13.5px;
-    width: 1px;
-    background: var(--color-default-border);
+    top: 28px;
+    bottom: 28px;
+    left: 27px;
+    z-index: -1;
+    width: 2px;
+    border-radius: 2px;
+    background: linear-gradient(var(--viz-1), var(--color-default-border) 70%);
+    transform-origin: top;
+    animation: recent-thread 1100ms var(--ease-out-expo) backwards;
+  }
+  .recent-item {
+    animation: recent-in 620ms cubic-bezier(0.22, 1.2, 0.36, 1) calc(var(--order) * 85ms) backwards;
   }
   .recent-row {
-    transition: background-color 120ms var(--ease-out-expo);
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-lg);
+    text-align: left;
   }
-  .recent-row:hover {
-    background: var(--color-hover-overlay);
+  /* The ring in the card's color parts the photo from the thread. */
+  .recent-row .author-badge {
+    box-shadow: 0 0 0 3px var(--color-obsidian-panel);
+    transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .recent-row:is(:hover, :focus-visible) .author-badge {
+    transform: scale(1.14);
+  }
+  .recent-item:nth-of-type(1) .author-badge {
+    box-shadow:
+      0 0 0 3px var(--color-obsidian-panel),
+      0 0 0 5px var(--viz-1);
+    animation: recent-halo 1400ms ease-out 700ms 2;
   }
   .recent-row:focus-visible {
     outline: 2px solid var(--color-command-blue);
@@ -5199,6 +5307,55 @@
 @keyframes churn-rise {
   from {
     transform: scaleY(0);
+  }
+}
+
+@keyframes activity-ride {
+  0% {
+    offset-distance: 0%;
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes recent-thread {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes recent-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes recent-halo {
+  to {
+    box-shadow:
+      0 0 0 3px var(--color-obsidian-panel),
+      0 0 0 5px var(--viz-1),
+      0 0 0 16px transparent;
+  }
+  from {
+    box-shadow:
+      0 0 0 3px var(--color-obsidian-panel),
+      0 0 0 5px var(--viz-1),
+      0 0 0 5px color-mix(in srgb, var(--viz-1) 70%, transparent);
+  }
+}
+
+@keyframes heat-in {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
   }
 }
 

@@ -87,6 +87,7 @@ import type {
   AddCollaboratorResult,
   GitHubNotification,
   NotificationMessage,
+  CommitAuthor,
   GitHubUserSearchResult,
   GitHubUserSuggestion,
   ReceivedInvitation,
@@ -369,6 +370,7 @@ const createApi = (invoke: Invoke) => ({
     markNotificationRead: (host: string, threadId: string): Promise<void> => invoke('github:markNotificationRead', host, threadId),
     markAllNotificationsRead: (host: string, lastReadAt: string): Promise<void> => invoke('github:markAllNotificationsRead', host, lastReadAt),
     getRecentStars: (host: string): Promise<RepositoryStar[] | null> => invoke('github:getRecentStars', host),
+    getCommitAuthors: (host: string, owner: string, repo: string): Promise<CommitAuthor[]> => invoke('github:getCommitAuthors', host, owner, repo),
     searchUsers: (host: string, query: string): Promise<GitHubUserSearchResult> => invoke('github:searchUsers', host, query),
     getUser: (host: string, login: string): Promise<GitHubUserSuggestion | null> => invoke('github:getUser', host, login),
     searchRepositories: (host: string, query: string, sort: RepositorySearchSort, limit: number): Promise<RepositorySearchResult> =>

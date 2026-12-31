@@ -157,6 +157,50 @@ pub async fn get_repository_collaborators(gh: &GitHub, owner: &str, repo: &str) 
     Ok(RepositoryCollaborators { owner_login, owner_kind, can_view, can_administer, collaborators, invitations, invitations_error })
 }
 
+/// The account GitHub links to an e-mail that signs commits.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct CommitAuthor {
+    /// Lowercase.
+    pub email: String,
+    pub login: String,
+    pub avatar_url: String,
+}
+
+/// Who signed the latest commits on GitHub. Asked by repository, so that no
+/// e-mail is sent anywhere to find out whose it is.
+pub async fn get_commit_authors(gh: &GitHub, owner: &str, repo: &str) -> AppResult<Vec<CommitAuthor>> {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct ApiSignature {
+        email: Option<String>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct ApiGitCommit {
+        author: Option<ApiSignature>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct ApiCommit {
+        commit: ApiGitCommit,
+        /// Null, or `{}`, when the e-mail belongs to no account.
+        author: Option<ApiInvitee>,
+    }
+    let token = gh.require_token().await?;
+    let commits: Vec<ApiCommit> = gh.get(format!("{}/commits?per_page=100", repository_path(owner, repo)), &token).await?;
+    let mut authors: Vec<CommitAuthor> = Vec::new();
+    for ApiCommit { commit, author } in commits {
+        let email = commit.author.and_then(|signature| signature.email).unwrap_or_default().to_lowercase();
+        let Some(ApiInvitee { login, avatar_url: Some(avatar_url) }) = author else { continue };
+        if !email.is_empty() && !avatar_url.is_empty() && !authors.iter().any(|known| known.email == email) {
+            authors.push(CommitAuthor { email, login, avatar_url });
+        }
+    }
+    Ok(authors)
+}
+
 const USER_SEARCH_LIMIT: u64 = 8;
 
 /// One account offered while typing who to invite.

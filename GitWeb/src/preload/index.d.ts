@@ -86,6 +86,7 @@ import type {
   AddCollaboratorResult,
   GitHubNotification,
   NotificationMessage,
+  CommitAuthor,
   GitHubUserSearchResult,
   GitHubUserSuggestion,
   ReceivedInvitation,
@@ -291,6 +292,8 @@ export interface Api {
     /** Recent stars on this account's repositories; null when not signed in on that host. */
     getRecentStars: (host: string) => Promise<RepositoryStar[] | null>
     /** Accounts matching a login or profile name, for suggesting who to invite. */
+    /** The accounts GitHub links to the e-mails of the latest commits. */
+    getCommitAuthors: (host: string, owner: string, repo: string) => Promise<CommitAuthor[]>
     searchUsers: (host: string, query: string) => Promise<GitHubUserSearchResult>
     getUser: (host: string, login: string) => Promise<GitHubUserSuggestion | null>
     /** Public repositories anywhere on the host; the query takes GitHub's search qualifiers. */
