@@ -69,6 +69,7 @@ const ptBR = {
     divergedRebaseFailed: 'A branch local divergiu do remoto e o rebase falhou. Resolva os conflitos e tente de novo.',
     historyRewritten:
       'Você reescreveu commits que já estavam no remoto (desfazer ou alterar o último commit). Para publicar, é preciso forçar o push — ele substitui no remoto os commits que você reescreveu.',
+    pushBranchChanged: (branch: string, current: string | null) => `O push era de "${branch}", mas ${current ? `agora você está em "${current}"` : 'nenhuma branch está selecionada agora'}. Nada foi enviado.`,
     noPushTarget: (branch: string) => `O git não sabe para qual branch do remoto enviar "${branch}". Configure o upstream dela e tente de novo.`,
     leaseRejected:
       'O remoto recebeu commits novos de outra pessoa desde a última busca, então nada foi sobrescrito. Use "Buscar origin", confira o histórico e integre antes de publicar.',
@@ -107,6 +108,8 @@ const ptBR = {
     caseCollisionGone: (path: string) =>
       `"${path}" não está mais rastreado com outro nome que só muda maiúsculas/minúsculas. Atualize a tela e veja de novo.`,
     caseCollisionNoDiskFile: (path: string) => `"${path}" não existe no disco, então não há conteúdo do disco para manter.`,
+    discardTrashFailed: (path: string) =>
+      `Não deu para mover "${path}" para a Lixeira (em uso por outro programa, grande demais ou em uma unidade sem Lixeira). O arquivo continua na pasta.`,
     caseCollisionTrashFailed: (path: string) =>
       `Não deu para mover "${path}" para a lixeira, e ele tem alterações que não estão em nenhuma versão. Nada foi apagado do disco.`,
     tagNameInvalid: (name: string) => `Nome de tag inválido: "${name}".`,
@@ -306,6 +309,7 @@ const en: MainMessages = {
       'The local branch diverged from the remote and the rebase failed. Resolve the conflicts and try again.',
     historyRewritten:
       'You rewrote commits that were already on the remote (undo or amend the last commit). To publish, you need to force push — it replaces the commits you rewrote on the remote.',
+    pushBranchChanged: (branch, current) => `The push was for "${branch}", but ${current ? `you are now on "${current}"` : 'no branch is checked out now'}. Nothing was sent.`,
     noPushTarget: (branch) => `Git does not know which remote branch "${branch}" goes to. Set its upstream and try again.`,
     leaseRejected:
       'The remote received new commits from someone else since the last fetch, so nothing was overwritten. Use "Fetch origin", check the history and integrate before publishing.',
@@ -343,6 +347,8 @@ const en: MainMessages = {
     caseCollisionGone: (path: string) =>
       `"${path}" is no longer tracked under another name that differs only in letter case. Refresh and look again.`,
     caseCollisionNoDiskFile: (path: string) => `"${path}" is not on disk, so there is no disk content to keep.`,
+    discardTrashFailed: (path) =>
+      `"${path}" could not be moved to the Trash (in use by another program, too large, or on a drive without one). The file is still in the folder.`,
     caseCollisionTrashFailed: (path: string) =>
       `Could not move "${path}" to the trash, and it has changes that are in no version. Nothing was deleted from disk.`,
     tagNameInvalid: (name) => `Invalid tag name: "${name}".`,
@@ -537,6 +543,7 @@ const es: MainMessages = {
       'La rama local divergió del remoto y el rebase falló. Resuelve los conflictos e inténtalo de nuevo.',
     historyRewritten:
       'Reescribiste commits que ya estaban en el remoto (deshacer o modificar el último commit). Para publicar, hay que forzar el push — reemplaza en el remoto los commits que reescribiste.',
+    pushBranchChanged: (branch, current) => `El push era de "${branch}", pero ${current ? `ahora estás en "${current}"` : 'ahora no hay ninguna rama seleccionada'}. No se envió nada.`,
     noPushTarget: (branch) => `Git no sabe a qué rama del remoto enviar "${branch}". Configura su upstream e inténtalo de nuevo.`,
     leaseRejected:
       'El remoto recibió commits nuevos de otra persona desde la última búsqueda, así que no se sobrescribió nada. Usa "Obtener origin", revisa el historial e integra antes de publicar.',
@@ -574,6 +581,8 @@ const es: MainMessages = {
     caseCollisionGone: (path: string) =>
       `"${path}" ya no está rastreado con otro nombre que solo cambia mayúsculas/minúsculas. Actualiza y vuelve a mirar.`,
     caseCollisionNoDiskFile: (path: string) => `"${path}" no existe en el disco, así que no hay contenido del disco que conservar.`,
+    discardTrashFailed: (path) =>
+      `No se pudo mover "${path}" a la Papelera (en uso por otro programa, demasiado grande o en una unidad sin Papelera). El archivo sigue en la carpeta.`,
     caseCollisionTrashFailed: (path: string) =>
       `No se pudo mover "${path}" a la papelera, y tiene cambios que no están en ninguna versión. No se borró nada del disco.`,
     tagNameInvalid: (name) => `Nombre de tag no válido: "${name}".`,

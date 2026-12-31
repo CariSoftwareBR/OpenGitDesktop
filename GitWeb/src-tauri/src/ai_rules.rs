@@ -202,6 +202,11 @@ mod tests {
         assert_eq!(ask(&data, "git:status", json!([cwd])).await, Ok(()));
         assert_eq!(ask(&data, "git:pull", json!([cwd])).await, Ok(()));
 
+        // A tag of the same name does not hide the branch.
+        git(&dir.0, &["tag", "main"]);
+        assert_eq!(ask(&data, "git:commit", json!(["x", "", cwd])).await, blocked("main"));
+        git(&dir.0, &["tag", "-d", "main"]);
+
         git(&dir.0, &["switch", "-q", "-c", "feature"]);
         for (channel, args) in writes(&cwd) {
             assert_eq!(ask(&data, channel, args).await, Ok(()), "{channel}");
