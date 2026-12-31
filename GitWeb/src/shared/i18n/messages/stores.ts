@@ -24,6 +24,8 @@ const ptBR = {
   revertConflicts: 'A reversão gerou conflitos. Resolva os arquivos em Alterações e conclua com o commit.',
   revertFailed: 'git revert falhou.',
   noBranchToPublish: 'Nenhuma branch atual para publicar.',
+  commitsLeftBehind: (hash: string) =>
+    `A branch foi trocada, mas os commits feitos fora de qualquer branch ficaram para trás. Para recuperá-los, crie uma branch a partir de ${hash}.`,
   pullConflicts: 'Pull com conflitos. Resolva os arquivos marcados em Alterações antes de continuar.',
   prNoLongerOpen: (n: number, state: string) => `A pull request #${n} não está mais aberta (estado atual: ${state}).`,
   prHeadMoved: (n: number) =>
@@ -104,6 +106,8 @@ const en: M = {
   revertConflicts: 'The revert produced conflicts. Resolve the files in Changes and finish with a commit.',
   revertFailed: 'git revert failed.',
   noBranchToPublish: 'No current branch to publish.',
+  commitsLeftBehind: (hash) =>
+    `The branch was switched, but the commits made outside any branch were left behind. To get them back, create a branch from ${hash}.`,
   pullConflicts: 'Pull has conflicts. Resolve the marked files in Changes before continuing.',
   prNoLongerOpen: (n, state) => `Pull request #${n} is no longer open (current state: ${state}).`,
   prHeadMoved: (n) =>
@@ -181,6 +185,8 @@ const es: M = {
   revertConflicts: 'La reversión generó conflictos. Resuelve los archivos en Cambios y termina con el commit.',
   revertFailed: 'git revert falló.',
   noBranchToPublish: 'No hay una rama actual para publicar.',
+  commitsLeftBehind: (hash) =>
+    `Se cambió de branch, pero los commits hechos fuera de cualquier branch quedaron atrás. Para recuperarlos, crea una branch desde ${hash}.`,
   pullConflicts: 'Pull con conflictos. Resuelve los archivos marcados en Cambios antes de continuar.',
   prNoLongerOpen: (n, state) => `La pull request #${n} ya no está abierta (estado actual: ${state}).`,
   prHeadMoved: (n) =>

@@ -575,11 +575,21 @@ function ChangesView(): JSX.Element {
   const { staged, unstaged, conflicted } = useMemo(() => splitStatus(status), [status])
   const caseCollisions = status?.caseCollisions ?? []
 
-  // +/- per file. Refetched whenever status changes: a cheap `diff --numstat`
-  // pair that never blocks the list, which renders without it.
+  // +/- per file. Refetched whenever status changes: a `diff --numstat` pair
+  // that never blocks the list, which renders without it. One at a time: in a
+  // big repository, ticking files quickly would pile them up.
   const [lineStats, setLineStats] = useState<{ staged: Map<string, FileLineStat>; unstaged: Map<string, FileLineStat> } | null>(null)
+  const countingRepo = useRef<string | null>(null)
+  const [recount, setRecount] = useState(0)
+  const recountNeeded = useRef(false)
   useEffect(() => {
     if (!currentRepoPath || !status) return
+    if (countingRepo.current === currentRepoPath) {
+      recountNeeded.current = true
+      return
+    }
+    countingRepo.current = currentRepoPath
+    recountNeeded.current = false
     let alive = true
     window.api.git
       .workingTreeStats(currentRepoPath)
@@ -591,10 +601,15 @@ function ChangesView(): JSX.Element {
         })
       })
       .catch(() => undefined)
+      .finally(() => {
+        if (countingRepo.current !== currentRepoPath) return
+        countingRepo.current = null
+        if (recountNeeded.current) setRecount((n) => n + 1)
+      })
     return () => {
       alive = false
     }
-  }, [currentRepoPath, status])
+  }, [currentRepoPath, status, recount])
 
   const meterEntries = useMemo(() => {
     const byPath = new Map<string, { code: string }>()
@@ -1187,7 +1202,7 @@ function ChangesView(): JSX.Element {
                 {t.abortOperation}
               </button>
             </div>
-            {conflicted.length === 0 && staged.length === 0 && unstaged.length === 0 && (
+            {conflicted.length === 0 && staged.length === 0 && unstaged.every((entry) => entry.worktree === '?') && (
               <button type="button" onClick={() => void handleContinue(true)} disabled={isBusy} className="btn-secondary mt-2 w-full justify-center">
                 {t.skipEmptyCommit}
               </button>
@@ -1239,7 +1254,8 @@ function ChangesView(): JSX.Element {
                 )
               })}
             </ul>
-            {!sequenceOperation && (
+            {/* A stash that conflicted has nothing to abort. */}
+            {status?.mergeInProgress && (
               <button
                 type="button"
                 onClick={() => setConfirm({ type: 'abort' })}

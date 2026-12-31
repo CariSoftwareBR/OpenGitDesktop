@@ -128,7 +128,8 @@ function CollaboratorsPanel({ remote, user }: { remote: RemoteInfo; user: GitHub
   async function handleAdd(event: FormEvent): Promise<void> {
     event.preventDefault()
     const outcome = await add(username, isOrg ? newRole : undefined)
-    if (outcome && 'done' in outcome) setUsername('')
+    // Another name may have been typed meanwhile.
+    if (outcome && 'done' in outcome) setUsername((now) => (now === username ? '' : now))
   }
 
   function confirmPending(): void {

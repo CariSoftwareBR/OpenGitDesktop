@@ -395,3 +395,43 @@ describe('Markdown', () => {
     expect(html(true, `<picture><source srcset="${raw} 1x, https://evil.example/3 2x"><img src="${own}"></picture>`)).not.toMatch(/<source/)
   })
 })
+
+describe('what the screen says after git', () => {
+  it('shows the branch git is on when a hook fails after the switch', async () => {
+    git.switchBranch = vi.fn(async () => Promise.reject(new Error('hook falhou')))
+    git.status = vi.fn(async () => status('feat'))
+    git.branches = vi.fn(async () => [{ name: 'feat', isCurrent: true }])
+    expect(await repo().switchBranch('feat')).toBe(false)
+    expect(repo()).toMatchObject({ error: 'hook falhou', status: { branch: 'feat' }, branches: [{ name: 'feat' }] })
+  })
+
+  it('names the commits left on no branch by a switch', async () => {
+    git.switchBranch = vi.fn(async () => ({ switched: true, leftBehind: '1a2b3c4' }))
+    expect(await repo().switchBranch('feat')).toBe(true)
+    expect(repo().error).toContain('1a2b3c4')
+  })
+
+  it('says a sync left conflicts from the changes put aside', async () => {
+    git.push = vi.fn(async () => undefined)
+    git.status = vi.fn(async () => status('a-main', { entries: [{ path: 'a.txt', index: 'U', worktree: 'U' }] }))
+    useRepoStore.setState({ status: status('a-main', { ahead: 1, behind: 1 }) })
+    await repo().sync()
+    expect(repo().error).toBe(allTranslations((messages) => messages.stores.pullConflicts)[0])
+  })
+
+  it('marks a conflict resolved in another program without writing the file', async () => {
+    fs.readRepoFile = vi.fn(async () => 'a\uFFFDo')
+    fs.writeRepoFile = vi.fn()
+    git.stage = vi.fn(async () => undefined)
+    await repo().resolveConflict('latin1.txt', 'a\uFFFDo', 'a\uFFFDo')
+    expect(fs.writeRepoFile).not.toHaveBeenCalled()
+    expect(git.stage).toHaveBeenCalledWith(['latin1.txt'], '/A')
+    expect(repo().error).toBeNull()
+  })
+
+  it('closes the file timeline when another view opens', () => {
+    useRepoStore.setState({ fileInsight: { path: 'a.txt', nonce: 1 } })
+    repo().setView('stash')
+    expect(repo().fileInsight).toBeNull()
+  })
+})

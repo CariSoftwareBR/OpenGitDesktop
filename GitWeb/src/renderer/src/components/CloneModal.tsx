@@ -28,6 +28,7 @@ import { useFormatters, useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
 import SegmentThumb from './SegmentThumb'
 import { scrimProps } from '../lib/scrim'
+import { singleClick } from '../lib/singleClick'
 
 type CloneTab = 'github' | 'url' | 'fork' | 'token'
 
@@ -625,10 +626,10 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
   const forkTargetKey = forkTarget ? `${forkTarget.owner}/${forkTarget.name}`.toLowerCase() : ''
   const isWorking = isCloning || forking
 
-  // While GitHub creates the fork there is nothing to cancel, and a closed
-  // dialog would hide it until the clone opens a repository out of nowhere.
+  // A closed dialog would hide the progress and the way to cancel, until the
+  // clone opens a repository out of nowhere.
   function requestClose(): void {
-    if (!forking) onClose()
+    if (!isWorking) onClose()
   }
 
   useFocusTrap(panelRef, open && !loginModalOpen, { onEscape: requestClose, initialFocusRef: activeTabRef })
@@ -972,7 +973,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
             <button
               type="button"
               onClick={requestClose}
-              disabled={forking}
+              disabled={isWorking}
               className="hit-area -mr-1.5 rounded-sm p-1.5 text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
               aria-label={messages.common.close}
             >
@@ -1220,7 +1221,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
                 )}
                 <span className="sr-only" role="progressbar" aria-label={t.progressAria} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress?.percent ?? 0} />
               </div>
-              <button type="button" onClick={() => void cancelClone(cloningPath)} className="btn-secondary shrink-0">
+              <button type="button" onClick={singleClick(() => cancelClone(cloningPath))} className="btn-secondary shrink-0">
                 {t.cancelClone}
               </button>
             </div>
@@ -1238,12 +1239,12 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
                 {t.chooseFolder}
               </button>
               {onForkTab ? (
-                <button onClick={() => void handleFork()} disabled={!canFork} className="btn-primary shrink-0 px-5">
+                <button onClick={singleClick(handleFork)} disabled={!canFork} className="btn-primary shrink-0 px-5">
                   <GitFork size={15} aria-hidden />
                   {forkReuse ? t.forkCloneExisting : t.forkButton}
                 </button>
               ) : (
-                <button onClick={() => void handleClone()} disabled={!canClone} className="btn-primary shrink-0 px-5">
+                <button onClick={singleClick(handleClone)} disabled={!canClone} className="btn-primary shrink-0 px-5">
                   <ArrowDownToLine size={15} aria-hidden />
                   {t.clone}
                 </button>

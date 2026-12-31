@@ -192,6 +192,21 @@ describe('merge_pull_request', () => {
   })
 })
 
+describe('read_pull_request', () => {
+  it('withholds a sensitive file the pull request renames, like the file itself', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    const file = { status: 'renamed', additions: 0, deletions: 1, patch: '@@ -1 +1 @@\n PIN=48213' }
+    api.github.getPullRequest.mockResolvedValueOnce({ number: 7, title: 'x', state: 'open', headRef: 'h', baseRef: 'b' })
+    Object.assign(api.github, {
+      listPullRequestFiles: async () => [{ ...file, filename: 'settings.txt', previous_filename: '.env' }],
+      listPullRequestComments: async () => []
+    })
+    const text = await executeToolCall({ id: 'c', name: 'read_pull_request', arguments: { pull_request_number: '7', include_diffs: 'true' } })
+    expect(text).toContain('settings.txt')
+    expect(text).not.toContain('48213')
+  })
+})
+
 describe('pull_repo and pull_all', () => {
   const pull = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }))
   const graphLog = vi.fn(async () => [])

@@ -872,7 +872,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       get().leaveView(() => get().setView(view))
       return
     }
-    set({ view })
+    // The file timeline covers whatever view is under it.
+    set({ view, fileInsight: null })
     if (view === 'stash') get().refreshStashes()
     // Files edited in another program show up now, not at the next poll tick
     // (the Stash view also gates its button on there being changes).
@@ -1126,7 +1127,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         await get().discardPaths([path])
         return
       }
-      const patch = extractHunkPatch(parsed, hunkIndex)
+      const patch = extractHunkPatch(parsed, hunkIndex, action !== 'stage')
       if (!patch.trim()) throw new Error(getT().stores.invalidHunk)
       await window.api.git.applyPatch(currentRepoPath, patch, action !== 'discard', action !== 'stage')
       await get().refreshStatus()
@@ -1300,8 +1301,11 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       if (!remote && get().stashes.some((stash) => stashBranchName(stash.message) === target)) {
         set({ branchStashHint: { repoPath: currentRepoPath, branch: target } })
       }
+      if (result.leftBehind) set({ error: getT().stores.commitsLeftBehind(result.leftBehind) })
       return true
     } catch (err) {
+      // A hook that fails after the checkout: git has switched all the same.
+      await Promise.all([get().refreshStatus(), get().refreshBranches()])
       if (!left()) set({ error: describeError(err) })
       return false
     } finally {
@@ -1389,6 +1393,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       await get().refreshBranches()
       if (checkout) await Promise.all([get().refreshStatus(), get().refreshLog()])
     } catch (err) {
+      await Promise.all([get().refreshStatus(), get().refreshBranches()])
       here.fail(err)
     } finally {
       here.done()
@@ -1518,6 +1523,9 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       } else if (status.behind > 0 && status.ahead > 0) {
         // Diverged (e.g. remote bot commit + local work): push integrates via rebase.
         await window.api.git.push(currentRepoPath, status.branch ?? '', false)
+        // Uncommitted changes put aside for the rebase can conflict on their way back.
+        await get().refreshStatus()
+        if (await here.hasConflicts()) here.fail(new Error(getT().stores.pullConflicts))
       } else if (status.behind > 0) {
         const result = await window.api.git.pull(currentRepoPath)
         await get().refreshStatus()
@@ -1557,7 +1565,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       return true
     } catch (err) {
       const message = describeError(err)
-      if (!force && /not fully merged/i.test(message)) return false
+      if (!force && !here.left() && /not fully merged/i.test(message)) return false
       here.fail(err)
       return true
     } finally {
@@ -1691,11 +1699,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
-      if ((await readConflictedFile(currentRepoPath, path)) !== expected) {
+      if (((await readConflictedFile(currentRepoPath, path)) ?? '') !== expected) {
         if (!here.left() && get().selectedFile?.path === path) await get().selectFile(path, false)
         throw new Error(getT().stores.fileChangedSinceDiff)
       }
-      await window.api.fs.writeRepoFile(currentRepoPath, path, content)
+      // Resolved in another program: only to be marked, whatever encoding it is in.
+      if (content !== expected) await window.api.fs.writeRepoFile(currentRepoPath, path, content)
       await window.api.git.stage([path], currentRepoPath)
       // Status first: clearing the selection while the list still shows the
       // file as conflicted let the auto-select re-open it with its new content.

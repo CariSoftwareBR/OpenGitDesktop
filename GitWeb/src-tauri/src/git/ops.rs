@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf, MAIN_SEPARATOR};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
@@ -18,7 +19,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri_plugin_opener::OpenerExt;
 
-use super::{literal_path, assert_not_option, check, exec, exec_on_paths, lock, read, run, GitOptions, GitResult, FS};
+use super::{literal_path, assert_not_option, check, exec, exec_on_paths, lock, read, read_with, run, GitOptions, GitResult, FS};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult, Msg};
 use crate::fsops::{self, NodeError};
@@ -57,6 +58,10 @@ fn is_enoent(err: &AppError) -> bool {
 /// character cut at the end comes out as U+FFFD).
 fn read_text(path: &str, max_bytes: Option<u64>) -> AppResult<String> {
     use std::io::Read;
+    // Windows calls opening a folder "access denied"; a submodule in conflict is one.
+    if Path::new(path).is_dir() {
+        return Err(AppError::raw("EISDIR: illegal operation on a directory, read"));
+    }
     let file = fs::File::open(path).map_err(|err| io_error(&err, "open", path))?;
     let mut bytes = Vec::new();
     file.take(max_bytes.unwrap_or(u64::MAX)).read_to_end(&mut bytes).map_err(|err| io_error(&err, "read", path))?;
@@ -93,7 +98,35 @@ pub async fn merge_branch(branch_name: &str, cwd: &Path) -> AppResult<GitResult>
         args.extend(["-m", &message]);
     }
     args.push(&revision);
-    run(&args, cwd, GitOptions::default()).await
+    let _turn = lock(cwd).await;
+    assert_keeps_ignored_files(cwd, &format!("HEAD...{revision}")).await?;
+    exec(&args, cwd, GitOptions::default()).await
+}
+
+/// The first of `paths` that git ignores and is on disk: a file git overwrites
+/// without a word when a version of it comes in.
+pub async fn first_ignored_file(cwd: &Path, paths: &[String]) -> AppResult<Option<String>> {
+    let on_disk: Vec<&str> =
+        paths.iter().map(String::as_str).filter(|path| fs::symlink_metadata(cwd.join(path)).is_ok_and(|meta| !meta.is_dir())).collect();
+    if on_disk.is_empty() {
+        return Ok(None);
+    }
+    // Tracked files are not listed, whatever .gitignore says.
+    let ignored = read_with(&["check-ignore", "--stdin", "-z"], cwd, GitOptions::stdin(on_disk.join("\0"))).await?;
+    Ok(ignored.stdout.split('\0').next().filter(|path| !path.is_empty()).map(str::to_string))
+}
+
+/// Refuses to bring in `range` ("HEAD..x", "HEAD...x") when one of its files is
+/// here ignored ("ignore and stop tracking" leaves one, a .env usually): git
+/// would replace what it holds, which no commit and no stash has.
+pub async fn assert_keeps_ignored_files(cwd: &Path, range: &str) -> AppResult<()> {
+    let incoming = read(&["diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", range, "--"], cwd).await?;
+    // No answer (no commits yet, unrelated histories): git says it better.
+    let incoming: Vec<String> = if incoming.ok() { incoming.stdout.split('\0').map(str::to_string).filter(|path| !path.is_empty()).collect() } else { Vec::new() };
+    if let Some(path) = first_ignored_file(cwd, &incoming).await? {
+        bail!(msg!("git.ignoredWouldOverwrite", path));
+    }
+    Ok(())
 }
 
 /// The merge, rebase, cherry-pick or revert that stopped midway (on
@@ -128,6 +161,26 @@ pub async fn get_operation_in_progress(cwd: &Path) -> AppResult<Option<&'static 
     .await)
 }
 
+/// Refuses what would lose or tangle an operation stopped midway: moving HEAD
+/// drops a merge's second parent, and a rebase goes on from wherever HEAD is.
+pub async fn assert_no_operation(cwd: &Path) -> AppResult<()> {
+    if get_operation_in_progress(cwd).await?.is_some() {
+        bail!(msg!("git.operationBlocksThis"));
+    }
+    Ok(())
+}
+
+/// The same before amending or undoing the last commit, which midway is not the
+/// user's last one but the commit the operation stopped on. A rebase that
+/// stopped for that very edit (`edit` in its plan) allows it.
+pub async fn assert_may_rewrite_last_commit(cwd: &Path) -> AppResult<()> {
+    let edit = read(&["rev-parse", "--git-path", "rebase-merge/amend"], cwd).await?;
+    if edit.ok() && path_exists(&text(&cwd.join(js::trim(&edit.stdout)))) {
+        return Ok(());
+    }
+    assert_no_operation(cwd).await
+}
+
 /// Aborts the operation in progress, back to where it started (`git <operation> --abort`).
 pub async fn abort_operation(cwd: &Path) -> AppResult<()> {
     let Some(operation) = get_operation_in_progress(cwd).await? else {
@@ -160,7 +213,42 @@ pub async fn continue_operation(cwd: &Path, skip: bool) -> AppResult<GitResult> 
         }
     }
     let env = [("GIT_EDITOR".to_string(), "true".to_string())].into();
-    exec(&[operation, if skip { "--skip" } else { "--continue" }], cwd, GitOptions::env(env)).await
+    let own_comments = !skip && keep_hash_lines(cwd).await?;
+    let mut args = if own_comments { vec!["-c", COMMENT_CHAR_SETTING] } else { Vec::new() };
+    args.extend([operation, if skip { "--skip" } else { "--continue" }]);
+    exec(&args, cwd, GitOptions::env(env)).await
+}
+
+/// A character no message has, for git to take as the start of a comment.
+const COMMENT_CHAR_SETTING: &str = "core.commentChar=\u{1}";
+
+/// Continuing, git drops the message's lines that start with "#": "#123 fix
+/// login" is gone, and a message with nothing else is refused every time. True
+/// when the stopped commit has such lines, and git must then be given another
+/// comment character; the list of conflicts it added at the end goes away here,
+/// since it would no longer read as a comment.
+async fn keep_hash_lines(cwd: &Path) -> AppResult<bool> {
+    static CONFLICTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n*(?:^|\n)[#\x01] Conflicts:\n(?:[#\x01]\t[^\n]*\n?)*\n*$").unwrap());
+    let path = |name: &'static str| async move {
+        let found = read(&["rev-parse", "--git-path", name], cwd).await?;
+        Ok::<_, AppError>(cwd.join(js::trim(&found.stdout)))
+    };
+    // Someone's own comment character already keeps the "#"; a squash's message has git's comments in between.
+    let own = read(&["config", "--get-regexp", r"^core\.comment(char|string)$"], cwd).await?;
+    if own.ok() || path_exists(&text(&path("rebase-merge/message-squash").await?)) {
+        return Ok(false);
+    }
+    let mut keep = false;
+    for file in [path("MERGE_MSG").await?, path("rebase-merge/message").await?] {
+        // Not UTF-8: left as it is.
+        let Ok(message) = fs::read_to_string(&file) else { continue };
+        let own_text = CONFLICTS.replace(&message, "\n");
+        if own_text.lines().any(|line| line.starts_with('#')) || message.contains('\u{1}') {
+            keep = true;
+            fs::write(&file, own_text.as_bytes())?;
+        }
+    }
+    Ok(keep)
 }
 
 // --- Conflicts --------------------------------------------------------------
@@ -176,20 +264,31 @@ pub struct ConflictSides {
 /// Which sides of a conflicted path still have the file: index stage 2 (ours,
 /// HEAD) and 3 (theirs, what is coming in). A missing side deleted it.
 pub async fn get_conflict_sides(cwd: &Path, relative_path: &str) -> AppResult<ConflictSides> {
+    let stages = conflict_stages(cwd, relative_path).await?;
+    Ok(ConflictSides { ours: stages.contains_key("2"), theirs: stages.contains_key("3") })
+}
+
+/// Mode and object of each version of a conflicted path in the index, by stage.
+async fn conflict_stages(cwd: &Path, relative_path: &str) -> AppResult<HashMap<String, (String, String)>> {
     let listed = read(&["ls-files".to_string(), "-u".into(), "-z".into(), "--".into(), literal_path(relative_path)], cwd).await?;
     let listed = check(listed, &["ls-files", "-u"])?;
     // Each record: "<mode> <object> <stage><TAB><path>".
-    let stages: HashSet<Option<&str>> = listed
+    let stages: HashMap<String, (String, String)> = listed
         .stdout
         .split('\0')
-        .filter(|record| !record.is_empty())
-        .map(|record| record.split('\t').next().unwrap_or_default().split(' ').nth(2))
+        .filter_map(|record| {
+            let mut fields = record.split('\t').next()?.split(' ').map(str::to_string);
+            let (mode, object, stage) = (fields.next()?, fields.next()?, fields.next()?);
+            Some((stage, (mode, object)))
+        })
         .collect();
     if stages.is_empty() {
         bail!(msg!("git.notConflicted", relative_path));
     }
-    Ok(ConflictSides { ours: stages.contains(&Some("2")), theirs: stages.contains(&Some("3")) })
+    Ok(stages)
 }
+
+const SUBMODULE_MODE: &str = "160000";
 
 /// Ends a conflict by keeping one side's whole file: for what has no text
 /// blocks to pick from (binary files, one side deleted the file). When that
@@ -202,9 +301,14 @@ pub async fn resolve_conflict_with_side(cwd: &Path, relative_path: &str, side: &
     };
     assert_worktree_paths_within_repo(&text(cwd), &[relative_path.to_string()])?;
     let _turn = lock(cwd).await;
-    let sides = get_conflict_sides(cwd, relative_path).await?;
+    let stages = conflict_stages(cwd, relative_path).await?;
     let literal = literal_path(relative_path);
-    if if side == "ours" { sides.ours } else { sides.theirs } {
+    let kept = stages.get(if side == "ours" { "2" } else { "3" });
+    if let Some((mode, commit)) = kept.filter(|(mode, _)| mode == SUBMODULE_MODE) {
+        // `git add` records whatever commit the submodule's folder is on.
+        let entry = format!("{mode},{commit},{relative_path}");
+        check(exec(&["update-index", "--cacheinfo", &entry], cwd, GitOptions::default()).await?, &["update-index"])?;
+    } else if kept.is_some() {
         let flag = format!("--{side}");
         check(exec(&["checkout", &flag, "--", &literal], cwd, GitOptions::default()).await?, &["checkout", &flag])?;
         check(exec(&["add", "--", &literal], cwd, GitOptions::default()).await?, &["add"])?;
@@ -293,7 +397,18 @@ pub async fn push_stash(cwd: &Path, message: &str) -> AppResult<()> {
     super::repo::assert_changes_within_repo(cwd).await?;
     let message = js::trim(message);
     let args = if message.is_empty() { vec!["stash", "push", "-u"] } else { vec!["stash", "push", "-u", "-m", message] };
-    check(run(&args, cwd, GitOptions::default()).await?, &args)?;
+    let _turn = lock(cwd).await;
+    // A stash ends a merge, cherry-pick or revert, and popping it does not bring that back.
+    if get_operation_in_progress(cwd).await? != Some("rebase") {
+        assert_no_operation(cwd).await?;
+    }
+    let newest = ["rev-parse", "--verify", "--quiet", "refs/stash"];
+    let before = read(&newest, cwd).await?.stdout;
+    check(exec(&args, cwd, GitOptions::default()).await?, &args)?;
+    // Git also succeeds when it saved nothing (changes only inside a submodule).
+    if read(&newest, cwd).await?.stdout == before {
+        bail!(msg!("git.nothingStashed"));
+    }
     Ok(())
 }
 
@@ -1276,6 +1391,135 @@ mod tests {
         assert!(git(cwd, &["status", "--porcelain"]).contains("UU a.txt"));
         assert_eq!(get_operation_in_progress(cwd).await.unwrap(), None);
         assert_eq!(key(abort_operation(cwd).await.unwrap_err()), "git.noOperationInProgress");
+    }
+
+    /// main and "other" both changed a.txt; HEAD is on main.
+    fn diverged_repo(label: &str, message: &str) -> TempDir {
+        let dir = plain_repo(label);
+        commit_file(&dir.0, "a.txt", "base\n", "base");
+        git(&dir.0, &["checkout", "-q", "-b", "other"]);
+        commit_file(&dir.0, "a.txt", "other\n", message);
+        git(&dir.0, &["checkout", "-q", "main"]);
+        commit_file(&dir.0, "a.txt", "main\n", "main work");
+        dir
+    }
+
+    #[tokio::test]
+    async fn an_operation_stopped_midway_refuses_what_would_lose_it() {
+        let dir = diverged_repo("midway", "other work");
+        let cwd = &dir.0;
+        let refused = |err: AppError| assert_eq!(key(err), "git.operationBlocksThis");
+        for start in [["merge", "other"], ["cherry-pick", "other"], ["rebase", "other"]] {
+            assert!(!git_may_fail(cwd, &start));
+            write_file(&dir, "a.txt", "resolved\n");
+            git(cwd, &["add", "a.txt"]);
+            let head = git(cwd, &["rev-parse", "HEAD"]);
+            refused(crate::git::history::switch_branch("other", cwd).await.unwrap_err());
+            refused(crate::git::history::create_branch("new", cwd, true, None).await.unwrap_err());
+            refused(crate::git::repo::reset_soft_head(cwd).await.unwrap_err());
+            if start[0] != "rebase" {
+                refused(push_stash(cwd, "").await.unwrap_err());
+            }
+            assert_eq!((git(cwd, &["rev-parse", "HEAD"]), read_file(&dir, "a.txt")), (head, "resolved\n".to_string()));
+            // Without moving to it, a branch can be created.
+            crate::git::history::create_branch(&format!("from-{}", start[0]), cwd, false, None).await.unwrap();
+            abort_operation(cwd).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rebase_stopped_for_an_edit_lets_the_commit_be_undone() {
+        let dir = plain_repo("rebase-edit");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "a\n", "one");
+        commit_file(cwd, "b.txt", "b\n", "two");
+        git(cwd, &["-c", "sequence.editor=sed -i s/^pick/edit/", "rebase", "-q", "-i", "HEAD~1"]);
+        assert_eq!(get_operation_in_progress(cwd).await.unwrap(), Some("rebase"));
+        crate::git::repo::reset_soft_head(cwd).await.unwrap();
+        assert_eq!(git(cwd, &["log", "-1", "--format=%s"]), "one");
+    }
+
+    #[tokio::test]
+    async fn continue_keeps_the_lines_of_a_message_that_start_with_a_hash() {
+        let message = "#123 fix login\n\n# Why\nbecause\n\n## Details\n- x";
+        for start in ["cherry-pick", "rebase"] {
+            let dir = diverged_repo("hash-message", "placeholder");
+            let cwd = &dir.0;
+            git(cwd, &["checkout", "-q", "other"]);
+            git(cwd, &["commit", "-q", "--amend", "--cleanup=verbatim", "-m", message]);
+            // A second one, to stop again in the same rebase.
+            commit_file(cwd, "a.txt", "other again\n", "plain message");
+            if start == "cherry-pick" {
+                git(cwd, &["checkout", "-q", "main"]);
+            }
+            let args = if start == "rebase" { ["rebase", "main"].as_slice() } else { &["cherry-pick", "other~1", "other"] };
+            assert!(!git_may_fail(cwd, args));
+            for (text, left) in [("one\n", true), ("two\n", false)] {
+                write_file(&dir, "a.txt", text);
+                git(cwd, &["add", "a.txt"]);
+                continue_operation(cwd, false).await.unwrap();
+                assert_eq!(get_operation_in_progress(cwd).await.unwrap().is_some(), left, "{start}");
+            }
+            assert_eq!(git(cwd, &["log", "-1", "--skip=1", "--format=%B"]), message, "{start}");
+            assert_eq!(git(cwd, &["log", "-1", "--format=%B"]), "plain message", "{start}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_switch_and_a_merge_leave_an_ignored_file_alone() {
+        let dir = plain_repo("ignored");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "a\n", "base");
+        git(cwd, &["checkout", "-q", "-b", "with-env"]);
+        commit_file(cwd, "ação/.env", "KEY=example\n", "env");
+        commit_file(cwd, "b.txt", "b\n", "b");
+        git(cwd, &["checkout", "-q", "main"]);
+        commit_file(cwd, ".gitignore", ".env\n", "ignore");
+        fs::create_dir_all(dir.path("ação")).unwrap();
+        write_file(&dir, "ação/.env", "KEY=real\n");
+
+        let expected: AppError = msg!("git.ignoredWouldOverwrite", "ação/.env").into();
+        assert_eq!(crate::git::history::switch_branch("with-env", cwd).await.unwrap_err(), expected);
+        assert_eq!(merge_branch("with-env", cwd).await.unwrap_err(), expected);
+        assert_eq!(read_file(&dir, "ação/.env"), "KEY=real\n");
+
+        fs::remove_file(dir.path("ação/.env")).unwrap();
+        assert!(merge_branch("with-env", cwd).await.unwrap().ok());
+    }
+
+    #[tokio::test]
+    async fn keeps_the_chosen_commit_of_a_submodule_in_conflict() {
+        let dir = plain_repo("submodule-conflict");
+        let cwd = &dir.0;
+        let sub = dir.dir("sub");
+        let sub = Path::new(&sub);
+        crate::testing::init_repo(sub);
+        commit_file(sub, "s.txt", "0\n", "s0");
+        let point = |message: &str| {
+            commit_file(sub, "s.txt", message, message);
+            git(cwd, &["add", "sub"]);
+            git(cwd, &["commit", "-q", "-m", message]);
+            git(sub, &["rev-parse", "HEAD"])
+        };
+        point("base");
+        git(cwd, &["checkout", "-q", "-b", "other"]);
+        git(sub, &["checkout", "-q", "-b", "theirs"]);
+        let theirs = point("theirs");
+        git(cwd, &["checkout", "-q", "main"]);
+        git(sub, &["checkout", "-q", "main"]);
+        point("ours");
+        assert!(!git_may_fail(cwd, &["merge", "other"]));
+
+        assert!(matches!(read_repo_file(&dir.path(""), "sub", None), Err(AppError::Raw(text)) if text.starts_with("EISDIR")));
+        resolve_conflict_with_side(cwd, "sub", &Value::from("theirs")).await.unwrap();
+        assert_eq!(git(cwd, &["rev-parse", ":sub"]), theirs);
+        assert_eq!(git(cwd, &["ls-files", "-u"]), "");
+
+        // Only the submodule's inside changes: nothing a stash can take.
+        git(cwd, &["commit", "-q", "-m", "merged"]);
+        git(sub, &["checkout", "-q", "theirs"]);
+        write_file(&dir, "sub/s.txt", "edited\n");
+        assert_eq!(key(push_stash(cwd, "").await.unwrap_err()), "git.nothingStashed");
     }
 
     #[tokio::test]

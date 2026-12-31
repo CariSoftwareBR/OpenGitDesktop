@@ -911,6 +911,18 @@ async fn ci_failures_past_the_first_few_are_not_detailed_and_a_timed_out_step_is
     assert_eq!(report.failures[0].log_error, Some(to_json(msg!("github.ciLogGone"))));
 }
 
+#[tokio::test]
+async fn an_annotation_without_a_message_or_level_does_not_hide_the_others() {
+    let run = with(check_run(1, "failure"), json!({ "output": { "annotations_count": 3 } }));
+    let annotation = |level: Value, message: Value| json!({ "path": "a.ts", "start_line": 3, "annotation_level": level, "title": null, "message": message });
+    let api = api(issue_routes(vec![
+        ("/repos/acme/site/commits/main/check-runs", json!({ "total_count": 1, "check_runs": [run] })),
+        ("/repos/acme/site/check-runs/1/annotations", json!([annotation(json!("failure"), json!("broken")), annotation(json!("failure"), Value::Null), annotation(Value::Null, json!("?"))])),
+    ]));
+    let report = actions::get_ci_failures(&api.gh, "acme", "site", "main").await.unwrap();
+    assert_eq!(report.failures[0].annotations, ["a.ts:3 broken", "a.ts:3 "]);
+}
+
 // --- pullRequestStatus.test.ts ---
 
 fn pr() -> Value {

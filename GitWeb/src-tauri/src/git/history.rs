@@ -91,11 +91,14 @@ pub struct SwitchBranchResult {
     pub blocking_files: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
+    /// The last of the commits that were on no branch, and now are on none still.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_behind: Option<String>,
 }
 
 impl SwitchBranchResult {
     fn switched() -> Self {
-        SwitchBranchResult { switched: true, blocking_files: None, worktree_path: None }
+        SwitchBranchResult { switched: true, blocking_files: None, worktree_path: None, left_behind: None }
     }
 }
 
@@ -987,13 +990,17 @@ pub async fn create_branch(name: &str, cwd: &Path, checkout: bool, from: Option<
     if let Some(from) = from {
         assert_not_option(from, msg!("git.optionLabel.sourceBranch"))?;
     }
-    let mut args = if checkout { vec!["checkout", "-b", name] } else { vec!["branch", name] };
+    let _turn = super::lock(cwd).await;
+    if checkout {
+        super::ops::assert_no_operation(cwd).await?;
+    }
+    let mut args = if checkout { vec!["checkout", KEEP_IGNORED, "-b", name] } else { vec!["branch", name] };
     if let Some(from) = from {
         // From origin/main git would make that the new branch's upstream, and
         // its push would be refused (or land on main).
         args.extend(["--no-track", from]);
     }
-    check(super::run(&args, cwd, GitOptions::default()).await?, &args)?;
+    check(super::exec(&args, cwd, GitOptions::default()).await?, &args)?;
     Ok(())
 }
 
@@ -1025,29 +1032,42 @@ pub async fn checkout_remote_branch(remote_branch: &str, cwd: &Path) -> AppResul
     let short_taken = short != remote_branch && ref_exists(cwd, &format!("refs/heads/{short}")).await?;
     if short_taken && remote_name != "origin" {
         if ref_exists(cwd, &format!("refs/heads/{remote_branch}")).await? {
-            return run_checkout(&["checkout", remote_branch], cwd).await;
+            return run_checkout(&["checkout", KEEP_IGNORED, remote_branch], cwd).await;
         }
         // The start point is the full remote-tracking ref, so a local name equal
         // to `upstream/main` is not read as the remote ref itself.
         let start = format!("refs/remotes/{remote_branch}");
-        return run_checkout(&["checkout", "-b", remote_branch, "--track", &start], cwd).await;
+        return run_checkout(&["checkout", KEEP_IGNORED, "-b", remote_branch, "--track", &start], cwd).await;
     }
-    run_checkout(&["checkout", "--track", remote_branch], cwd).await
+    run_checkout(&["checkout", KEEP_IGNORED, "--track", remote_branch], cwd).await
 }
+
+/// Without it git replaces an ignored file (a .env) that the other branch
+/// tracks, and what it had is nowhere else.
+const KEEP_IGNORED: &str = "--no-overwrite-ignore";
 
 /// A checkout blocked by local changes comes back as data, not an error, so the
 /// UI can offer to stash them. LC_ALL=C keeps git's message in English, which
 /// is what parse_checkout_blockers reads; any other failure is an error.
 async fn run_checkout(args: &[&str], cwd: &Path) -> AppResult<SwitchBranchResult> {
-    let result = super::run(args, cwd, GitOptions::env(c_locale())).await?;
+    // Git's warning when commits made on no branch are left: "git branch <new-branch-name> 1a2b3c4".
+    static LEFT_BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"git branch <new-branch-name> ([0-9a-f]+)").unwrap());
+    let _turn = super::lock(cwd).await;
+    super::ops::assert_no_operation(cwd).await?;
+    let result = super::exec(args, cwd, GitOptions::env(c_locale())).await?;
     if result.ok() {
-        return Ok(SwitchBranchResult::switched());
+        let left_behind = LEFT_BEHIND.captures(&result.stderr).map(|found| found[1].to_string());
+        return Ok(SwitchBranchResult { left_behind, ..SwitchBranchResult::switched() });
     }
     if let Some(files) = parse_checkout_blockers(&result.stderr) {
-        return Ok(SwitchBranchResult { switched: false, blocking_files: Some(files), worktree_path: None });
+        // The offer to stash them would not help: a stash leaves ignored files where they are.
+        if let Some(path) = super::ops::first_ignored_file(cwd, &files).await? {
+            bail!(msg!("git.ignoredWouldOverwrite", path));
+        }
+        return Ok(SwitchBranchResult { switched: false, blocking_files: Some(files), worktree_path: None, left_behind: None });
     }
     if let Some(conflict) = parse_worktree_conflict(&result.stderr) {
-        return Ok(SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(paths::normalize(&conflict.path)) });
+        return Ok(SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(paths::normalize(&conflict.path)), left_behind: None });
     }
     check(result, args)?;
     Ok(SwitchBranchResult::switched())
@@ -1066,8 +1086,13 @@ pub async fn delete_branch(name: &str, cwd: &Path, force: bool) -> AppResult<()>
 pub async fn rename_branch(old_name: &str, new_name: &str, cwd: &Path) -> AppResult<()> {
     assert_not_option(old_name, msg!("git.optionLabel.branchName"))?;
     assert_not_option(new_name, msg!("git.optionLabel.newBranchName"))?;
-    let args = ["branch", "-m", old_name, new_name];
     let _turn = super::lock(cwd).await;
+    // Changing only the case, git finds the old name's file where the disk
+    // ignores case and says the new one exists: forced, unless it really does.
+    let only_case = old_name != new_name && old_name.to_lowercase() == new_name.to_lowercase();
+    let names = super::read(&["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], cwd).await?.stdout;
+    let force = only_case && !names.lines().any(|name| name == new_name);
+    let args = ["branch", if force { "-M" } else { "-m" }, old_name, new_name];
     check(super::exec(&args, cwd, GitOptions::default()).await?, &args)?;
     // The remote branch keeps the old name, and git refuses to push to a name
     // that differs (push.default=simple): without the upstream, the UI offers
@@ -1113,7 +1138,7 @@ pub async fn switch_branch(name: &str, cwd: &Path) -> AppResult<SwitchBranchResu
     // The trailing -- makes git take the name as a branch only: without it, a
     // name that is also a file or folder restores that path from the index
     // (dropping its uncommitted edits) and exits 0 without switching.
-    run_checkout(&["checkout", name, "--"], cwd).await
+    run_checkout(&["checkout", KEEP_IGNORED, name, "--"], cwd).await
 }
 
 // --- Log, commits and history search -----------------------------------------
@@ -2012,6 +2037,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn says_which_commits_made_on_no_branch_were_left() {
+        let dir = repo("left-behind");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "a\n", "base");
+        git(cwd, &["checkout", "-q", "--detach"]);
+        assert_eq!(switch_branch("main", cwd).await.unwrap(), SwitchBranchResult::switched());
+        git(cwd, &["checkout", "-q", "--detach"]);
+        commit_file(cwd, "b.txt", "b\n", "on no branch");
+        let made = git(cwd, &["rev-parse", "HEAD"]);
+        let left = switch_branch("main", cwd).await.unwrap();
+        assert!(left.switched && left.left_behind.is_some_and(|hash| made.starts_with(&hash)));
+    }
+
+    #[tokio::test]
+    async fn renames_a_branch_changing_only_its_case() {
+        let dir = repo("rename-case");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "a\n", "base");
+        git(cwd, &["branch", "Foo"]);
+        rename_branch("Foo", "foo", cwd).await.unwrap();
+        assert_eq!(git(cwd, &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]), "foo\nmain");
+        git(cwd, &["branch", "bar"]);
+        assert!(rename_branch("foo", "bar", cwd).await.is_err());
+    }
+
+    #[tokio::test]
     async fn returns_every_branch_with_parents_and_refs_for_the_graph() {
         let h = history();
         let repo = &h.repo.0;
@@ -2480,7 +2531,7 @@ mod tests {
     }
 
     fn in_worktree(path: &Path) -> SwitchBranchResult {
-        SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(normalized(path)) }
+        SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(normalized(path)), left_behind: None }
     }
 
     #[tokio::test]
@@ -2829,7 +2880,7 @@ mod tests {
     #[test]
     fn serializes_switch_results_and_commit_details_as_the_ui_reads_them() {
         assert_eq!(serde_json::to_value(SwitchBranchResult::switched()).unwrap(), serde_json::json!({ "switched": true }));
-        let blocked = SwitchBranchResult { switched: false, blocking_files: Some(strings(&["a"])), worktree_path: None };
+        let blocked = SwitchBranchResult { switched: false, blocking_files: Some(strings(&["a"])), worktree_path: None, left_behind: None };
         assert_eq!(serde_json::to_value(blocked).unwrap(), serde_json::json!({ "switched": false, "blockingFiles": ["a"] }));
         let (commit, _) = split_commit(&["h", "s", "n", "e", "d", "sum", " body \n"].join("\x1f"));
         let details = serde_json::to_value(CommitDetails { commit, parents: strings(&["p"]) }).unwrap();

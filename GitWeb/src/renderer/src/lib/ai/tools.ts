@@ -69,6 +69,23 @@ export interface ToolPreview {
   visual?: ToolVisual
 }
 
+// Characters that show nothing, or change the order the others are read in: invisible marks, the
+// "tag" copies of the ASCII letters, controls. Joiners and variation selectors are part of emoji and
+// of some scripts, one at a time.
+const HIDDEN =
+  // oxlint-disable-next-line no-control-regex, no-misleading-character-class -- lone controls and marks are what it looks for
+  /[\0-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\xAD\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFA0\u{E0000}-\u{E0FFF}]|[\u200C\u200D\uFE00-\uFE0F]{2,}/gu
+
+/** A preview as the approval card shows it: what the text hides is written out, as in "[U+202E]". */
+export function revealHidden<T>(preview: T): T {
+  if (typeof preview === 'string') {
+    return preview.replace(HIDDEN, (found) => [...found].map((c) => `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}]`).join('')) as T
+  }
+  if (Array.isArray(preview)) return preview.map(revealHidden) as T
+  if (preview === null || typeof preview !== 'object') return preview
+  return Object.fromEntries(Object.entries(preview).map(([key, value]) => [key, revealHidden(value)])) as T
+}
+
 export interface ToolPrepareResult {
   preview: ToolPreview
   resolvedArgs: Record<string, string>
@@ -2320,7 +2337,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         const shown = files.slice(0, includeDiffs ? 15 : 40)
         for (const f of shown) {
           lines.push(`- ${f.status} ${f.filename} (+${f.additions}/-${f.deletions})`)
-          if (includeDiffs && f.patch) lines.push('```diff\n' + truncate(withheldForAi(f.filename, f.patch), 3000) + '\n```')
+          if (includeDiffs && f.patch) lines.push('```diff\n' + truncate(withheldForAi(f.filename, f.patch, f.previous_filename), 3000) + '\n```')
         }
         if (files.length > shown.length) lines.push(t.moreFilesSentence(files.length - shown.length))
       }

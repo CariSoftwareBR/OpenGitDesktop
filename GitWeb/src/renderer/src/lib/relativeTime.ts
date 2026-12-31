@@ -1,6 +1,16 @@
 import type { Locale } from '../../../shared/i18n'
 
-const cache = new Map<Locale, Intl.RelativeTimeFormat>()
+const cache = new Map<string, Intl.RelativeTimeFormat>()
+
+function formatter(locale: Locale, numeric: 'always' | 'auto'): Intl.RelativeTimeFormat {
+  const key = `${locale} ${numeric}`
+  let rtf = cache.get(key)
+  if (!rtf) {
+    rtf = new Intl.RelativeTimeFormat(locale, { numeric, style: 'short' })
+    cache.set(key, rtf)
+  }
+  return rtf
+}
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 24 * 3600],
@@ -13,17 +23,13 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 
 /** "há 3 horas" / "3 hours ago" — compact, for dense lists. */
 export function relativeTime(locale: Locale, iso: string, now = Date.now()): string {
-  let rtf = cache.get(locale)
-  if (!rtf) {
-    rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' })
-    cache.set(locale, rtf)
-  }
   const seconds = (Date.parse(iso) - now) / 1000
   if (!Number.isFinite(seconds)) return iso
   for (const [unit, size] of UNITS) {
-    if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit)
+    // Not 'auto', whose "yesterday" and "last month" are calendar words: this is time elapsed.
+    if (Math.abs(seconds) >= size) return formatter(locale, 'always').format(Math.round(seconds / size), unit)
   }
-  return rtf.format(0, 'minute')
+  return formatter(locale, 'auto').format(0, 'minute')
 }
 
 /** How long from `startIso` to `endIso` (or to now): "45s", "3m 12s", "1h 4m". */

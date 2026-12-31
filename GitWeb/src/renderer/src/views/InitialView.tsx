@@ -383,14 +383,21 @@ function InitialView(): JSX.Element {
   useEffect(() => {
     let lastFetch = Date.now()
     let lastCheck = Date.now()
+    // Each check costs a few git processes per repository: with dozens of them,
+    // the timer rests ten times what the last pass took.
+    let restUntil = 0
     function tick(event?: Event): void {
       if (document.visibilityState !== 'visible') return
       const now = Date.now()
       const fetch = now - lastFetch >= RECENT_FETCH_INTERVAL_MS
-      if (!event && !fetch && !document.hasFocus() && now - lastCheck < RECENT_BACKGROUND_INTERVAL_MS) return
+      if (!event && !fetch && (now < restUntil || (!document.hasFocus() && now - lastCheck < RECENT_BACKGROUND_INTERVAL_MS))) return
       if (fetch) lastFetch = now
       lastCheck = now
-      void refreshRecentRepoChecks({ fetch })
+      void refreshRecentRepoChecks({ fetch }).then(() => {
+        const done = Date.now()
+        // A pass that fetched measures the network, not the work here.
+        if (!fetch) restUntil = Math.max(restUntil, done + Math.min(10 * (done - now), RECENT_BACKGROUND_INTERVAL_MS))
+      })
       if (event && ownersFailed.current) {
         ownersFailed.current = false
         setOwnersRetry((n) => n + 1)
@@ -447,14 +454,18 @@ function InitialView(): JSX.Element {
     const path = await window.api.dialogs.openDirectory()
     if (!path) return
 
-    if (await window.api.git.repositoryRoot(path)) {
-      await openRepository(path)
-      return
-    }
-
-    setIsScanningFolder(true)
     try {
+      const root = await window.api.git.repositoryRoot(path)
+      // Another repository was opened meanwhile: that one stays.
+      if (!mounted.current) return
+      if (root) {
+        await openRepository(path)
+        return
+      }
+
+      setIsScanningFolder(true)
       const found = await window.api.git.scanForRepositories(path)
+      if (!mounted.current) return
       if (found.length === 0) {
         setError(t.noRepoFound(path))
       } else if (found.length === 1) {
@@ -462,6 +473,8 @@ function InitialView(): JSX.Element {
       } else {
         setFoundRepoPaths(found)
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setIsScanningFolder(false)
     }

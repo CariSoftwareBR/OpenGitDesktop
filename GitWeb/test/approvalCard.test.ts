@@ -22,6 +22,15 @@ it.each([
   expect(cardText(value)).toContain('hidden')
 })
 
+it('shows characters that would go out unseen, and leaves emoji and accents alone', () => {
+  const tags = [...'hi'].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('')
+  expect(cardText(`Thanks!${tags}`)).toContain('Thanks![U+E0068][U+E0069]')
+  expect(cardText('Do \u202Etcejer\u202C this\nx')).toContain('[U+202E]tcejer[U+202C]')
+  expect(cardText(`a${'\u200D\u200C'.repeat(2)}b`)).toContain('a[U+200D][U+200C][U+200D][U+200C]b')
+  const plain = 'Ação ✅ 👩‍💻 ❤️ مرحبا'
+  expect(cardText(plain)).toContain(plain)
+})
+
 it('shows commands without the fence around them', () => {
   expect(cardText('```sh\ngit push\ngit pull\n```')).toMatch(/git push\ngit pull/)
   expect(cardText('```sh\ngit push\n```')).not.toContain('```')

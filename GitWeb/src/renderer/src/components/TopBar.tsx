@@ -147,7 +147,10 @@ function RepoCard({ compact }: { compact: boolean }): JSX.Element {
     setOpen(false)
     triggerRef.current?.focus()
   }, [])
-  useClickOutside([ref, menuRef], close)
+  // Closed, it must not take the focus from whoever is typing.
+  useClickOutside([ref, menuRef], () => {
+    if (open) close()
+  })
   useMenuKeyboard(menuRef, open, close)
 
   const name = repoPath ? basename(repoPath) : ''
@@ -260,7 +263,10 @@ function BranchCard({ compact }: { compact: boolean }): JSX.Element {
     setOpen(false)
     triggerRef.current?.focus()
   }, [])
-  useClickOutside([ref, menuRef], close)
+  // Closed, it must not take the focus from whoever is typing.
+  useClickOutside([ref, menuRef], () => {
+    if (open) close()
+  })
   useMenuKeyboard(menuRef, open, close)
 
   const { detachedHead } = useT().tools
@@ -787,6 +793,7 @@ interface Props {
 }
 
 function TopBar({ menuOpen, onToggleMenu }: Props): JSX.Element {
+  const repoPath = useRepoStore((s) => s.currentRepoPath)
   const t = useT().topBar
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
   const menuLabel = menuOpen ? t.closeMenu : t.openMenu
@@ -808,7 +815,8 @@ function TopBar({ menuOpen, onToggleMenu }: Props): JSX.Element {
             project" to "what state it is in" — instead of loose tiles. */}
         <div className="status-cluster" aria-label={t.repoBranchSync}>
           <RepoCard compact={narrow} />
-          <BranchCard compact={narrow} />
+          {/* Keyed: a dialog about a branch of one repository must not act on the next. */}
+          <BranchCard key={repoPath} compact={narrow} />
           <SyncCard compact={narrow} />
           <UpstreamSyncCard compact={narrow} />
         </div>

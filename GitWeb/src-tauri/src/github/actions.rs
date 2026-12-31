@@ -84,8 +84,9 @@ pub struct CheckFailure {
 struct ApiAnnotation {
     path: String,
     start_line: Option<u64>,
-    annotation_level: String,
-    message: String,
+    // GitHub documents both as nullable.
+    annotation_level: Option<String>,
+    message: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -144,14 +145,17 @@ async fn describe_failed_run(gh: &GitHub, owner: &str, repo: &str, run: &ApiChec
     let (annotations, job, log) = futures_util::join!(read_annotations, read_job, read_log);
     if let Ok(annotations) = annotations {
         let read = annotations.len() as u64;
-        let failing: Vec<ApiAnnotation> = annotations.into_iter().filter(|a| a.annotation_level == "failure" && !is_exit_code_notice(&a.message)).collect();
+        let failing: Vec<ApiAnnotation> = annotations
+            .into_iter()
+            .filter(|a| a.annotation_level.as_deref() == Some("failure") && !a.message.as_deref().is_some_and(is_exit_code_notice))
+            .collect();
         let total_failing = failing.len() as u64;
         failure.annotations = failing
             .into_iter()
             .take(MAX_ANNOTATIONS)
             .map(|a| {
                 let line = a.start_line.filter(|&l| l != 0).map(|l| format!(":{l}")).unwrap_or_default();
-                format!("{}{line} {}", a.path, a.message)
+                format!("{}{line} {}", a.path, a.message.unwrap_or_default())
             })
             .collect();
         // Failures past those shown, and any annotation not read at all (whose level is unknown).

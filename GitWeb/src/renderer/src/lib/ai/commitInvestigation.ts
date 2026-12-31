@@ -126,7 +126,7 @@ function buildCommitBrief(
 
   let included = 0
   for (const file of files) {
-    const digest = hunkDigest(withheldForAi(file.path, patches.get(file.path) ?? ''))
+    const digest = hunkDigest(withheldForAi(file.path, patches.get(file.path) ?? '', file.oldPath))
     const entry = `${file.status} ${file.path}${digest ? `\n${digest}` : ''}`
     const next = `${brief}\n${entry}`
     if (estimateTokens(next) > tokenLimit) {

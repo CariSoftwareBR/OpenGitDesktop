@@ -59,6 +59,7 @@ import SensitiveFilesDialog from '../components/SensitiveFilesDialog'
 import { orbInCorner, useOrbSpot } from '../lib/orbPosition'
 import PullRequestList, { PrStateIcon, prTone } from '../components/PullRequestList'
 import { arrangePullRequests, loadPullRequestLayout } from '../lib/pullRequestList'
+import { singleClick } from '../lib/singleClick'
 import EmptyState from '../components/EmptyState'
 
 type PrMessages = Messages['pullRequests']
@@ -1253,7 +1254,7 @@ function NewPullRequestWizard({
             {step === 3 && (
               <button
                 type="button"
-                onClick={() => void handleDestinationAdvance()}
+                onClick={singleClick(handleDestinationAdvance)}
                 disabled={!canGoNext || preparing}
                 className="btn-primary"
               >
@@ -1271,7 +1272,7 @@ function NewPullRequestWizard({
             {step === 4 && (
               <button
                 type="button"
-                onClick={() => void handleCreate()}
+                onClick={singleClick(handleCreate)}
                 disabled={isBusy || !title.trim() || !head || !base}
                 className="btn-primary"
               >

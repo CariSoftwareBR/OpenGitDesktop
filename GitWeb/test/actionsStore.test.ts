@@ -7,6 +7,7 @@ vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 
 const { usePullRequestStore } = await import('../src/renderer/src/store/pullRequestStore')
 const { useActionsStore } = await import('../src/renderer/src/store/actionsStore')
+const { useRepoStore } = await import('../src/renderer/src/store/repoStore')
 
 const run = (id: number, status: string): WorkflowRun =>
   ({ id, workflow: 'CI', title: `run ${id}`, number: id, attempt: 1, branch: 'main', actor: 'dev', status, conclusion: null, createdAt: '', startedAt: '', updatedAt: '', url: '' }) as unknown as WorkflowRun
@@ -59,6 +60,15 @@ describe('the page on screen', () => {
       vi.useRealTimers()
     }
   })
+})
+
+it('stays on the workflow being edited when a manual run lands', async () => {
+  github.listWorkflowRuns.mockResolvedValue({ total: 0, runs: [] })
+  useActionsStore.setState({ mode: 'workflows' })
+  useRepoStore.setState({ leaveViewGuard: () => true })
+  await useActionsStore.getState().dispatchWorkflow({ id: 1, name: 'CI' } as never, 'main', {})
+  expect(useActionsStore.getState().mode).toBe('workflows')
+  useRepoStore.setState({ leaveViewGuard: null })
 })
 
 describe('an answer that arrives after another repository was opened', () => {

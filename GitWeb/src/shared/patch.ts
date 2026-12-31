@@ -150,11 +150,20 @@ function withoutRename(preamble: string[]): string[] {
   return [renamed.replace(/^\+\+\+ ("?)[^/]+\//, '--- $1a/'), renamed]
 }
 
-export function extractHunkPatch(file: ParsedFileDiff, hunkIndex: number): string {
+/**
+ * One hunk as a patch of its own. The other hunks stay out of it, so on the side the patch is not
+ * applied to, the hunk is not moved by those before it: the header says where it really lands, or
+ * git would take an identical block near the wrong line. `reverse`: for `git apply --reverse`.
+ */
+export function extractHunkPatch(file: ParsedFileDiff, hunkIndex: number, reverse = false): string {
   const hunk = file.hunks[hunkIndex]
   if (!hunk) return ''
+  const shift = file.hunks.slice(0, hunkIndex).reduce((sum, h) => sum + h.newCount - h.oldCount, 0)
+  const oldStart = hunk.oldStart + (reverse ? shift : 0)
+  const newStart = hunk.newStart - (reverse ? 0 : shift)
+  const header = hunk.header.replace(HUNK_HEADER, `@@ -${oldStart},${hunk.oldCount} +${newStart},${hunk.newCount} @@`)
   const preamble = withoutRename(ensureDiffPreamble(file))
-  return `${preamble.join('\n')}\n${hunk.header}\n${hunk.lines.join('\n')}\n`
+  return `${preamble.join('\n')}\n${header}\n${hunk.lines.join('\n')}\n`
 }
 
 function ensureDiffPreamble(file: ParsedFileDiff): string[] {

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use futures_util::future::try_join_all;
 use regex::Regex;
@@ -244,11 +244,23 @@ pub fn parse_status_branch_header(header: &str) -> BranchHeader {
     if !header.starts_with("## HEAD (no branch)") {
         if let Some(found) = HEADER.captures(header) {
             branch = found.get(1).map(|m| m.as_str().trim().to_string()).filter(|name| !name.is_empty());
-            upstream = found.get(2).map(|m| m.as_str().to_string());
+            // Deleted there: nothing to compare with, and a push publishes it again.
+            upstream = found.get(2).map(|m| m.as_str().to_string()).filter(|_| !header.ends_with(" [gone]"));
         }
     }
     let count = |pattern: &Regex| pattern.captures(header).and_then(|found| found[1].parse().ok()).unwrap_or(0);
     BranchHeader { branch, upstream, ahead: count(&AHEAD), behind: count(&BEHIND) }
+}
+
+const SLOW_STATUS: Duration = Duration::from_secs(2);
+/// Repositories (by queue key) whose index was already refreshed by this process.
+static REFRESHED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Saves what git learned by reading the files. In a repository copied from
+/// another folder no file matches the times in the index, and a status that
+/// never writes it would read every file again on each poll. Best effort.
+async fn save_refreshed_index(cwd: &Path) {
+    let _ = run(&["status", "--porcelain", "--untracked-files=no"], cwd, GitOptions::default()).await;
 }
 
 pub async fn get_status(cwd: &Path) -> AppResult<RepoStatus> {
@@ -258,8 +270,14 @@ pub async fn get_status(cwd: &Path) -> AppResult<RepoStatus> {
     // --untracked-files=all lists every new file instead of collapsing a new
     // folder into one "src/" entry, which could be neither viewed nor staged
     // file by file.
+    let started = Instant::now();
     let result = read(&["status", "--porcelain=v1", "-z", "-b", "--untracked-files=all"], cwd).await?;
     let result = check(result, &["status"])?;
+    if started.elapsed() > SLOW_STATUS && REFRESHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(queue_key(cwd)) {
+        let cwd = cwd.to_path_buf();
+        // In its own task: a caller may be holding the repository's turn.
+        tokio::spawn(async move { save_refreshed_index(&cwd).await });
+    }
 
     // -b puts the branch header first, as its own NUL-terminated record.
     let raw = result.stdout.as_str();
@@ -790,6 +808,7 @@ pub async fn reset_soft_head(cwd: &Path) -> AppResult<()> {
 
 /// The caller holds the repository's queue; nothing here queues behind it.
 async fn reset_soft_head_in_queue(cwd: &Path) -> AppResult<()> {
+    super::ops::assert_may_rewrite_last_commit(cwd).await?;
     let parent = read(&["rev-parse", "--verify", "HEAD~1"], cwd).await?;
     if !parent.ok() {
         // HEAD~1 also fails on a shallow/grafted clone, where deleting the ref
@@ -826,6 +845,7 @@ async fn is_root_commit(cwd: &Path) -> AppResult<bool> {
 
 /// The caller holds the repository's queue.
 async fn commit_amend_in_queue(cwd: &Path, summary: Option<&str>, description: Option<&str>) -> AppResult<()> {
+    super::ops::assert_may_rewrite_last_commit(cwd).await?;
     let summary = summary.map(str::trim).filter(|s| !s.is_empty());
     let description = description.map(str::trim).filter(|d| !d.is_empty());
     let Some(summary) = summary else {
@@ -1195,7 +1215,6 @@ mod tests {
     use super::*;
     use crate::testing::{commit_file, git, repo, TempDir};
     use std::fs;
-    use std::time::Duration;
 
     // --- A stand-in for the OS trash, as the TS tests mocked shell.trashItem ---
 
@@ -1283,6 +1302,8 @@ mod tests {
             parse_status_branch_header("## feature/1.2.3...origin/feature/1.2.3 [ahead 1, behind 2]"),
             BranchHeader { branch: Some("feature/1.2.3".into()), upstream: Some("origin/feature/1.2.3".into()), ahead: 1, behind: 2 }
         );
+        // The remote branch was deleted: there is nothing to compare with.
+        assert_eq!(parse_status_branch_header("## feat...origin/feat [gone]").upstream, None);
         let unborn = parse_status_branch_header("## No commits yet on main");
         assert_eq!((unborn.branch.as_deref(), unborn.upstream), (Some("main"), None));
     }
@@ -1350,6 +1371,20 @@ mod tests {
     fn co_author_credits_only_the_project() {
         assert!(PROJECT_CO_AUTHOR_TRAILER.starts_with("Co-authored-by: OpenGitDesktop <"));
         assert!(!PROJECT_CO_AUTHOR_TRAILER.to_lowercase().contains("paulocarinhena"));
+    }
+
+    #[tokio::test]
+    async fn saving_the_index_ends_the_reading_of_unchanged_files() {
+        let dir = repo("refresh-index");
+        commit_file(&dir.0, "a.txt", "a\n", "a");
+        let file = std::fs::File::options().write(true).open(dir.path("a.txt")).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        drop(file);
+        // diff-files trusts only the index: it lists what git has to read.
+        get_status(&dir.0).await.unwrap();
+        assert_ne!(git(&dir.0, &["diff-files", "--name-only"]), "");
+        save_refreshed_index(&dir.0).await;
+        assert_eq!(git(&dir.0, &["diff-files", "--name-only"]), "");
     }
 
     #[tokio::test]

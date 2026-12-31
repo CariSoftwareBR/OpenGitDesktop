@@ -1,11 +1,11 @@
 import { getT } from './i18n'
 
-/** Reads a conflicted file; null when it is gone because one side deleted it. Other failures still throw. */
+/** Reads a conflicted file; null when there is no text: one side deleted it, or it is a submodule's folder. Other failures still throw. */
 export async function readConflictedFile(repoPath: string, path: string): Promise<string | null> {
   try {
     return await window.api.fs.readRepoFile(repoPath, path)
   } catch (err) {
-    if (/ENOENT/.test(err instanceof Error ? err.message : String(err))) return null
+    if (/ENOENT|EISDIR/.test(err instanceof Error ? err.message : String(err))) return null
     throw err
   }
 }

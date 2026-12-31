@@ -626,6 +626,10 @@ pub async fn create_pull_request(gh: &GitHub, owner: &str, repo: &str, input: &V
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct PullRequestFile {
     pub filename: String,
+    /// The name it had, when the pull request renames it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub previous_filename: Option<String>,
     pub status: String,
     pub additions: u64,
     pub deletions: u64,
@@ -639,6 +643,7 @@ pub async fn list_pull_request_files(gh: &GitHub, owner: &str, repo: &str, numbe
     #[serde(default)]
     struct ApiFile {
         filename: String,
+        previous_filename: Option<String>,
         status: String,
         additions: u64,
         deletions: u64,
@@ -648,7 +653,14 @@ pub async fn list_pull_request_files(gh: &GitHub, owner: &str, repo: &str, numbe
     let files: Vec<ApiFile> = gh.get_all(format!("{}/pulls/{number}/files?per_page=100", repository_path(owner, repo)), &token, 50).await?;
     Ok(files
         .into_iter()
-        .map(|f| PullRequestFile { filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch })
+        .map(|f| PullRequestFile {
+            filename: f.filename,
+            previous_filename: f.previous_filename,
+            status: f.status,
+            additions: f.additions,
+            deletions: f.deletions,
+            patch: f.patch,
+        })
         .collect())
 }
 
