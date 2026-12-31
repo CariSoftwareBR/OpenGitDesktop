@@ -490,26 +490,50 @@ pub async fn fetch_dry_run(ctx: &Ctx, cwd: &Path) -> AppResult<GitResult> {
     run(&["fetch", "--dry-run"], cwd, GitOptions::env(env)).await
 }
 
+/// Whether writing files downloads LFS ones with the app's login: without a
+/// token there is nothing to refuse; without the filter (or with
+/// `git lfs install --skip-smudge`) nothing is downloaded.
+async fn downloads_lfs(cwd: &Path, env: &HashMap<String, String>) -> AppResult<bool> {
+    let filter = read(&["config", "--get", "filter.lfs.process"], cwd).await?;
+    Ok(!env.is_empty() && filter.ok() && !filter.stdout.contains("--skip"))
+}
+
 /// Brings in the LFS files a pull is about to write. A pull whose LFS download
 /// is refused stops with the working tree half updated and cannot be repeated,
 /// so the refusal has to be found, and worked around, before it starts.
 /// Some(result) when they were refused without the token too.
 async fn fetch_lfs_before_pull(cwd: &Path, env: &HashMap<String, String>) -> AppResult<Option<GitResult>> {
-    // Without a token there is nothing to refuse; without the filter (or with
-    // `git lfs install --skip-smudge`) a pull downloads no LFS files.
-    let filter = read(&["config", "--get", "filter.lfs.process"], cwd).await?;
-    if env.is_empty() || !filter.ok() || filter.stdout.contains("--skip") {
+    if !downloads_lfs(cwd, env).await? {
         return Ok(None);
     }
     // Any other failure here is left for the pull itself to report.
     if !exec(&["fetch"], cwd, GitOptions::env(env.clone())).await?.ok() {
         return Ok(None);
     }
-    let changed = read(&["lfs", "ls-files", "--name-only", "HEAD", "@{upstream}"], cwd).await?;
+    download_lfs(cwd, env, "@{upstream}").await
+}
+
+/// The same for a switch to `target`, which has no login of its own either.
+pub async fn fetch_lfs_before_checkout(cwd: &Path, env: &HashMap<String, String>, target: &str) -> AppResult<()> {
+    assert_not_option(target, msg!("git.optionLabel.branchName"))?;
+    // Most repositories have no LFS files, and this is far quicker than asking git-lfs.
+    if !downloads_lfs(cwd, env).await? || !read(&["grep", "-q", "-e", "filter=lfs", target, "--", "*.gitattributes"], cwd).await?.ok() {
+        return Ok(());
+    }
+    if let Some(refused) = download_lfs(cwd, env, target).await? {
+        check(refused, &["lfs", "fetch"])?;
+    }
+    Ok(())
+}
+
+/// Downloads the LFS files that differ between HEAD and `target`, without the
+/// token when the organization refuses it. Some(result) when refused both ways.
+async fn download_lfs(cwd: &Path, env: &HashMap<String, String>, target: &str) -> AppResult<Option<GitResult>> {
+    let changed = read(&["lfs", "ls-files", "--name-only", "HEAD", target], cwd).await?;
     if !changed.ok() || changed.stdout.trim().is_empty() {
         return Ok(None);
     }
-    let download = ["lfs", "fetch", "origin", "@{upstream}"];
+    let download = ["lfs", "fetch", "origin", target];
     let with_token = exec(&download, cwd, GitOptions::env(env.clone())).await?;
     if with_token.ok() || !oauth_app_refused(&with_token.stderr) {
         return Ok(None);
@@ -1458,7 +1482,9 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
         if !status.entries.is_empty() {
             return Ok(update_result("skippedDirty", json!(msg!("git.uncommittedChanges", status.entries.len())), 0));
         }
-        let result = run_pull(&["pull", "--ff-only"], cwd, &env).await?;
+        // Named: a bare pull brings what the branch tracks, which may be another
+        // remote or nothing, not what was counted above.
+        let result = run_pull(&["pull", "--ff-only", "origin", &local_ref], cwd, &env).await?;
         if !result.ok() {
             return Ok(update_result("failed", first_error_line(&result.stderr, msg!("git.pullFfOnlyFailed")), 0));
         }
@@ -1562,13 +1588,22 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
         if !branch.is_empty() && current.as_deref() != Some(branch) {
             bail!(msg!("git.pushBranchChanged", branch, current));
         }
-        check(exec(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
+        // The branch's own remote, which is not always origin.
+        check(exec(&["fetch"], cwd, GitOptions::env(env.clone())).await?, &["fetch"])?;
         integrate_upstream_if_behind(cwd, &env).await?;
     }
 
     // In full: a tag with the branch's name would make the short one ambiguous.
     let local_ref = format!("refs/heads/{branch}");
-    let args = if set_upstream { vec!["push", "-u", "origin", &local_ref] } else { vec!["push"] };
+    // Named, because a bare push also sends what remote.<name>.push or
+    // push.default=matching add. Without a target, git explains why itself.
+    let target = if set_upstream || branch.is_empty() { None } else { push_target(cwd, branch).await? };
+    let refspec = target.as_ref().map(|target| target.refspec(branch));
+    let args = match (&target, &refspec) {
+        _ if set_upstream => vec!["push", "-u", "origin", &local_ref],
+        (Some(target), Some(refspec)) => vec!["push", target.remote.as_str(), refspec],
+        _ => vec!["push"],
+    };
     let result = exec(&args, cwd, GitOptions::env(env.clone())).await?;
     if result.ok() {
         return Ok(());
@@ -1577,13 +1612,41 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
     // Race: the remote moved between fetch and push, one more integrate attempt.
     static REJECTED: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)non-fast-forward|fetch first|behind"));
     if REJECTED.is_match(&format!("{}\n{}", result.stderr, result.stdout)) {
-        check(exec(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
+        check(exec(&["fetch"], cwd, GitOptions::env(env.clone())).await?, &["fetch"])?;
         integrate_upstream_if_behind(cwd, &env).await?;
         check(exec(&args, cwd, GitOptions::env(env)).await?, &args)?;
         return Ok(());
     }
     check(result, &args)?;
     Ok(())
+}
+
+/// Where a push sends a branch.
+struct PushTarget {
+    remote: String,
+    /// The branch's name there.
+    name: String,
+    tracking: String,
+}
+
+impl PushTarget {
+    fn refspec(&self, branch: &str) -> String {
+        format!("refs/heads/{branch}:refs/heads/{}", self.name)
+    }
+}
+
+/// None when git has no place to push `branch` to.
+async fn push_target(cwd: &Path, branch: &str) -> AppResult<Option<PushTarget>> {
+    let format = "--format=%(push)%00%(push:remotename)%00%(upstream:remotename)";
+    let target = exec(&["for-each-ref", format, &format!("refs/heads/{branch}")], cwd, GitOptions::default()).await?;
+    let target: Vec<&str> = target.stdout.trim_end().split('\0').collect();
+    let [tracking, remote, upstream_remote] = target[..] else { bail!(msg!("git.notALocalBranch", branch)) };
+    let folder = format!("refs/remotes/{remote}/");
+    // Pushing to another remote than the one it pulls from (remote.pushDefault),
+    // git uses the branch's own name, but leaves %(push) empty.
+    let elsewhere = tracking.is_empty() && ![remote, upstream_remote].contains(&"") && remote != upstream_remote;
+    let tracking = if elsewhere { format!("{folder}{branch}") } else { tracking.to_string() };
+    Ok(tracking.strip_prefix(&folder).map(str::to_string).map(|name| PushTarget { remote: remote.to_string(), name, tracking }))
 }
 
 /// Publishes a locally rewritten `branch`, whichever one is checked out now.
@@ -1595,22 +1658,14 @@ pub async fn force_push_branch(ctx: &Ctx, cwd: &Path, branch: &str) -> AppResult
     let env = origin_auth_env(ctx, cwd).await?;
     let _turn = lock(cwd).await;
     let local_ref = format!("refs/heads/{branch}");
-    let target = exec(&["for-each-ref", "--format=%(push)%00%(push:remotename)%00%(upstream:remotename)", &local_ref], cwd, GitOptions::default()).await?;
-    let target: Vec<&str> = target.stdout.trim_end().split('\0').collect();
-    let [tracking, remote, upstream_remote] = target[..] else { bail!(msg!("git.notALocalBranch", branch)) };
-    let folder = format!("refs/remotes/{remote}/");
-    // Pushing to another remote than the one it pulls from (remote.pushDefault),
-    // git uses the branch's own name, but leaves %(push) empty.
-    let elsewhere = tracking.is_empty() && ![remote, upstream_remote].contains(&"") && remote != upstream_remote;
-    let tracking = if elsewhere { format!("{folder}{branch}") } else { tracking.to_string() };
-    let Some(name) = tracking.strip_prefix(&folder) else { bail!(msg!("git.noPushTarget", branch)) };
-    let tip = exec(&["rev-parse", "--verify", "--quiet", &tracking], cwd, GitOptions::default()).await?;
+    let Some(target) = push_target(cwd, branch).await? else { bail!(msg!("git.noPushTarget", branch)) };
+    let tip = exec(&["rev-parse", "--verify", "--quiet", &target.tracking], cwd, GitOptions::default()).await?;
     if !tip.ok() || !was_tip_of(cwd, &local_ref, tip.stdout.trim()).await? {
         bail!(msg!("git.leaseRejected"));
     }
-    let lease = format!("--force-with-lease=refs/heads/{name}:{}", tip.stdout.trim());
-    let refspec = format!("{local_ref}:refs/heads/{name}");
-    let args = ["push", lease.as_str(), remote, refspec.as_str()];
+    let lease = format!("--force-with-lease=refs/heads/{}:{}", target.name, tip.stdout.trim());
+    let refspec = target.refspec(branch);
+    let args = ["push", lease.as_str(), target.remote.as_str(), refspec.as_str()];
     let result = exec(&args, cwd, GitOptions::env(env)).await?;
     if !result.ok() && result.stderr.contains("(stale info)") {
         bail!(msg!("git.leaseRejected"));
@@ -1730,9 +1785,10 @@ fn profile_id_from_path(ctx: &Ctx, path: &str) -> Option<String> {
 }
 
 /// The folder as includeIf wants it: forward slashes and a trailing slash,
-/// which makes the match cover every repository below it.
+/// which makes the match cover every repository below it. Brackets are part of
+/// the name, not a glob.
 fn gitdir_pattern(folder: &str) -> String {
-    format!("{}/", folder.trim().replace('\\', "/").trim_end_matches('/'))
+    format!("{}/", folder.trim().replace('\\', "/").replace('[', "\\[").replace(']', "\\]").trim_end_matches('/'))
 }
 
 /// The global-config key for a profile's folder. Case-insensitive on Windows
@@ -2617,6 +2673,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_switch_gets_its_lfs_files_or_leaves_the_working_tree_alone() {
+        for public in [true, false] {
+            let (r, env) = remotes_with_incoming_lfs(&lfs_server(public));
+            git(&r.local, &["fetch", "-q"]);
+            git(&r.local, &["branch", "-q", "media", "origin/main"]);
+            let ready = fetch_lfs_before_checkout(&r.local, &env, "media").await;
+            assert_eq!(ready.is_ok(), public);
+            if public {
+                assert!(super::super::history::switch_branch("media", &r.local).await.unwrap().switched);
+                assert_eq!(fs::read_to_string(r.local.join("z.bin")).unwrap(), "hi lfs\n");
+            }
+            assert_eq!(git(&r.local, &["status", "--porcelain"]), "");
+        }
+    }
+
+    #[tokio::test]
+    async fn push_sends_only_the_named_branch_whatever_the_remote_is_configured_to_push() {
+        for (key, value) in [("remote.origin.push", "refs/heads/*:refs/heads/*"), ("push.default", "matching")] {
+            let r = remotes();
+            git(&r.local, &["config", key, value]);
+            commit_file(&r.local, "m.txt", "m\n", "not to be sent");
+            git(&r.local, &["switch", "-q", "-c", "feat", "origin/main"]);
+            commit_file(&r.local, "x.txt", "x\n", "one");
+            push_branch(&test_ctx(&r.root), &r.local, "feat", true).await.unwrap();
+            commit_file(&r.local, "x.txt", "y\n", "two");
+            push_branch(&test_ctx(&r.root), &r.local, "feat", false).await.unwrap();
+            assert_eq!(subjects(&r.remote, "feat"), "two,one,base");
+            assert_eq!(subjects(&r.remote, "main"), "base", "{key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn push_brings_in_a_teammates_commit_from_the_remote_the_branch_tracks() {
+        let r = remotes();
+        git(&r.local, &["remote", "rename", "origin", "upstream"]);
+        git(&r.local, &["remote", "add", "origin", s(&r.remote)]);
+        let fork = r.root.0.join("fork.git");
+        git(&r.root.0, &["clone", "-q", "--bare", s(&r.remote), s(&fork)]);
+        git(&r.local, &["remote", "set-url", "origin", s(&fork)]);
+        commit_file(&r.other, "t.txt", "t\n", "teammate");
+        git(&r.other, &["push", "-q", "origin", "main"]);
+        commit_file(&r.local, "m.txt", "m\n", "mine");
+        push_branch(&test_ctx(&r.root), &r.local, "main", false).await.unwrap();
+        assert_eq!(subjects(&r.remote, "main"), "mine,teammate,base");
+        assert_eq!(subjects(&fork, "main"), "base");
+    }
+
+    #[tokio::test]
+    async fn updating_the_default_branch_brings_what_origin_has_even_without_an_upstream() {
+        let r = remotes();
+        git(&r.local, &["branch", "--unset-upstream"]);
+        commit_file(&r.other, "t.txt", "t\n", "teammate");
+        git(&r.other, &["push", "-q", "origin", "main"]);
+        git(&r.local, &["fetch", "-q", "origin"]);
+        let result = update_to_default_branch(&test_ctx(&r.root), &r.local).await.unwrap();
+        assert_eq!((result.outcome, result.commits_pulled), ("updated", 1), "{}", result.message);
+        assert_eq!(subjects(&r.local, "main"), "teammate,base");
+    }
+
+    #[tokio::test]
     async fn push_refuses_when_another_branch_was_checked_out_meanwhile() {
         let r = remotes();
         git(&r.local, &["switch", "-q", "-c", "feat"]);
@@ -3253,6 +3369,8 @@ mod tests {
     #[test]
     fn writes_the_include_if_condition_git_expects() {
         assert_eq!(gitdir_pattern("C:\\Github\\Acme\\"), "C:/Github/Acme/");
+        // A folder's brackets are its name, not a glob.
+        assert_eq!(gitdir_pattern("C:\\w[1]"), "C:/w\\[1\\]/");
         assert_eq!(include_if_key("C:\\Github\\Acme", "windows"), "includeIf.gitdir/i:C:/Github/Acme/.path");
         assert_eq!(include_if_key("/home/me/acme", "linux"), "includeIf.gitdir:/home/me/acme/.path");
     }

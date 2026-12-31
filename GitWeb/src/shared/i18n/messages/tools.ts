@@ -382,6 +382,7 @@ const ptBR = {
   checkAllHeadline: 'Verificar atualizações em todos os repositórios recentes',
   fetchAllHeadline: 'Fetch em todos os repositórios recentes',
   pullRepoHeadline: (path: string) => `Pull em ${path}`,
+  pullRepoUnknown: (path: string) => `${path} não é um repositório do app. Use um dos caminhos de list_all_repos.`,
   pullAllHeadline: 'Pull em todos os repositórios com atualização pendente',
   pullAllWarning: 'Pode gerar conflitos em qualquer um dos repositórios.',
 
@@ -1114,6 +1115,7 @@ const en: M = {
   checkAllHeadline: 'Check every recent repository for updates',
   fetchAllHeadline: 'Fetch every recent repository',
   pullRepoHeadline: (path) => `Pull ${path}`,
+  pullRepoUnknown: (path) => `${path} is not a repository in the app. Use one of the paths from list_all_repos.`,
   pullAllHeadline: 'Pull every repository with pending updates',
   pullAllWarning: 'May cause conflicts in any of the repositories.',
 
@@ -1834,6 +1836,7 @@ const es: M = {
   checkAllHeadline: 'Buscar actualizaciones en todos los repositorios recientes',
   fetchAllHeadline: 'Fetch en todos los repositorios recientes',
   pullRepoHeadline: (path) => `Pull en ${path}`,
+  pullRepoUnknown: (path) => `${path} no es un repositorio de la app. Usa una de las rutas de list_all_repos.`,
   pullAllHeadline: 'Pull en todos los repositorios con actualizaciones pendientes',
   pullAllWarning: 'Puede generar conflictos en cualquiera de los repositorios.',
 

@@ -11,10 +11,11 @@ import { useAiStore } from '../store/aiStore'
 import { gitinIconUrl, rehypeGitinIcons } from '../lib/gitinIcons'
 import type { GitinIconCode } from '../../../shared/gitinIcons'
 
+// Whole addresses only: "src/a.ts" or "#notes" would open the browser on an address of the app itself.
 function isSafeHref(href: string | undefined): boolean {
   if (!href) return false
   try {
-    const parsed = new URL(href, 'https://example.invalid')
+    const parsed = new URL(href)
     return parsed.protocol === 'https:' || parsed.protocol === 'http:'
   } catch {
     return false

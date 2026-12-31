@@ -247,6 +247,31 @@ interface RepoState {
 const GRAPH_LOG_LIMIT = 400
 /** How much of a new, untracked file the diff pane shows. */
 const NEW_FILE_PREVIEW_CHARS = 200_000
+/** A diff longer than this (a dump, a generated file) takes seconds and hundreds of MB to lay out. */
+const MAX_DIFF_CHARS = 10_000_000
+
+/** What the diff pane shows for a file with no conflict. */
+async function readDiff(repoPath: string, path: string, staged: boolean, entry: StatusEntry | undefined): Promise<string> {
+  // git status reports an untracked directory as a single entry ending in
+  // "/" (it doesn't recurse into it) — that's not a file, so reading it
+  // would throw EISDIR.
+  if (path.endsWith('/')) return getT().stores.untrackedFolder
+
+  const isNewUntracked = !staged && entry?.index === '?' && entry?.worktree === '?'
+  if (!isNewUntracked) return diffToShow(await window.api.git.diff(path, repoPath, staged))
+  // `git diff` shows nothing for untracked files; read the raw content instead.
+  // Only its head: a character takes at most 4 bytes, so this many bytes
+  // still tell whether there is more than the preview shows.
+  const content = await window.api.fs.readRepoFile(repoPath, path, NEW_FILE_PREVIEW_CHARS * 4 + 4)
+  const preview =
+    content.length > NEW_FILE_PREVIEW_CHARS ? `${content.slice(0, NEW_FILE_PREVIEW_CHARS)}\n${getT().stores.fileTruncated}` : content
+  return preview || getT().stores.emptyNewFile
+}
+
+/** Whole or not at all: a hunk is staged from the text on screen. */
+function diffToShow(diffText: string): string {
+  return diffText.length > MAX_DIFF_CHARS ? getT().stores.diffTooLarge : diffText
+}
 const GRAPH_LOG_DEEP_LIMIT = 3000
 let historyFocusNonce = 0
 
@@ -330,6 +355,26 @@ async function leaveAndOpen(get: () => RepoState, path: string): Promise<boolean
   get().leaveView(() => (opening = get().openRepository(path)))
   await opening
   return opening !== undefined
+}
+
+/**
+ * Reads the diff on screen again: the file may have been edited, or the rest of it staged, since it
+ * was opened. Quiet: a failure here is one the next click on the file shows. A conflict is left
+ * alone, for the resolver holds choices made over the text it read.
+ */
+async function refreshOpenDiff(set: (partial: Partial<RepoState>) => void, get: () => RepoState): Promise<void> {
+  const { currentRepoPath, selectedFile, status, view, isHunkBusy } = get()
+  if (!currentRepoPath || !selectedFile || selectedFile.conflicted || view !== 'changes' || isHunkBusy) return
+  const { path, staged } = selectedFile
+  const entry = status?.entries.find((e) => e.path === path)
+  // Gone from its side of the list: the view picks another file by itself.
+  if (!entry || isConflicted(entry) || (staged ? entry.index : entry.worktree) === ' ') return
+  try {
+    const diffText = await readDiff(currentRepoPath, path, staged, entry)
+    if (get().selectedFile === selectedFile && !get().isHunkBusy && get().diffText !== diffText) set({ diffText })
+  } catch {
+    // Shown when the file is opened.
+  }
 }
 
 /**
@@ -741,8 +786,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
       if (seq < statusAppliedSeq) return
       statusAppliedSeq = seq
-      if (sameRepoStatus(get().status, status)) return
-      set({ status })
+      if (!sameRepoStatus(get().status, status)) set({ status })
+      void refreshOpenDiff(set, get)
     } catch (err) {
       if (generation !== repoOpenGeneration || get().currentRepoPath !== path) return
       set({ error: describeError(err) })
@@ -863,30 +908,9 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         return
       }
 
-      // git status reports an untracked directory as a single entry ending in
-      // "/" (it doesn't recurse into it) — that's not a file, so reading it
-      // would throw EISDIR.
-      if (path.endsWith('/')) {
-        if (!stillCurrent()) return
-        set({ diffText: getT().stores.untrackedFolder })
-        return
-      }
-
-      const isNewUntracked = !staged && entry?.index === '?' && entry?.worktree === '?'
-      if (isNewUntracked) {
-        // `git diff` shows nothing for untracked files; read the raw content instead.
-        // Only its head: a character takes at most 4 bytes, so this many bytes
-        // still tell whether there is more than the preview shows.
-        const content = await window.api.fs.readRepoFile(repoPath, path, NEW_FILE_PREVIEW_CHARS * 4 + 4)
-        if (!stillCurrent()) return
-        const preview =
-          content.length > NEW_FILE_PREVIEW_CHARS ? `${content.slice(0, NEW_FILE_PREVIEW_CHARS)}\n${getT().stores.fileTruncated}` : content
-        set({ diffText: preview || getT().stores.emptyNewFile })
-      } else {
-        const diffText = await window.api.git.diff(path, repoPath, staged)
-        if (!stillCurrent()) return
-        set({ diffText })
-      }
+      const diffText = await readDiff(repoPath, path, staged, entry)
+      if (!stillCurrent()) return
+      set({ diffText })
     } catch (err) {
       if (!stillCurrent()) return
       set({ error: describeError(err) })
@@ -1095,6 +1119,11 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       }
       const parsed = parseFileDiff(diffText)
       if (!parsed) throw new Error(getT().stores.cannotReadHunks)
+      // `git add -N`: the hunk is the whole file, which git has no copy of. It goes to the Trash.
+      if (action === 'discard' && parsed.preamble.some((line) => line.startsWith('new file mode '))) {
+        await get().discardPaths([path])
+        return
+      }
       const patch = extractHunkPatch(parsed, hunkIndex)
       if (!patch.trim()) throw new Error(getT().stores.invalidHunk)
       await window.api.git.applyPatch(currentRepoPath, patch, action !== 'discard', action !== 'stage')
@@ -1614,6 +1643,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       await window.api.git.stashApply(currentRepoPath, ref, hash)
       await get().refreshStatus()
     } catch (err) {
+      // It may have stopped on conflicts, which are now in the files.
+      await get().refreshStatus()
       here.fail(err)
     } finally {
       here.done()
@@ -1629,6 +1660,8 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       await window.api.git.stashPop(currentRepoPath, ref, hash)
       await Promise.all([get().refreshStatus(), get().refreshStashes()])
     } catch (err) {
+      // It may have stopped on conflicts, which are now in the files.
+      await get().refreshStatus()
       here.fail(err)
     } finally {
       here.done()
@@ -1725,7 +1758,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     const request = ++selectCommitFileSeq
     set({ selectedCommit: { ...selectedCommit, selectedPath: path }, commitDiffText: '' })
     try {
-      const commitDiffText = await window.api.git.commitDiff(commitHash, path, repoPath)
+      const commitDiffText = diffToShow(await window.api.git.commitDiff(commitHash, path, repoPath))
       if (request !== selectCommitFileSeq || generation !== repoOpenGeneration || get().currentRepoPath !== repoPath) return
       const current = get().selectedCommit
       if (!current || current.hash !== commitHash) return

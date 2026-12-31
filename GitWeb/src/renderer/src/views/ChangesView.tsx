@@ -26,7 +26,7 @@ import { useAppSettingsStore } from '../store/appSettingsStore'
 import { aiNotConfiguredMessage } from '../../../shared/aiPrompts'
 import { getActiveAiConfig, isAiConfigured, useAiStore } from '../store/aiStore'
 import { useAiUi } from '../lib/useAiUi'
-import { generateCommitMessage } from '../lib/ai/commitMessage'
+import { changedFilesText, generateCommitMessage } from '../lib/ai/commitMessage'
 import { captureDust, prefersReducedMotion, type Dust } from '../lib/disintegrate'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { useClickOutside } from '../lib/useClickOutside'
@@ -469,7 +469,7 @@ function ChangesView(): JSX.Element {
   const commitPanelRef = useRef<HTMLDivElement>(null)
   const [justCommitted, setJustCommitted] = useState(false)
   const [bulkAction, setBulkAction] = useState<'stage' | 'unstage' | 'discard' | null>(null)
-  const [focusIndex, setFocusIndex] = useState(0)
+  const [focus, setFocus] = useState({ row: '', index: 0 })
   const [confirm, setConfirm] = useState<
     | { type: 'abort' }
     | { type: 'discard'; paths: string[] }
@@ -638,6 +638,13 @@ function ChangesView(): JSX.Element {
     ]
   }, [conflicted, filteredStaged, filteredUnstaged])
 
+  // The focus stays on its file when a refresh puts others above it; once the file
+  // leaves the list (staged, filtered out), the one that took its place has it.
+  const focusIndex = useMemo(() => {
+    const at = flatEntries.findIndex((f) => rowId(f.kind, f.entry.path) === focus.row)
+    return at >= 0 ? at : Math.max(0, Math.min(focus.index, flatEntries.length - 1))
+  }, [flatEntries, focus])
+
   const virtualRows = useMemo<VirtualRow[]>(() => {
     const indexByKey = new Map<string, number>()
     flatEntries.forEach((f, i) => indexByKey.set(`${f.kind}:${f.entry.path}`, i))
@@ -688,8 +695,10 @@ function ChangesView(): JSX.Element {
   })
 
   useEffect(() => {
-    if (focusIndex >= flatEntries.length) setFocusIndex(Math.max(0, flatEntries.length - 1))
-  }, [flatEntries.length, focusIndex])
+    const item = flatEntries[focusIndex]
+    const row = item ? rowId(item.kind, item.entry.path) : ''
+    if (row !== focus.row || focusIndex !== focus.index) setFocus({ row, index: focusIndex })
+  }, [flatEntries, focusIndex, focus])
 
   useEffect(() => {
     if (narrow) return
@@ -715,7 +724,8 @@ function ChangesView(): JSX.Element {
   }, [narrow, totalCount, selectedFile, conflicted, staged, unstaged, selectFile, clearSelectedFile])
 
   useEffect(() => {
-    if (!shouldVirtualize) return
+    // Not when a refresh moved the focused row: the user may have scrolled elsewhere.
+    if (!shouldVirtualize || focusIndex !== focus.index) return
     const item = flatEntries[focusIndex]
     if (!item || item.kind === 'conflict') return
     const rowIndex = virtualRows.findIndex(
@@ -829,7 +839,7 @@ function ChangesView(): JSX.Element {
     try {
       const { settings, apiKey } = await getActiveAiConfig()
       const diff = await window.api.git.diffStagedAll(currentRepoPath)
-      const statusText = staged.map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
+      const statusText = changedFilesText(staged)
       const generated = await generateCommitMessage(settings, apiKey, currentBranch, statusText, diff)
       const now = useRepoStore.getState()
       // Another repository, or a message typed meanwhile (the fields unlock when this view is left and reopened).
@@ -873,7 +883,7 @@ function ChangesView(): JSX.Element {
     setContextMenu({
       x: e.clientX,
       y: e.clientY,
-      target: { path: entry.path, conflicted, untracked },
+      target: { path: entry.path, conflicted, untracked, discardable: !conflicted && entry.worktree !== ' ' },
       fullPath,
       fileExists
     })
@@ -935,7 +945,7 @@ function ChangesView(): JSX.Element {
   function selectFlat(index: number): void {
     const item = flatEntries[index]
     if (!item) return
-    setFocusIndex(index)
+    setFocus({ row: rowId(item.kind, item.entry.path), index })
     if (item.kind === 'conflict') selectFile(item.entry.path, false)
     else if (item.kind === 'staged') selectFile(item.entry.path, true)
     else selectFile(item.entry.path, false)
@@ -943,9 +953,9 @@ function ChangesView(): JSX.Element {
 
   // Tab reaches rows the arrows did not: the keys act on the row that has the focus.
   function handleListFocus(e: React.FocusEvent): void {
-    const row = (e.target as HTMLElement).closest('[role="row"]')?.id
-    const index = row ? flatEntries.findIndex((f) => rowId(f.kind, f.entry.path) === row) : -1
-    if (index >= 0) setFocusIndex(index)
+    const row = (e.target as HTMLElement).closest('[role="row"]')?.id ?? ''
+    const index = flatEntries.findIndex((f) => rowId(f.kind, f.entry.path) === row)
+    if (index >= 0) setFocus({ row, index })
   }
 
   function handleListKeyDown(e: React.KeyboardEvent): void {
@@ -960,12 +970,16 @@ function ChangesView(): JSX.Element {
       selectFlat(Math.max(focusIndex - 1, 0))
       return
     }
-    if (e.key === ' ' || e.key === 'Enter') {
+    // Ctrl+Enter commits (below): it must not also take the focused file out of the commit.
+    if ((e.key === ' ' || e.key === 'Enter') && !e.ctrlKey && !e.metaKey) {
       // A checkbox, a discard or a section button answers its own keys.
       if ((e.target as HTMLElement).closest('.file-check, .file-discard, .section-action')) return
       const item = flatEntries[focusIndex]
       if (!item || item.kind === 'conflict') return
       e.preventDefault()
+      // The file leaves this section: its neighbour is next, not the row that lands in its place.
+      const next = [focusIndex + 1, focusIndex - 1].find((i) => flatEntries[i]?.kind === item.kind)
+      if (next !== undefined) setFocus({ row: rowId(item.kind, flatEntries[next].entry.path), index: next })
       toggleStage(item.entry, item.kind)
     }
   }
@@ -985,12 +999,14 @@ function ChangesView(): JSX.Element {
         return
       }
       if (typing) return
-      if (e.key === 's' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
+      // Shift makes the letter a capital one.
+      const key = e.key.toLowerCase()
+      if (key === 's' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
         e.preventDefault()
         void handleStageAll()
         return
       }
-      if (e.key === 'u' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
+      if (key === 'u' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
         e.preventDefault()
         void handleUnstageAll()
       }

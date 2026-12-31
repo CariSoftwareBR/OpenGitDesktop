@@ -7,13 +7,16 @@ export type { RemoteInfo } from './generated/RemoteInfo'
 //   https://github.com/owner/repo.git
 //   https://github.enterprise.com/owner/repo
 //   git@github.com:owner/repo.git
+//   ssh://git@github.com:22/owner/repo.git
 export function parseGitHubRemote(url: string): RemoteInfo | null {
   // `[^/@]+` for the host so `https://user:pass@host/o/r` can't be parsed with
   // the credentials glued onto the host — that would key the token store on a
   // host that doesn't exist, and silently break auth.
   const httpsMatch = url.match(/^https?:\/\/(?:[^/@]*@)?([^/@]+)\/([^/]+)\/(.+?)(\.git)?\/?$/)
   const sshMatch = url.match(/^git@([^:]+):([^/]+)\/(.+?)(\.git)?$/)
-  const match = httpsMatch || sshMatch
+  // Without the port: it is SSH's, and the host names the API and the saved token.
+  const sshUrlMatch = url.match(/^ssh:\/\/(?:[^/@]*@)?([^/@:]+)(?::[0-9]+)?\/([^/]+)\/(.+?)(\.git)?\/?$/)
+  const match = httpsMatch || sshMatch || sshUrlMatch
   if (!match) return null
 
   const [, rawHost, owner, repo] = match
@@ -24,7 +27,8 @@ export function parseGitHubRemote(url: string): RemoteInfo | null {
   // here: `https://GitHub.com/...` must resolve to the same stored token as
   // `https://github.com/...`.
   try {
-    const host = normalizeHost(rawHost)
+    // ssh.github.com: GitHub's SSH over port 443.
+    const host = normalizeHost(rawHost === 'ssh.github.com' ? 'github.com' : rawHost)
     return { host, apiBase: apiBaseForHost(host), owner, repo }
   } catch {
     return null

@@ -4,12 +4,20 @@ const sendChatRequest = vi.fn()
 vi.stubGlobal('window', { api: { ai: { sendChatRequest } } })
 vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 
-const { attachBaseLines, findDuplicateKeys, findLostChanges, keyStyleFor, keysDuplicatedByBoth, parseConflictBlocks, renderResolvedWithChoices } =
+const { attachBaseLines, findDuplicateKeys, findLostChanges, keyStyleFor, keysDuplicatedByBoth, parseConflictBlocks, renderResolved, renderResolvedWithChoices } =
   await import(
   '../src/renderer/src/lib/conflicts'
 )
 const { findResolutionProblems, generateConflictResolution } = await import('../src/renderer/src/lib/ai/conflictResolution')
 const { proposeFileFix } = await import('../src/renderer/src/lib/ai/proposeFix')
+
+it('renders a file with more lines than a call takes arguments', () => {
+  const text = `${'line\n'.repeat(300_000)}<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n`
+  const blocks = parseConflictBlocks(text)
+  const id = blocks.flatMap((b) => (b.type === 'conflict' ? [b.id] : []))[0]
+  expect(renderResolved(blocks, new Map([[id, 'ours']])).split('\n').length).toBeGreaterThan(300_000)
+  expect(renderResolvedWithChoices(blocks, new Map([[id, 'theirs']]))).toContain('\ny')
+})
 
 const CONFIG_CONFLICT = [
   'const config = {',

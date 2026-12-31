@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -30,7 +30,7 @@ import { isFromFork, pullRequestForBranch, usePullRequestStore } from '../store/
 import { splitStatus, useRepoStore } from '../store/repoStore'
 import { useAppSettingsStore } from '../store/appSettingsStore'
 import { getActiveAiConfig, isAiConfigured, useAiStore } from '../store/aiStore'
-import { generateCommitMessage } from '../lib/ai/commitMessage'
+import { changedFilesText, generateCommitMessage } from '../lib/ai/commitMessage'
 import { reviewPrDraft } from '../lib/ai/prReview'
 import { useClickOutside } from '../lib/useClickOutside'
 import { NARROW_LAYOUT_QUERY, useMediaQuery } from '../lib/useMediaQuery'
@@ -338,7 +338,8 @@ function DiffBlocks({ additions, deletions }: { additions: number; deletions: nu
 
 const FILE_STATUS_CODE: Record<string, string> = { added: 'A', removed: 'D', modified: 'M', renamed: 'R', copied: 'C', changed: 'M' }
 
-function PrFileRow({ file, selected, onSelect }: { file: PullRequestFile; selected: boolean; onSelect: () => void }): JSX.Element {
+/** Memoized: the list is drawn again at each letter of a comment, and a PR can have thousands of files. */
+const PrFileRow = memo(function PrFileRow({ file, selected, onSelect }: { file: PullRequestFile; selected: boolean; onSelect: (filename: string) => void }): JSX.Element {
   const t = useT().pullRequests
   const slash = file.filename.lastIndexOf('/')
   const name = slash < 0 ? file.filename : file.filename.slice(slash + 1)
@@ -346,7 +347,7 @@ function PrFileRow({ file, selected, onSelect }: { file: PullRequestFile; select
   const code = FILE_STATUS_CODE[file.status] ?? 'M'
   return (
     <li>
-      <button type="button" onClick={onSelect} className={`list-row w-full gap-2.5 text-left ${selected ? 'is-selected' : ''}`} title={file.filename} data-tooltip-side="right">
+      <button type="button" onClick={() => onSelect(file.filename)} className={`list-row w-full gap-2.5 text-left ${selected ? 'is-selected' : ''}`} title={file.filename} data-tooltip-side="right">
         <span className={`file-status is-${code}`} aria-label={t.fileStatus[file.status] ?? file.status}>
           {code}
         </span>
@@ -363,7 +364,7 @@ function PrFileRow({ file, selected, onSelect }: { file: PullRequestFile; select
       </button>
     </li>
   )
-}
+})
 
 /**
  * The wizard's trail: one column per step, a node and a rail that fills toward
@@ -475,7 +476,7 @@ async function getDraftDiff(
     window.api.git.diffUnstagedAll(repoPath),
     Promise.all(
       untracked.map(async (path) => {
-        const content = await window.api.fs.readRepoFile(repoPath, path).catch(() => '')
+        const content = await window.api.fs.readRepoFile(repoPath, path, UNTRACKED_PREVIEW_CHARS * 4 + 4).catch(() => '')
         const preview = content.length > UNTRACKED_PREVIEW_CHARS ? content.slice(0, UNTRACKED_PREVIEW_CHARS) : content
         const lines = preview.split('\n').map((line) => `+${line}`)
         return `diff --git a/${path} b/${path}\nnew file\n--- /dev/null\n+++ b/${path}\n${lines.join('\n')}`
@@ -607,7 +608,7 @@ function NewPullRequestWizard({
         : await window.api.git.branchDiff(currentRepoPath, effectiveBase, effectiveHead)
       if (!diff.trim()) throw new Error(t.noDiff)
       // The same generator as a commit, so a PR reads like the commits it carries.
-      const statusText = entries.map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
+      const statusText = changedFilesText(entries)
       const generated = await generateCommitMessage(settings, apiKey, effectiveHead, statusText, diff)
       // Another repository, or text typed meanwhile: neither is replaced.
       const now = usePullRequestStore.getState().newPullRequest
@@ -1714,7 +1715,7 @@ function PullRequestDetail(): JSX.Element | null {
                   key={file.filename}
                   file={file}
                   selected={file.filename === detail.selectedFile}
-                  onSelect={() => selectPullRequestFile(file.filename)}
+                  onSelect={selectPullRequestFile}
                 />
               ))}
             </ul>

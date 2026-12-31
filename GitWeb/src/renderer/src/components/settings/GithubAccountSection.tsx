@@ -16,7 +16,6 @@ export default function GithubAccountSection({ heading = true }: { heading?: boo
   const logout = useGithubAuthStore((s) => s.logout)
   const loadCurrentUser = useGithubAuthStore((s) => s.loadCurrentUser)
   const setCurrentUser = useGithubAuthStore((s) => s.setCurrentUser)
-  const resetPullRequests = usePullRequestStore((s) => s.reset)
   const [loginModalOpen, setLoginModalOpen] = useState(false)
   const [revokeUrl, setRevokeUrl] = useState<string | null>(null)
   const [showRevokeHint, setShowRevokeHint] = useState(false)
@@ -29,7 +28,8 @@ export default function GithubAccountSection({ heading = true }: { heading?: boo
   async function handleLogout(): Promise<void> {
     await logout(GITHUB_HOST)
     // The PR view caches its own session for the current remote's host.
-    resetPullRequests()
+    const { remote, detectRemote } = usePullRequestStore.getState()
+    if (remote?.host === GITHUB_HOST) void detectRemote()
     // Deleting the local token does not revoke the authorization on GitHub —
     // revoking needs a client secret, which a public Device Flow client can't
     // have. Point the user at the page where they can do it themselves.
@@ -94,6 +94,8 @@ export default function GithubAccountSection({ heading = true }: { heading?: boo
         host={GITHUB_HOST}
         onSuccess={(loggedInUser) => {
           setCurrentUser(loggedInUser, GITHUB_HOST)
+          const { remote, loginSuccess } = usePullRequestStore.getState()
+          if (remote?.host === GITHUB_HOST) loginSuccess(loggedInUser)
           setLoginModalOpen(false)
         }}
       />

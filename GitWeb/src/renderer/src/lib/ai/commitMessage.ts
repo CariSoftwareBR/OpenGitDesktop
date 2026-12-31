@@ -1,7 +1,7 @@
 import { resolveActiveConfig, type AiSettings } from '../../../../shared/ai'
 import { commitMessageLanguageInstruction } from '../../../../shared/aiPrompts'
 import { sendChatRequest, wholeContent } from './providers'
-import { getLocale } from '../i18n'
+import { getLocale, getT } from '../i18n'
 import type { AiLanguage } from '../../../../shared/aiPrompts'
 
 export interface GeneratedCommitMessage {
@@ -127,6 +127,16 @@ ${status}
 
 Git diff:
 ${diff}`
+}
+
+/** A generated folder left out of .gitignore would fill the model's context. */
+const MAX_STATUS_LINES = 200
+
+/** The changed files as a request to the AI carries them. */
+export function changedFilesText(files: { index: string; worktree: string; path: string }[]): string {
+  const lines = files.slice(0, MAX_STATUS_LINES).map((e) => `${e.index}${e.worktree} ${e.path}`)
+  if (files.length > MAX_STATUS_LINES) lines.push(`… ${getT().security.more(files.length - MAX_STATUS_LINES)}`)
+  return lines.join('\n')
 }
 
 export async function generateCommitMessage(

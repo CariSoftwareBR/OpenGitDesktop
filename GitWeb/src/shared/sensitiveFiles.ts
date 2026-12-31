@@ -16,7 +16,7 @@ export type SensitiveKind = SensitiveFinding['kind']
 export type SensitiveCheckMode = 'warn' | 'block'
 
 // Templates meant to be committed: they document the variables, not the values.
-const ENV_TEMPLATE = /^\.env\.(example|sample|template|dist|defaults)$/i
+const ENV_TEMPLATE = /^\.env(\.[^.]+)*\.(example|sample|template|dist|defaults)$/i
 
 const NAME_RULES: { kind: SensitiveKind; test: (name: string, path: string) => boolean }[] = [
   {

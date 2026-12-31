@@ -570,7 +570,8 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
         .collect();
     // Before the first commit there is no HEAD to restore from: everything staged is new.
     let has_head = read(&["rev-parse", "--verify", "--quiet", "HEAD"], cwd).await?.ok();
-    let args = if has_head { &["restore", "--staged"][..] } else { &["rm", "--cached", "-f", "-q"][..] };
+    // Not `restore --staged`, which finds no `a/b` once the file `a` became a folder.
+    let args = if has_head { &["reset", "-q"][..] } else { &["rm", "--cached", "-f", "-q"][..] };
     check(exec_on_paths(args, &all, cwd, HashMap::new()).await?, &args[..2])?;
     Ok(())
 }
@@ -578,14 +579,15 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
 pub async fn discard_files(paths: &[String], cwd: &Path, status_by_path: &HashMap<String, StatusEntry>) -> AppResult<()> {
     let (owned_cwd, owned_paths) = (paths::text(cwd), paths.to_vec());
     blocking(move || assert_worktree_paths_within_repo(&owned_cwd, &owned_paths)).await?;
-    let marked = |path: &String, index: &str, worktree: &str| {
-        status_by_path.get(path).is_some_and(|entry| entry.index == index && entry.worktree == worktree)
+    let marked = |path: &String, index: &str, worktree: &[&str]| {
+        status_by_path.get(path).is_some_and(|entry| entry.index == index && worktree.contains(&entry.worktree.as_str()))
     };
     // `git add -N`: only the name is in the index, and restoring it would
-    // empty the file. Its content is as unsaved as an untracked file's.
-    let intent_to_add: Vec<String> = paths.iter().filter(|path| marked(path, " ", "A")).cloned().collect();
+    // empty the file. Its content is as unsaved as an untracked file's. Git
+    // calls it a rename or a copy when it looks like another file.
+    let intent_to_add: Vec<String> = paths.iter().filter(|path| marked(path, " ", &["A", "R", "C"])).cloned().collect();
     let (untracked, tracked): (Vec<String>, Vec<String>) =
-        paths.iter().cloned().partition(|path| marked(path, "?", "?") || intent_to_add.contains(path));
+        paths.iter().cloned().partition(|path| marked(path, "?", &["?"]) || intent_to_add.contains(path));
 
     {
         let _turn = lock(cwd).await;
@@ -815,7 +817,7 @@ async fn is_root_commit(cwd: &Path) -> AppResult<bool> {
     if !head.ok() {
         return Ok(false);
     }
-    let roots = read(&["rev-list", "--max-parents=0", "HEAD"], cwd).await?;
+    let roots = read(&["rev-list", "--max-parents=0", "HEAD", "--"], cwd).await?;
     if !roots.ok() {
         return Ok(false);
     }
@@ -852,7 +854,7 @@ async fn commit_amend_in_queue(cwd: &Path, summary: Option<&str>, description: O
 // commits are on the remote (push updates refs/remotes/<remote>/<branch>).
 pub async fn is_commit_published(cwd: &Path, reference: &str) -> AppResult<bool> {
     assert_not_option(reference, msg!("git.labels.ref"))?;
-    let result = read(&["rev-list", "-n", "1", reference, "--not", "--remotes"], cwd).await?;
+    let result = read(&["rev-list", "-n", "1", reference, "--not", "--remotes", "--"], cwd).await?;
     let result = check(result, &["rev-list", reference, "--not", "--remotes"])?;
     Ok(result.stdout.trim().is_empty())
 }
@@ -1007,7 +1009,12 @@ enum TextFile {
 async fn read_text_file(path: &Path) -> AppResult<TextFile> {
     use tokio::io::AsyncReadExt;
     let Ok(mut file) = tokio::fs::File::open(path).await else { return Ok(TextFile::Skipped) };
-    let size = file.metadata().await?.len();
+    let metadata = file.metadata().await?;
+    // A repository inside this one is listed as a folder, which Unix opens.
+    if !metadata.is_file() {
+        return Ok(TextFile::Skipped);
+    }
+    let size = metadata.len();
     if size > MAX_UNTRACKED_BYTES {
         return Ok(TextFile::TooBig);
     }
@@ -1087,7 +1094,7 @@ pub async fn assert_no_blocked_sensitive(ctx: &Ctx, cwd: &Path, index_env: Optio
 /// Sensitive files anywhere in the history about to be pushed for the first time.
 pub async fn scan_history(cwd: &Path) -> AppResult<SensitiveScanResult> {
     let max = MAX_HISTORY_COMMITS.to_string();
-    let range = ["--max-count", max.as_str(), "HEAD"];
+    let range = ["--max-count", max.as_str(), "HEAD", "--"];
     let names_args = [&["log", "--name-only", "--format=", "--diff-filter=d", "-z"][..], &range[..]].concat();
     let names = check(read(&names_args, cwd).await?, &["log", "--name-only"])?;
     let patch_args =
@@ -1096,7 +1103,7 @@ pub async fn scan_history(cwd: &Path) -> AppResult<SensitiveScanResult> {
     let mut seen = HashSet::new();
     let paths: Vec<String> =
         names.stdout.split(['\0', '\n']).filter(|path| !path.is_empty() && seen.insert(*path)).map(String::from).collect();
-    let count = check(read(&["rev-list", "--count", "HEAD"], cwd).await?, &["rev-list", "--count"])?;
+    let count = check(read(&["rev-list", "--count", "HEAD", "--"], cwd).await?, &["rev-list", "--count"])?;
     let total: u64 = count.stdout.trim().parse().unwrap_or(0);
     Ok(SensitiveScanResult { findings: scan_for_sensitive(&paths, &patch.stdout, &[]), truncated: total > MAX_HISTORY_COMMITS })
 }
@@ -2049,6 +2056,59 @@ mod tests {
         // In the trash, like any file git never had, not emptied in place.
         assert!(!dir.0.join("ogd-ita.txt").exists());
         assert_eq!(git(&dir.0, &["status", "--porcelain"]), "");
+    }
+
+    #[tokio::test]
+    async fn discarding_an_intent_to_add_file_git_takes_for_a_rename_never_empties_it() {
+        let dir = repo("repo-ita-rename");
+        commit_file(&dir.0, "ogd-old.txt", "1\n2\n3\n4\n", "base");
+        fs::rename(dir.0.join("ogd-old.txt"), dir.0.join("ogd-new.txt")).unwrap();
+        git(&dir.0, &["add", "-N", "ogd-new.txt"]);
+        let status = get_status(&dir.0).await.unwrap();
+        let by_path: HashMap<String, StatusEntry> = status.entries.into_iter().map(|e| (e.path.clone(), e)).collect();
+        assert_eq!(by_path["ogd-new.txt"].worktree, "R");
+        discard_files(&["ogd-new.txt".to_string()], &dir.0, &by_path).await.unwrap();
+        // In the trash, not emptied in place.
+        assert!(!dir.0.join("ogd-new.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn unstages_a_file_that_became_a_folder_of_its_own_name() {
+        let dir = repo("repo-unstage-folder");
+        commit_file(&dir.0, "a", "1\n2\n3\n", "base");
+        fs::remove_file(dir.0.join("a")).unwrap();
+        fs::create_dir(dir.0.join("a")).unwrap();
+        fs::write(dir.0.join("a/b"), "1\n2\n3\n").unwrap();
+        git(&dir.0, &["add", "-A"]);
+        unstage_files(&["a/b".to_string()], &dir.0).await.unwrap();
+        assert_eq!(git(&dir.0, &["diff", "--cached", "--name-only"]), "");
+    }
+
+    #[tokio::test]
+    async fn a_folder_named_head_hides_no_history() {
+        let dir = repo("repo-head-folder");
+        commit_file(&dir.0, "head/a.txt", "a\n", "base");
+        let scan = scan_history(&dir.0).await.unwrap();
+        assert!(!scan.truncated && scan.findings.is_empty());
+        assert!(is_root_commit(&dir.0).await.unwrap());
+        assert!(!is_commit_published(&dir.0, "HEAD").await.unwrap());
+        assert_eq!(super::super::history::get_graph_log(&dir.0, 10, None, false).await.unwrap().len(), 1);
+        assert_eq!(super::super::history::get_graph_log(&dir.0, 10, None, true).await.unwrap().len(), 1);
+        assert_eq!(super::super::history::get_commit_range(&dir.0, "HEAD", None, 10).await.unwrap().total, 1);
+    }
+
+    #[tokio::test]
+    async fn an_accented_env_file_is_masked_for_the_ai_and_a_first_commit_always_scanned() {
+        let dir = repo("repo-accented-env");
+        git(&dir.0, &["config", "log.showRoot", "false"]);
+        fs::write(dir.0.join(".env.produção"), "HOST=interno\n").unwrap();
+        git(&dir.0, &["add", "."]);
+        let (masked, _) = crate::sensitive::redact_sensitive_text(&get_staged_diff_all(&dir.0).await.unwrap(), "#");
+        assert!(!masked.contains("interno"), "{masked}");
+        git(&dir.0, &["mv", ".env.produção", "a.txt"]);
+        fs::write(dir.0.join("a.txt"), ["AKIA", "Q3ZK7W2M9X4B6N1P\n"].concat()).unwrap();
+        git(&dir.0, &["commit", "-qam", "first"]);
+        assert_eq!(scan_history(&dir.0).await.unwrap().findings.len(), 1);
     }
 
     #[tokio::test]

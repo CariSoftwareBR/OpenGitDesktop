@@ -3,6 +3,7 @@ const ptBR = {
   notARepo: (path: string) => `"${path}" não é um repositório git.`,
   untrackedFolder: '(pasta não rastreada — use o menu de contexto para ignorá-la ou adicione seus arquivos)',
   fileTruncated: '… (arquivo truncado)',
+  diffTooLarge: '(diferença grande demais para mostrar aqui)',
   emptyNewFile: '(arquivo novo vazio)',
   pushFailedAfterCommit: (error: string) => `Commit criado, mas o push falhou: ${error}`,
   protectedBranchBlocked: (branch: string, requiresPullRequest: boolean, checks: string) => {
@@ -27,6 +28,7 @@ const ptBR = {
   prNoLongerOpen: (n: number, state: string) => `A pull request #${n} não está mais aberta (estado atual: ${state}).`,
   prHeadMoved: (n: number) =>
     `A pull request #${n} recebeu commits novos desde que foi aberta aqui. Os arquivos foram recarregados: revise-os e tente de novo.`,
+  prBaseMoved: (n: number, base: string) => `A pull request #${n} agora aponta para ${base}. Nada foi mesclado: confira e tente de novo.`,
   prStateClosed: 'fechada',
   prMerged: (n: number, title: string) => `Pull request #${n} "${title}" mesclada com sucesso.`,
   prClosed: (n: number, title: string) => `Pull request #${n} "${title}" fechada.`,
@@ -81,6 +83,7 @@ const en: M = {
   notARepo: (path) => `"${path}" is not a git repository.`,
   untrackedFolder: '(untracked folder — use the context menu to ignore it or add its files)',
   fileTruncated: '… (file truncated)',
+  diffTooLarge: '(diff too large to show here)',
   emptyNewFile: '(empty new file)',
   pushFailedAfterCommit: (error) => `Commit created, but the push failed: ${error}`,
   protectedBranchBlocked: (branch, requiresPullRequest, checks) => {
@@ -105,6 +108,7 @@ const en: M = {
   prNoLongerOpen: (n, state) => `Pull request #${n} is no longer open (current state: ${state}).`,
   prHeadMoved: (n) =>
     `Pull request #${n} got new commits since it was opened here. The files were reloaded: review them and try again.`,
+  prBaseMoved: (n, base) => `Pull request #${n} now targets ${base}. Nothing was merged: check it and try again.`,
   prStateClosed: 'closed',
   prMerged: (n, title) => `Pull request #${n} "${title}" merged successfully.`,
   prClosed: (n, title) => `Pull request #${n} "${title}" closed.`,
@@ -156,6 +160,7 @@ const es: M = {
   notARepo: (path) => `"${path}" no es un repositorio git.`,
   untrackedFolder: '(carpeta sin seguimiento — usa el menú contextual para ignorarla o añade sus archivos)',
   fileTruncated: '… (archivo truncado)',
+  diffTooLarge: '(diferencia demasiado grande para mostrarla aquí)',
   emptyNewFile: '(archivo nuevo vacío)',
   pushFailedAfterCommit: (error) => `Commit creado, pero el push falló: ${error}`,
   protectedBranchBlocked: (branch, requiresPullRequest, checks) => {
@@ -180,6 +185,7 @@ const es: M = {
   prNoLongerOpen: (n, state) => `La pull request #${n} ya no está abierta (estado actual: ${state}).`,
   prHeadMoved: (n) =>
     `La pull request #${n} recibió commits nuevos desde que se abrió aquí. Los archivos se recargaron: revísalos e inténtalo de nuevo.`,
+  prBaseMoved: (n, base) => `La pull request #${n} ahora apunta a ${base}. No se fusionó nada: revísala e inténtalo de nuevo.`,
   prStateClosed: 'cerrada',
   prMerged: (n, title) => `Pull request #${n} "${title}" fusionada correctamente.`,
   prClosed: (n, title) => `Pull request #${n} "${title}" cerrada.`,

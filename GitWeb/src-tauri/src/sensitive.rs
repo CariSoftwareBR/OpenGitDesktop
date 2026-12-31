@@ -37,7 +37,7 @@ fn regex(pattern: &str) -> Regex {
 }
 
 // Templates meant to be committed: they document the variables, not the values.
-static ENV_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^\.env\.(example|sample|template|dist|defaults)$"));
+static ENV_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^\.env(\.[^.]+)*\.(example|sample|template|dist|defaults)$"));
 
 type NameRule = (&'static str, fn(&str, &str) -> bool);
 

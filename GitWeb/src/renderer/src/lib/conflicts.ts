@@ -147,17 +147,18 @@ export function hasConflictMarkers(content: string): boolean {
 export type Resolution = 'ours' | 'theirs' | 'both'
 
 export function renderResolved(blocks: FileBlock[], resolutions: Map<number, Resolution>): string {
-  const outputLines: string[] = []
+  // concat, not push(...lines): a call takes only so many arguments, and a huge file has more lines.
+  let outputLines: string[] = []
 
   for (const block of blocks) {
     if (block.type === 'text') {
-      outputLines.push(...block.lines)
+      outputLines = outputLines.concat(block.lines)
       continue
     }
     const resolution = resolutions.get(block.id)
-    if (resolution === 'ours') outputLines.push(...block.ours)
-    else if (resolution === 'theirs') outputLines.push(...block.theirs)
-    else if (resolution === 'both') outputLines.push(...block.ours, ...block.theirs)
+    if (resolution === 'ours') outputLines = outputLines.concat(block.ours)
+    else if (resolution === 'theirs') outputLines = outputLines.concat(block.theirs)
+    else if (resolution === 'both') outputLines = outputLines.concat(block.ours, block.theirs)
   }
 
   return outputLines.join('\n')
@@ -334,19 +335,19 @@ function usesCrlf(blocks: FileBlock[]): boolean {
 }
 
 export function renderResolvedWithChoices(blocks: FileBlock[], choices: Map<number, ConflictResolutionChoice>): string {
-  const outputLines: string[] = []
+  let outputLines: string[] = []
   const crlf = usesCrlf(blocks)
 
   for (const block of blocks) {
     if (block.type === 'text') {
-      outputLines.push(...block.lines)
+      outputLines = outputLines.concat(block.lines)
       continue
     }
     const choice = choices.get(block.id)
     if (choice === undefined) throw new Error(getT().stores.conflictBlockUnresolved(block.id))
-    if (choice === 'ours') outputLines.push(...block.ours)
-    else if (choice === 'theirs') outputLines.push(...block.theirs)
-    else if (choice === 'both') outputLines.push(...block.ours, ...block.theirs)
+    if (choice === 'ours') outputLines = outputLines.concat(block.ours)
+    else if (choice === 'theirs') outputLines = outputLines.concat(block.theirs)
+    else if (choice === 'both') outputLines = outputLines.concat(block.ours, block.theirs)
     else {
       // Model-written lines come without \r; in a CRLF file they would leave
       // the resolved block with mixed line endings.

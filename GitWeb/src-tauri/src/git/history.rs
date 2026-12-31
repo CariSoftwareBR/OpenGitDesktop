@@ -1067,7 +1067,16 @@ pub async fn rename_branch(old_name: &str, new_name: &str, cwd: &Path) -> AppRes
     assert_not_option(old_name, msg!("git.optionLabel.branchName"))?;
     assert_not_option(new_name, msg!("git.optionLabel.newBranchName"))?;
     let args = ["branch", "-m", old_name, new_name];
-    check(super::run(&args, cwd, GitOptions::default()).await?, &args)?;
+    let _turn = super::lock(cwd).await;
+    check(super::exec(&args, cwd, GitOptions::default()).await?, &args)?;
+    // The remote branch keeps the old name, and git refuses to push to a name
+    // that differs (push.default=simple): without the upstream, the UI offers
+    // to publish the new one.
+    let target = ["for-each-ref", "--format=%(upstream:remoteref)%00%(push)", &format!("refs/heads/{new_name}")];
+    if super::read(&target, cwd).await?.stdout.trim_end() == format!("refs/heads/{old_name}\0") {
+        let args = ["branch", "--unset-upstream", new_name];
+        check(super::exec(&args, cwd, GitOptions::default()).await?, &args)?;
+    }
     Ok(())
 }
 
@@ -1079,12 +1088,19 @@ pub async fn delete_remote_branch(ctx: &Ctx, name: &str, cwd: &Path, expected_ti
     assert_not_option(name, msg!("git.optionLabel.branchName"))?;
     let env = super::sync::origin_auth_env(ctx, cwd).await?;
     let lease = expected_tip.filter(|tip| !tip.is_empty()).map(|tip| format!("--force-with-lease=refs/heads/{name}:{tip}"));
+    // In full: with the branch already gone there, the short name would delete a tag called the same.
+    let remote_ref = format!("refs/heads/{name}");
     let mut args = vec!["push"];
     args.extend(lease.as_deref());
-    args.extend(["origin", "--delete", name]);
-    let result = super::run(&args, cwd, GitOptions::env(env)).await?;
+    args.extend(["origin", "--delete", &remote_ref]);
+    let result = super::run(&args, cwd, GitOptions::env(env.clone())).await?;
+    // A missing branch breaks the lease just like a moved one: 2 is "no such ref there".
+    let gone = !result.ok()
+        && (GONE.is_match(&result.stderr)
+            || result.stderr.contains("(stale info)")
+                && super::read_with(&["ls-remote", "--exit-code", "origin", &remote_ref], cwd, GitOptions::env(env)).await?.exit_code == Some(2));
     // Already gone there (GitHub deletes merged branches): only the stale origin/<name> is left.
-    if !result.ok() && GONE.is_match(&result.stderr) {
+    if gone {
         super::run(&["branch", "-d", "-r", &format!("origin/{name}")], cwd, GitOptions::default()).await?;
         return Ok(());
     }
@@ -1118,7 +1134,7 @@ async fn commits_mentioning(cwd: &Path, terms: &[String], wanted: i64) -> AppRes
     loop {
         let mut args = vec!["log".to_string(), "-n".into(), window.to_string()];
         args.extend(grep.iter().cloned());
-        args.extend([pretty.clone(), "HEAD".into()]);
+        args.extend([pretty.clone(), "HEAD".into(), "--".into()]);
         let result = super::read(&args, cwd).await?;
         if !result.ok() {
             return Ok((Vec::new(), Some(result)));
@@ -1336,7 +1352,7 @@ async fn get_unpublished_hashes(cwd: &Path) -> AppResult<Option<HashSet<String>>
     if !remotes.ok() || remotes.stdout.trim().is_empty() {
         return Ok(None);
     }
-    let result = super::read(&["rev-list", "HEAD", "--branches", "--not", "--remotes"], cwd).await?;
+    let result = super::read(&["rev-list", "HEAD", "--branches", "--not", "--remotes", "--"], cwd).await?;
     if !result.ok() {
         return Ok(None);
     }
@@ -1349,16 +1365,17 @@ async fn get_unpublished_hashes(cwd: &Path) -> AppResult<Option<HashSet<String>>
 /// shows where branches split and meet. `--date-order` keeps parents below all
 /// of their children, which the lane layout relies on. The stash is
 /// deliberately not a source: its internal commits are not history. A file
-/// filter always follows the current branch only.
+/// filter always follows the current branch only. The closing `--`: without it,
+/// a folder named `head` makes HEAD ambiguous on Windows and macOS.
 pub async fn get_graph_log(cwd: &Path, limit: i64, path: Option<&str>, all_branches: bool) -> AppResult<Vec<GraphCommit>> {
     let pretty = format!("--pretty=format:{}{RS}", log_format(&["%P", "%D"]));
     let mut args: Vec<String> = ["log", "--date-order", "--decorate=full", &pretty, "-n", &limit.to_string()].map(String::from).into();
     if let Some(path) = path.map(str::trim).filter(|path| !path.is_empty()) {
         args.extend(["HEAD".to_string(), "--".into(), literal_path(path)]);
     } else if all_branches {
-        args.extend(["--branches", "--remotes", "--tags", "HEAD"].map(String::from));
+        args.extend(["--branches", "--remotes", "--tags", "HEAD", "--"].map(String::from));
     } else {
-        args.push("HEAD".into());
+        args.extend(["HEAD".to_string(), "--".into()]);
     }
     let (result, unpublished) = tokio::join!(super::read(&args, cwd), get_unpublished_hashes(cwd));
     let (result, unpublished) = (result?, unpublished?);
@@ -1430,8 +1447,8 @@ pub async fn get_commit_range(cwd: &Path, head: &str, base: Option<&str>, limit:
         assert_not_option(base, msg!("git.labels.ref"))?;
     }
     let range: Vec<String> = match base {
-        Some(base) => vec![format!("{base}..{head}")],
-        None => [head, "--not", "--remotes"].map(String::from).into(),
+        Some(base) => vec![format!("{base}..{head}"), "--".into()],
+        None => [head, "--not", "--remotes", "--"].map(String::from).into(),
     };
     let count_args: Vec<String> = ["rev-list".to_string(), "--count".into()].into_iter().chain(range.iter().cloned()).collect();
     let log_args: Vec<String> = ["log".to_string(), format!("--pretty=format:{}{RS}", log_format(&[])), "-n".into(), limit.to_string()]
@@ -1636,7 +1653,7 @@ pub async fn get_local_rebase_info(cwd: &Path) -> AppResult<LocalRebaseInfo> {
         return Ok(info);
     }
 
-    let merges = super::read(&["rev-list", "--merges", "-n", "1", "HEAD", "--not", "--remotes"], cwd).await?;
+    let merges = super::read(&["rev-list", "--merges", "-n", "1", "HEAD", "--not", "--remotes", "--"], cwd).await?;
     if !merges.stdout.trim().is_empty() {
         info.blocked = Some(LocalRebaseBlock::Merges);
         return Ok(info);
@@ -1847,9 +1864,17 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
         "git:createBranch" => {
             json(create_branch(&text(0)?, &cwd_arg(args, 1)?, flag(2)?, optional(3)?.as_deref()).await?)
         }
-        "git:switchBranch" => json(switch_branch(&text(0)?, &cwd_arg(args, 1)?).await?),
+        "git:switchBranch" => {
+            let (name, cwd) = (text(0)?, cwd_arg(args, 1)?);
+            super::sync::fetch_lfs_before_checkout(&cwd, &super::sync::origin_auth_env(ctx, &cwd).await?, &name).await?;
+            json(switch_branch(&name, &cwd).await?)
+        }
         "git:remoteBranches" => json(get_remote_branches(&cwd_arg(args, 0)?).await?),
-        "git:checkoutRemoteBranch" => json(checkout_remote_branch(&text(0)?, &cwd_arg(args, 1)?).await?),
+        "git:checkoutRemoteBranch" => {
+            let (name, cwd) = (text(0)?, cwd_arg(args, 1)?);
+            super::sync::fetch_lfs_before_checkout(&cwd, &super::sync::origin_auth_env(ctx, &cwd).await?, &name).await?;
+            json(checkout_remote_branch(&name, &cwd).await?)
+        }
         "git:deleteBranch" => json(delete_branch(&text(0)?, &cwd_arg(args, 1)?, flag(2)?).await?),
         "git:renameBranch" => json(rename_branch(&text(0)?, &text(1)?, &cwd_arg(args, 2)?).await?),
         "git:deleteRemoteBranch" => {
@@ -2745,6 +2770,44 @@ mod tests {
         let tip = git(&p.repo.0, &["rev-parse", "origin/squashed"]);
         delete_remote_branch(&ctx, "squashed", &p.repo.0, Some(&tip)).await.unwrap();
         assert_eq!(git(&p.repo.0, &["branch", "-r", "--list", "origin/squashed"]), "");
+    }
+
+    #[tokio::test]
+    async fn deleting_a_remote_branch_never_touches_the_tag_of_the_same_name() {
+        let p = pushed();
+        let (ctx, _) = Ctx::for_test(p.other.0.join("user-data"));
+        git(&p.repo.0, &["tag", "squashed"]);
+        git(&p.repo.0, &["push", "-q", "origin", "refs/tags/squashed"]);
+        let tip = git(&p.repo.0, &["rev-parse", "refs/remotes/origin/squashed"]);
+        let on_origin = || git(&p.remote.0, &["for-each-ref", "--format=%(refname)"]);
+        delete_remote_branch(&ctx, "squashed", &p.repo.0, Some(&tip)).await.unwrap();
+        assert_eq!(on_origin(), "refs/tags/squashed");
+        // GitHub had deleted it already, with and without a known tip.
+        for expected in [Some(tip.as_str()), None] {
+            git(&p.repo.0, &["update-ref", "refs/remotes/origin/squashed", &tip]);
+            delete_remote_branch(&ctx, "squashed", &p.repo.0, expected).await.unwrap();
+            assert_eq!(on_origin(), "refs/tags/squashed");
+            assert_eq!(git(&p.repo.0, &["for-each-ref", "refs/remotes/origin/squashed"]), "");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_renamed_published_branch_is_ready_to_be_published_again() {
+        let p = pushed();
+        let cwd = &p.repo.0;
+        let upstream = |branch: &str| git(cwd, &["for-each-ref", "--format=%(upstream)", &format!("refs/heads/{branch}")]);
+        git(cwd, &["branch", "-q", "--set-upstream-to=origin/squashed", "squashed"]);
+        rename_branch("squashed", "renamed", cwd).await.unwrap();
+        assert_eq!(upstream("renamed"), "");
+        // One that already followed another name keeps following it.
+        git(cwd, &["branch", "-q", "--track", "topic", "origin/squashed"]);
+        rename_branch("topic", "topic2", cwd).await.unwrap();
+        assert_eq!(upstream("topic2"), "refs/remotes/origin/squashed");
+        // So does one git can still push there.
+        git(cwd, &["config", "push.default", "upstream"]);
+        git(cwd, &["branch", "-q", "--track", "squashed", "origin/squashed"]);
+        rename_branch("squashed", "mine", cwd).await.unwrap();
+        assert_eq!(upstream("mine"), "refs/remotes/origin/squashed");
     }
 
     // --- The helpers ported with them ---

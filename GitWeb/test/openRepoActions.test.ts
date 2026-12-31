@@ -150,6 +150,15 @@ describe('a pull request on screen', () => {
     expect(prs().error).toContain('#1')
   })
 
+  it('is not merged into another base than the one on screen', async () => {
+    github.getPullRequest = vi.fn(async () => pr({ baseRef: 'release' }))
+    show(pr())
+    await prs().merge('merge')
+    expect(github.mergePullRequest).toBeUndefined()
+    expect(prs().error).toContain('release')
+    expect(prs().detail?.pr.baseRef).toBe('release')
+  })
+
   it('reads the files again when the list was behind, and can then be reviewed', async () => {
     github.getPullRequest = vi.fn(async () => pr({ headSha: 'sha2', mergeable: true }))
     github.listPullRequestFiles = vi.fn(async () => [{ filename: 'new' }]).mockResolvedValueOnce([{ filename: 'old' }])
@@ -178,6 +187,97 @@ describe('a pull request on screen', () => {
     // Published, whatever happens to the list read afterwards: sent again it would be there twice.
     github.listPullRequestComments = vi.fn(async () => Promise.reject(new Error('offline')))
     expect(await prs().addComment('long text')).toBe(true)
+  })
+})
+
+describe('the GitHub session of the open repository', () => {
+  it('is asked for again when it could not be read, and only then', async () => {
+    github.getSession = vi.fn(async () => Promise.reject(new Error('offline')))
+    await prs().detectRemote()
+    github.getSession = vi.fn(async () => ({ login: 'me' }))
+    await prs().retrySession()
+    expect(prs().user?.login).toBe('me')
+    expect(prs().error).toBeNull()
+    // Signed out is an answer, not a failure.
+    github.getSession = vi.fn(async () => null)
+    await prs().detectRemote()
+    await prs().retrySession()
+    expect(github.getSession).toHaveBeenCalledOnce()
+  })
+
+  it('is found once the repository is published, without touching one already there', async () => {
+    git.remoteUrl = vi.fn(async () => null)
+    await prs().detectRemote()
+    expect(prs().remote).toBeNull()
+    git.remoteUrl = vi.fn(async () => 'https://github.com/me/r.git')
+    await prs().detectNewRemote()
+    expect(prs().remote?.repo).toBe('r')
+    await prs().detectNewRemote()
+    expect(git.remoteUrl).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a stash that stopped on conflicts', () => {
+  it('shows the conflicted files at once', async () => {
+    const conflicted = { path: 'a.txt', index: 'U', worktree: 'U' }
+    git.status = vi.fn(async () => status('a-main', { entries: [conflicted] }))
+    for (const [name, run] of [['stashPop', () => repo().popStash('stash@{0}')], ['stashApply', () => repo().applyStash('stash@{0}')]] as const) {
+      useRepoStore.setState({ status: status('a-main'), error: null })
+      git[name] = vi.fn(async () => Promise.reject(new Error('CONFLICT (content)')))
+      await run()
+      expect(repo().status?.entries).toEqual([conflicted])
+      expect(repo().error).toContain('CONFLICT')
+    }
+  })
+})
+
+describe('a diff', () => {
+  const added = 'diff --git a/n.txt b/n.txt\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+x\n'
+
+  it('of a file git only knows by name goes to the Trash when its hunk is discarded', async () => {
+    git.diff = vi.fn(async () => added)
+    await repo().applyHunk('n.txt', 0, 'discard')
+    expect(git.applyPatch).toBeUndefined()
+    expect(git.discard).toHaveBeenCalledWith(['n.txt'], '/A')
+    await repo().applyHunk('n.txt', 0, 'stage')
+    expect(git.applyPatch).toHaveBeenCalledOnce()
+  })
+
+  it('follows the file on disk while it is open, but never under a conflict or a hunk being applied', async () => {
+    const partly = { entries: [{ path: 'a.txt', index: 'M', worktree: 'M' }] }
+    git.status = vi.fn(async () => status('a-main', partly))
+    git.diff = vi.fn(async () => 'v1')
+    useRepoStore.setState({ status: status('a-main', partly) })
+    await repo().selectFile('a.txt', true)
+    expect(repo().diffText).toBe('v1')
+    git.diff.mockImplementation(async () => 'v2')
+    await repo().refreshStatus()
+    await vi.waitFor(() => expect(repo().diffText).toBe('v2'))
+    expect(git.diff).toHaveBeenLastCalledWith('a.txt', '/A', true)
+
+    git.diff.mockClear()
+    useRepoStore.setState({ isHunkBusy: true })
+    await repo().refreshStatus()
+    useRepoStore.setState({ isHunkBusy: false, selectedFile: { path: 'a.txt', staged: false, conflicted: true } })
+    await repo().refreshStatus()
+    expect(git.diff).not.toHaveBeenCalled()
+
+    // Another file clicked while the quiet read was on its way.
+    useRepoStore.setState({ selectedFile: { path: 'a.txt', staged: true, conflicted: false } })
+    let answer: (text: string) => void = () => undefined
+    git.diff.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await repo().refreshStatus()
+    git.diff.mockImplementation(async () => 'other')
+    await repo().selectFile('b.txt', false)
+    answer('late')
+    await Promise.resolve()
+    expect(repo().diffText).toBe('other')
+  })
+
+  it('too large to lay out is said to be, not loaded', async () => {
+    git.diff = vi.fn(async () => added + '+x\n'.repeat(4_000_000))
+    await repo().selectFile('n.txt', false)
+    expect(repo().diffText.length).toBeLessThan(200)
   })
 })
 
@@ -260,6 +360,11 @@ describe('Markdown', () => {
   it('loads no image from text the AI wrote, only links to it', () => {
     expect(html(false)).not.toMatch(/<img/)
     expect(html(false)).toContain('href="https://evil.example/?q=secret"')
+  })
+
+  it('links only to whole addresses: a relative one would open the app itself in the browser', () => {
+    expect(html(false, '[a](src/a.ts) [b](#notes) [c](//evil.example)')).not.toContain('href=')
+    expect(html(false, '[a](https://example.com/x)')).toContain('href="https://example.com/x"')
   })
 
   it('waits for a click to load an image of another site', () => {

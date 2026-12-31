@@ -151,7 +151,8 @@ export default function WelcomeView(): JSX.Element {
 
   async function testKey(): Promise<void> {
     const key = credentialKey(keyProvider)
-    const previous = await window.api.secrets.get(key)
+    // One that can no longer be read is as good as none.
+    const previous = await window.api.secrets.get(key).catch(() => null)
     await window.api.secrets.save(key, keyDraft.trim())
     await testAi(keyProvider, () => (previous ? window.api.secrets.save(key, previous) : window.api.secrets.delete(key)))
   }

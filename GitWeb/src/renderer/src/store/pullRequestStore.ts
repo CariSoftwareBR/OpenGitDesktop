@@ -45,6 +45,10 @@ interface PullRequestStoreState {
   newPullRequest: { title: string; body: string }
 
   detectRemote: () => Promise<void>
+  /** After a publish: the open repository may have just got its remote. */
+  detectNewRemote: () => Promise<void>
+  /** Asks again for a session that could not be read; does nothing for someone signed out. */
+  retrySession: () => Promise<void>
   /**
    * The current branch changed (or the session just became available): show
    * that branch's open pull request, or nothing when it has none.
@@ -100,6 +104,8 @@ async function ensurePullRequestStillOpen(remote: RemoteInfo, pr: PullRequest): 
 }
 
 let detectRemoteGeneration = 0
+/** The saved session could not be read (no network yet), which is not being signed out. */
+let sessionUnread = false
 let syncBranchGeneration = 0
 // Overlapping list loads (filter switch, branch sync, login): only the latest one lands.
 let refreshPullRequestsSeq = 0
@@ -146,13 +152,14 @@ const IDLE = { isBusy: false, isActing: false }
 async function reloadMovedHead(
   get: () => PullRequestStoreState,
   set: (partial: Partial<PullRequestStoreState>) => void,
-  fresh: PullRequest
+  fresh: PullRequest,
+  message: string
 ): Promise<void> {
   const generation = detectRemoteGeneration
   await get().refreshPullRequests()
   if (generation !== detectRemoteGeneration) return
   if (get().detail?.pr.number === fresh.number) await get().selectPullRequest(fresh.number, fresh)
-  if (generation === detectRemoteGeneration) set({ error: getT().stores.prHeadMoved(fresh.number) })
+  if (generation === detectRemoteGeneration) set({ error: message })
 }
 
 // A failed review/merge/state change refreshes the list first and only then
@@ -197,6 +204,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
 
   detectRemote: async () => {
     const generation = ++detectRemoteGeneration
+    sessionUnread = false
     // The previous repository's PR detail and branch sync must not land on this one.
     selectPullRequestGeneration++
     syncBranchGeneration++
@@ -235,8 +243,17 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       }
     } catch (err) {
       if (generation !== detectRemoteGeneration) return
+      sessionUnread = true
       set({ error: describeError(err) })
     }
+  },
+
+  detectNewRemote: async () => {
+    if (!get().remote) await get().detectRemote()
+  },
+
+  retrySession: async () => {
+    if (sessionUnread && !get().user && !get().isBusy) await get().detectRemote()
   },
 
   syncWithBranch: async (branch) => {
@@ -285,6 +302,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
 
   reset: () => {
     detectRemoteGeneration++
+    sessionUnread = false
     selectPullRequestGeneration++
     set({
       remote: null,
@@ -508,7 +526,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     try {
       const pr = await ensurePullRequestStillOpen(remote, detail.pr)
       if (pr.headSha !== detail.pr.headSha) {
-        if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, pr)
+        if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, pr, getT().stores.prHeadMoved(pr.number))
         return published
       }
       await window.api.github.submitPullRequestReview(
@@ -556,10 +574,15 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     try {
       const fresh = await ensurePullRequestStillOpen(remote, detail.pr)
       if (fresh.headSha !== detail.pr.headSha) {
-        if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, fresh)
+        if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, fresh, getT().stores.prHeadMoved(number))
         return
       }
-      // And the same check on GitHub's side, for a push in the meantime.
+      // GitHub moves it to another base by itself when the one it had is merged and deleted.
+      if (fresh.baseRef !== detail.pr.baseRef) {
+        if (generation === detectRemoteGeneration) await reloadMovedHead(get, set, fresh, getT().stores.prBaseMoved(number, fresh.baseRef))
+        return
+      }
+      // And the same check of the head on GitHub's side, for a push in the meantime.
       await window.api.github.mergePullRequest(
         remote.host,
         remote.owner,

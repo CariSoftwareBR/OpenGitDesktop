@@ -226,6 +226,7 @@ function App(): JSX.Element {
 
     function onFocus(): void {
       refreshFromDisk()
+      void usePullRequestStore.getState().retrySession()
       startPolling()
     }
 

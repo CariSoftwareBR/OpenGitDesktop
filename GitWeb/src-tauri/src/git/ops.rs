@@ -514,7 +514,10 @@ pub async fn list_repo_files(cwd: &Path, pattern: Option<&str>, literal: bool) -
     }
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = check(read(&args, cwd).await?, &args)?;
-    Ok(result.stdout.split('\0').filter(|name| !name.is_empty()).map(str::to_string).collect())
+    let mut names: Vec<String> = result.stdout.split('\0').filter(|name| !name.is_empty()).map(str::to_string).collect();
+    // A file in conflict comes once per version.
+    names.dedup();
+    Ok(names)
 }
 
 /// check-ignore consults the index by default, so a tracked file that happens
@@ -655,11 +658,13 @@ pub async fn locate_file_in_history(cwd: &str, relative_path: &str) -> AppResult
     if !local_commits.is_empty() {
         let mut fp_args = vec!["rev-list", "--first-parent"];
         fp_args.extend(UNPUBLISHED_RANGE);
+        fp_args.push("--");
         let fp_result = read(&fp_args, repo).await?;
         let first_parents: Vec<&str> =
             if fp_result.ok() { fp_result.stdout.split('\n').map(js::trim).filter(|line| !line.is_empty()).collect() } else { Vec::new() };
         let mut graph_args = vec!["rev-list", "--parents"];
         graph_args.extend(UNPUBLISHED_RANGE);
+        graph_args.push("--");
         let graph = read(&graph_args, repo).await?;
         let mut parents: HashMap<&str, Vec<&str>> = graph
             .stdout

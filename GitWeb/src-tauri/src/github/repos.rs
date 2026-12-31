@@ -218,7 +218,7 @@ pub async fn list_user_repos_with_token(gh: &GitHub, token: &str) -> AppResult<V
     // Most recently updated first: past the pages read (5000 repositories,
     // an enterprise member sees every internal one) only the oldest are left
     // out, as before, instead of the whole list failing.
-    let (repos, _) = gh.get_pages::<ApiRepo>("/user/repos?per_page=100&sort=updated", js::trim(token), 50).await?;
+    let (repos, _) = gh.get_pages_in_waves::<ApiRepo>("/user/repos?per_page=100&sort=updated", js::trim(token), 50).await?;
     Ok(repos.iter().map(to_repo).collect())
 }
 

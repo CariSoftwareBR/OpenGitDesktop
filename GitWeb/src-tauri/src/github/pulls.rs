@@ -117,19 +117,7 @@ pub async fn list_pull_requests(gh: &GitHub, owner: &str, repo: &str, state: Opt
     // Newest first, page after page: the open ones are all there unless a
     // repository has more than MAX_PULL_REQUEST_PAGES pages of them; closed
     // ones are history, and only its newest part is listed.
-    let (mut prs, mut more) = gh.get_pages::<ApiPullRequest>(&path, &token, 1).await?;
-    // A few at a time: one after another, ten pages took over ten seconds.
-    let mut rest = 2..=MAX_PULL_REQUEST_PAGES;
-    while more {
-        let wave: Vec<String> = rest.by_ref().take(3).map(|page| format!("{path}&page={page}")).collect();
-        if wave.is_empty() {
-            break;
-        }
-        for (page, next) in futures_util::future::try_join_all(wave.iter().map(|page| gh.get_pages::<ApiPullRequest>(page, &token, 1))).await? {
-            more = next;
-            prs.extend(page);
-        }
-    }
+    let (prs, _) = gh.get_pages_in_waves::<ApiPullRequest>(&path, &token, MAX_PULL_REQUEST_PAGES).await?;
     Ok(prs.into_iter().map(to_pull_request).collect())
 }
 
@@ -191,7 +179,9 @@ pub async fn search_pull_requests(gh: &GitHub, owner: &str, repo: &str, terms: &
     struct Found {
         items: Vec<ApiSearchHit>,
     }
-    let path = format!("/search/issues?q={}&sort=created&order=desc&per_page=30", js::encode_uri_component(&parts.join(" ")));
+    // Without terms it is an author's list, not a search for the best matches.
+    let count = if terms.is_empty() { 100 } else { 30 };
+    let path = format!("/search/issues?q={}&sort=created&order=desc&per_page={count}", js::encode_uri_component(&parts.join(" ")));
     let found: Found = gh.get(&path, &token).await?;
     Ok(found
         .items

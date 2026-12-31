@@ -321,6 +321,19 @@ describe('the connection test', () => {
   })
 })
 
+describe('a saved key that can no longer be read', () => {
+  it('leaves the settings open, with the reason', async () => {
+    const settings = { activeProvider: 'claude', maxDiffChars: 6000, providers: { claude: { model: 'm', apiBaseUrl: '' } } }
+    Object.assign(api.ai, { getSettings: vi.fn(async () => settings), setSettings: vi.fn(async () => undefined) })
+    Object.assign(api, { secrets: { get: vi.fn(async () => Promise.reject(new Error('cannot decrypt'))) } })
+    useAiStore.setState({ settings: null, apiKey: 'old', error: null })
+    await useAiStore.getState().loadSettings()
+    expect(useAiStore.getState()).toMatchObject({ settings, apiKey: '', error: expect.stringContaining('cannot decrypt') })
+    await useAiStore.getState().saveSettings({ ...settings, activeProvider: 'openai' } as never)
+    expect(useAiStore.getState().settings?.activeProvider).toBe('openai')
+  })
+})
+
 describe('the repository context', () => {
   it('lists the first changed files and counts the rest', async () => {
     const entries = Array.from({ length: 5000 }, (_, i) => ({ index: '?', worktree: '?', path: `out/file-${i}.js` }))

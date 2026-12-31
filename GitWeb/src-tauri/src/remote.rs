@@ -25,16 +25,21 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("valid pattern")
 }
 
-/// https://github.com/owner/repo(.git), an Enterprise host, or git@host:owner/repo(.git).
+/// https://github.com/owner/repo(.git), an Enterprise host, git@host:owner/repo(.git)
+/// or ssh://git@host:port/owner/repo(.git).
 pub fn parse_github_remote(url: &str) -> Option<RemoteInfo> {
     // `[^/@]+` for the host so `https://user:pass@host/o/r` can't be parsed
     // with the credentials glued onto the host: that would key the token
     // store on a host that doesn't exist.
     static HTTPS: LazyLock<Regex> = LazyLock::new(|| regex(r"^https?://(?:[^/@]*@)?([^/@]+)/([^/]+)/(.+?)(\.git)?/?$"));
     static SSH: LazyLock<Regex> = LazyLock::new(|| regex(r"^git@([^:]+):([^/]+)/(.+?)(\.git)?$"));
+    // Without the port: it is SSH's, and the host names the API and the saved token.
+    static SSH_URL: LazyLock<Regex> = LazyLock::new(|| regex(r"^ssh://(?:[^/@]*@)?([^/@:]+)(?::[0-9]+)?/([^/]+)/(.+?)(\.git)?/?$"));
     static NAME: LazyLock<Regex> = LazyLock::new(|| regex(r"^[A-Za-z0-9._-]+$"));
-    let captures = HTTPS.captures(url).or_else(|| SSH.captures(url))?;
+    let captures = HTTPS.captures(url).or_else(|| SSH.captures(url)).or_else(|| SSH_URL.captures(url))?;
     let (raw_host, owner, repo) = (&captures[1], &captures[2], &captures[3]);
+    // GitHub's SSH over port 443.
+    let raw_host = if raw_host == "ssh.github.com" { "github.com" } else { raw_host };
     // They end up in API paths, where `..` climbs out of /repos/{owner}/{repo}.
     if ![owner, repo].iter().all(|name| NAME.is_match(name) && *name != "." && *name != "..") {
         return None;

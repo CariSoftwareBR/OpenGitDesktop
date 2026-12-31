@@ -265,7 +265,10 @@ async fn post(
 }
 
 fn rejected(label: &str, response: &http::Response) -> AiError {
-    let status = response.status.as_u16();
+    refused(label, response.status.as_u16(), response)
+}
+
+fn refused(label: &str, status: u16, response: &http::Response) -> AiError {
     AiError::Status(
         json!(status),
         AppError::raw(format!(
@@ -334,9 +337,13 @@ async fn send_openai_compatible(
     }
 
     let json = response.json()?;
-    let message = present(json.pointer("/choices/0/message"))
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let message = present(json.pointer("/choices/0/message")).cloned();
+    // OpenRouter answers 200 when the model behind it fails, with only an error inside.
+    if let (None, Some(error)) = (&message, present(json.get("error"))) {
+        let code = error.get("code").and_then(Value::as_u64).and_then(|code| u16::try_from(code).ok());
+        return Err(refused(&settings.provider, code.unwrap_or(502), &response));
+    }
+    let message = message.unwrap_or_else(|| json!({}));
     let tool_calls = present(message.get("tool_calls"))
         .and_then(Value::as_array)
         .into_iter()
@@ -1048,6 +1055,19 @@ mod tests {
                 "x".repeat(300)
             )))
         );
+    }
+
+    #[tokio::test]
+    async fn an_error_inside_a_200_is_not_an_empty_answer() {
+        let ask = |body: &'static str| async move {
+            let base = serve(move |_| (200, vec![], body.as_bytes().to_vec()));
+            send_tool_aware_chat_request(&config("openrouter", "m", &base), "k", async { user("hi") }, &[], None).await
+        };
+        let failed = ask(r#"{"error":{"code":429,"message":"Rate limited upstream"}}"#).await;
+        assert_eq!(failed.status_code, Some(json!(429)));
+        assert!(failed.error_message.unwrap().to_string().contains("Rate limited upstream"));
+        // An answer with nothing in it is still an answer.
+        assert_eq!(ask(r#"{"choices":[{"message":{"content":""}}],"error":null}"#).await.error_message, None);
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@ import { validateBranchName } from '../branchName'
 import { usePullRequestStore } from '../../store/pullRequestStore'
 import { useWorkflowDraftStore, type WorkflowDraft } from '../../store/workflowDraftStore'
 import { chatToolAiConfig, getActiveAiConfig } from '../../store/aiStore'
-import { generateCommitMessage } from './commitMessage'
+import { changedFilesText, generateCommitMessage } from './commitMessage'
 import { decisionsToChoices, generateConflictResolution } from './conflictResolution'
 import { formatPullRequestStatus } from './prStatus'
 import { directPushBlock } from '../branchProtection'
@@ -194,7 +194,7 @@ function formatFileList(paths: string[], max = 20): string {
 }
 
 // Shown in the approval card so the user sees exactly what git will run. Always
-// multi-line, which makes the card render it as a Markdown code block.
+// multi-line, which makes the card show it as a block of text.
 function formatCommands(commands: string[]): string {
   return ['```sh', ...commands, '```'].join('\n')
 }
@@ -475,6 +475,13 @@ async function cloneDestination(url: string, owner: string, repo: string, folder
   if (await window.assistantApi.fs.pathExists(destination)) throw new Error(t.cloneDestinationExists(shown))
   const copies = await clonesOf(url, recentRepos.map((r) => r.path))
   return { destination, copiedAt: copies.length > 0 ? copies.map(displayFolder).join(', ') : null }
+}
+
+/** After a pull (a conflicted one too): the screens of the open repository, when it was among them. */
+async function refreshIfOpen(pulled: string[]): Promise<void> {
+  const { currentRepoPath, refreshStatus, refreshBranches, refreshLog } = useRepoStore.getState()
+  if (!currentRepoPath || !pulled.some((path) => pathKey(path) === pathKey(currentRepoPath))) return
+  await Promise.all([refreshStatus(), refreshBranches(), refreshLog()])
 }
 
 /** The open repository's people as the Colaboradores screen has them, refused unless the account administers it. */
@@ -816,7 +823,8 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
         },
         // The head shown here: anything pushed to the PR after the card
         // appeared makes GitHub refuse the merge instead of landing unseen.
-        resolvedArgs: { ...a, merge_method: mergeMethod, head_sha: pr.headSha }
+        // GitHub checks no base, so that one is compared before merging.
+        resolvedArgs: { ...a, merge_method: mergeMethod, head_sha: pr.headSha, base_ref: pr.baseRef }
       }
     }
 
@@ -1060,7 +1068,7 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
       const { settings, apiKey } = await getActiveAiConfig()
 
       const diff = autoStage ? await window.assistantApi.git.diffUnstagedAll(repoPath) : await window.assistantApi.git.diffStagedAll(repoPath)
-      const statusText = filesToShow.map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
+      const statusText = changedFilesText(filesToShow)
       const suggestion = await generateCommitMessage(settings, apiKey, status.branch ?? '?', statusText, diff)
       if (!suggestion.summary) throw new Error(t.aiNoCommitMessage)
 
@@ -1840,7 +1848,13 @@ async function prepareToolCallInner(call: ToolCallRequest): Promise<ToolPrepareR
 
     case 'pull_repo': {
       if (!a.repo_path) throw new Error(t.paramRequired('repo_path'))
-      return { preview: { headline: t.pullRepoHeadline(a.repo_path), fields: [] }, resolvedArgs: a }
+      // Git obeys the config of the folder it runs in, and a cloned repository can carry one
+      // inside it with commands of its own: only the repositories the user has in the app.
+      const { recentRepos, currentRepoPath } = useRepoStore.getState()
+      const known = [...recentRepos.map((r) => r.path), ...(currentRepoPath ? [currentRepoPath] : [])]
+      const path = known.find((k) => pathKey(k) === pathKey(a.repo_path))
+      if (!path) throw new Error(t.pullRepoUnknown(a.repo_path))
+      return { preview: { headline: t.pullRepoHeadline(path), fields: [] }, resolvedArgs: { ...a, repo_path: path } }
     }
 
     case 'pull_all':
@@ -2415,6 +2429,10 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { host, owner, repo: repoName } = requireGitHubRemote()
       const number = Number(a.pull_request_number)
       const method = a.merge_method as 'merge' | 'squash' | 'rebase'
+      if (a.base_ref) {
+        const { baseRef } = await window.assistantApi.github.getPullRequest(host, owner, repoName, number)
+        if (baseRef !== a.base_ref) throw new Error(getT().stores.prBaseMoved(number, baseRef))
+      }
       await window.assistantApi.github.mergePullRequest(
         host,
         owner,
@@ -2975,7 +2993,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
       const allLines = content.split('\n')
       const total = allLines.length
-      const start = Math.max(1, Number(a.start_line) || 1)
+      const asked = Math.max(1, Number(a.start_line) || 1)
+      // A private key is masked from its first line on: a range starting inside one starts there instead.
+      let keyLine = 0
+      allLines.slice(0, asked - 1).forEach((line, index) => {
+        if (/-----BEGIN [A-Z ]*PRIVATE KEY/.test(line)) keyLine = index + 1
+        if (/-----END [A-Z ]*PRIVATE KEY/.test(line)) keyLine = 0
+      })
+      const start = keyLine || asked
       const end = Math.min(total, Number(a.end_line) || total)
       if (start > total) throw new Error(t.fileTooShort(a.path, total))
       // Otherwise slice() returns nothing and the model gets an empty code
@@ -3161,6 +3186,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
 
     case 'pull_repo': {
       const result = await window.assistantApi.git.pull(a.repo_path)
+      await refreshIfOpen([a.repo_path])
       if (result.exitCode !== 0) throw new Error(result.stderr.trim() || t.pullFailed)
       return t.pullDoneIn(a.repo_path)
     }
@@ -3168,6 +3194,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     case 'pull_all': {
       const repos = useRepoStore.getState().recentRepos
       const lines: string[] = []
+      const pulled: string[] = []
       for (const r of repos) {
         try {
           await window.assistantApi.git.fetch(r.path)
@@ -3176,12 +3203,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
             lines.push(t.repoAlreadyUpToDate(r.name))
             continue
           }
+          pulled.push(r.path)
           const result = await window.assistantApi.git.pull(r.path)
           lines.push(result.exitCode === 0 ? `${r.name}: pull ok` : t.repoPullFailed(r.name, result.stderr.trim()))
         } catch (err) {
           lines.push(t.repoError(r.name, err instanceof Error ? err.message : String(err)))
         }
       }
+      await refreshIfOpen(pulled)
       return lines.length > 0 ? lines.join('\n') : t.noRecentRepos
     }
 
@@ -3329,6 +3358,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
         },
         window.assistantApi
       )
+      await usePullRequestStore.getState().detectNewRemote()
       if (!result) throw new Error(useRepoStore.getState().error ?? getT().publish.title)
       return getT().publish.aiPublished(result.fullName, result.htmlUrl, result.branch)
     }

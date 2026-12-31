@@ -56,7 +56,7 @@ vi.stubGlobal('navigator', { languages: ['pt-BR'] })
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
 vi.mock('../src/renderer/src/lib/branchProtection', () => ({ directPushBlock: async () => null }))
 
-const { executeToolCall } = await import('../src/renderer/src/lib/ai/tools')
+const { executeToolCall, prepareToolCall } = await import('../src/renderer/src/lib/ai/tools')
 const { useAppSettingsStore } = await import('../src/renderer/src/store/appSettingsStore')
 const { useRepoStore } = await import('../src/renderer/src/store/repoStore')
 const { useAiStore } = await import('../src/renderer/src/store/aiStore')
@@ -176,6 +176,56 @@ describe('merge_pull_request', () => {
       arguments: { pull_request_number: '12', merge_method: 'squash', head_sha: 'abc123' }
     })
     expect(api.github.mergePullRequest).toHaveBeenCalledWith('github.com', 'acme', 'site', 12, 'squash', undefined, undefined, 'abc123')
+  })
+
+  it('merges into the base the card showed, not the one GitHub moved it to meanwhile', async () => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'acme', repo: 'site' }, user: { login: 'me' } } as never)
+    const pr = { number: 12, title: 't', state: 'open', merged: false, mergeable: true, headRef: 'b', headSha: 'abc123', baseRef: 'a' }
+    api.github.getPullRequest.mockResolvedValueOnce(pr)
+    const { resolvedArgs } = await prepareToolCall({ id: 'c', name: 'merge_pull_request', arguments: { pull_request_number: '12' } })
+    api.github.getPullRequest.mockResolvedValueOnce({ ...pr, baseRef: 'main' })
+    await expect(executeToolCall({ id: 'c', name: 'merge_pull_request', arguments: resolvedArgs })).rejects.toThrow('main')
+    expect(api.github.mergePullRequest).not.toHaveBeenCalled()
+    api.github.getPullRequest.mockResolvedValueOnce(pr)
+    await executeToolCall({ id: 'c', name: 'merge_pull_request', arguments: resolvedArgs })
+    expect(api.github.mergePullRequest).toHaveBeenCalledOnce()
+  })
+})
+
+describe('pull_repo and pull_all', () => {
+  const pull = vi.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' }))
+  const graphLog = vi.fn(async () => [])
+  beforeEach(() => {
+    Object.assign(api.git, { pull, graphLog, fetch: vi.fn(async () => undefined), remoteBranches: vi.fn(async () => []) })
+    useRepoStore.setState({ recentRepos: [{ path: 'C:/b', name: 'b' }, { path: 'C:/other', name: 'other' }] as never })
+  })
+
+  it('pull only in repositories of the app, never in a folder that came inside one', async () => {
+    const card = (repo_path: string): ReturnType<typeof prepareToolCall> => prepareToolCall({ id: 'c', name: 'pull_repo', arguments: { repo_path } })
+    await expect(card('C:/b/vendor/evil.git')).rejects.toThrow('list_all_repos')
+    expect((await card('c:\\b\\')).resolvedArgs).toEqual({ repo_path: 'C:/b' })
+  })
+
+  it('bring the new commits to the history on screen', async () => {
+    api.git.status.mockResolvedValue({ branch: 'main', upstream: 'origin/main', ahead: 0, behind: 2, entries: [] } as never)
+    await executeToolCall({ id: 'c', name: 'pull_repo', arguments: { repo_path: 'C:/other' } })
+    expect(graphLog).not.toHaveBeenCalled()
+    await executeToolCall({ id: 'c', name: 'pull_repo', arguments: { repo_path: 'C:/b' } })
+    expect(graphLog).toHaveBeenCalledTimes(1)
+    await executeToolCall({ id: 'c', name: 'pull_all', arguments: {} })
+    expect(graphLog).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('read_file', () => {
+  it('starts at the first line of a private key when asked for its middle, so the key is masked', async () => {
+    useAiStore.setState({ settings: { activeProvider: 'local', maxDiffChars: 6000, providers: { local: { model: 'm', apiBaseUrl: '' } } } } as never)
+    const edge = (word: string): string => `-----${word} RSA PRIVATE ${'KEY'}-----`
+    const file = ['a: 1', edge('BEGIN'), 'body1', 'body2', edge('END'), 'b: 2'].join('\n')
+    Object.assign(api.git, { readFileForAgent: vi.fn(async () => file) })
+    const read = async (start_line: string): Promise<string> => String(await executeToolCall({ id: 'c', name: 'read_file', arguments: { path: 'c.yml', start_line } }))
+    expect(await read('4')).toContain(edge('BEGIN'))
+    expect(await read('6')).not.toContain('body')
   })
 })
 

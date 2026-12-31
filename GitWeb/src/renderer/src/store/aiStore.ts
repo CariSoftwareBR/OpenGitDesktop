@@ -52,6 +52,7 @@ import {
   parseTextualToolCall,
   type ToolCallRequest
 } from '../../../shared/aiChat'
+import { changedFilesText } from '../lib/ai/commitMessage'
 import { listModels, sendToolAwareChatRequest, sendChatRequest, abortChatRequest, type ChatMessage } from '../lib/ai/providers'
 import { AiRuleBlockedError, prepareToolCall, executeToolCall, toolSeverity, type ToolPreview } from '../lib/ai/tools'
 import { useAppSettingsStore } from './appSettingsStore'
@@ -279,15 +280,10 @@ function workflowDraftContext(): WorkflowDraftContext | null {
   return draft ? { ...draft, gitinChanged: beforeGitin !== null } : null
 }
 
-/** Sent with every message: a generated folder left out of .gitignore would fill the model's context. */
-const MAX_STATUS_LINES = 200
-
 function buildRepoContext(language: AiLanguage): string {
   const repo = useRepoStore.getState()
   const branch = repo.branches.find((b) => b.isCurrent)?.name ?? (repo.status ? (repo.status.branch ?? getT().tools.detachedHead) : '?')
   const changed = repo.status?.entries ?? []
-  const statusLines = changed.slice(0, MAX_STATUS_LINES).map((e) => `${e.index}${e.worktree} ${e.path}`)
-  if (changed.length > MAX_STATUS_LINES) statusLines.push(`… ${getT().security.more(changed.length - MAX_STATUS_LINES)}`)
   const lastCommits = repo.log
     .slice(0, 5)
     .map((c) => `${c.shortHash} ${c.summary}`)
@@ -299,7 +295,7 @@ function buildRepoContext(language: AiLanguage): string {
     upstream: repo.status?.upstream
       ? { name: repo.status.upstream, ahead: repo.status.ahead, behind: repo.status.behind }
       : null,
-    statusLines: statusLines.join('\n'),
+    statusLines: changedFilesText(changed),
     lastCommits,
     caseCollisions: repo.status?.caseCollisions,
     protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? [],
@@ -465,6 +461,18 @@ function nextRequestId(): string {
   return `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
+/**
+ * One the system can no longer decrypt (another computer, a lost keyring) counts as none, with the
+ * reason: the settings must still open, or there would be nowhere to type it again.
+ */
+async function readApiKey(provider: AiProvider): Promise<{ apiKey: string; error?: string }> {
+  try {
+    return { apiKey: (await window.api.secrets.get(credentialKey(provider))) ?? '' }
+  } catch (err) {
+    return { apiKey: '', error: formatAiError(err) }
+  }
+}
+
 export const useAiStore = create<AiState>((set, get) => ({
   settings: null,
   apiKey: '',
@@ -483,8 +491,7 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   loadSettings: async () => {
     const settings = await window.api.ai.getSettings()
-    const apiKey = (await window.api.secrets.get(credentialKey(settings.activeProvider))) ?? ''
-    set({ settings, apiKey })
+    set({ settings, ...(await readApiKey(settings.activeProvider)) })
   },
 
   saveSettings: async (settings: AiSettings) => {
@@ -499,8 +506,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       investigationContextTokens: live?.investigationContextTokens ?? settings.investigationContextTokens
     }
     await window.api.ai.setSettings(merged)
-    const apiKey = (await window.api.secrets.get(credentialKey(merged.activeProvider))) ?? ''
-    set({ settings: merged, apiKey, models: [] })
+    set({ settings: merged, ...(await readApiKey(merged.activeProvider)), models: [] })
   },
 
   updateInvestigationSettings: async (partial) => {

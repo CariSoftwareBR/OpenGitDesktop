@@ -10,7 +10,7 @@ import {
   type AiLanguage
 } from '../../../../shared/aiPrompts'
 import type { CommitFile } from '../../../../shared/git'
-import { sendChatRequest, type ChatMessage } from './providers'
+import { sendChatRequest, wholeContent, type ChatMessage } from './providers'
 import { getLocale } from '../i18n'
 import { withheldForAi } from '../sensitive'
 
@@ -282,10 +282,11 @@ function findingKey(path: string, finding: WorkerFinding): string {
   return `${path}\0${finding.line ?? ''}\0${finding.claim.trim().toLowerCase()}`
 }
 
-function parseFindings(content: string): WorkerFinding[] {
+/** null when the answer could not be read: the file was not checked, which is not "no errors". */
+function parseFindings(content: string): WorkerFinding[] | null {
   try {
     const parsed = JSON.parse(extractJsonObject(content)) as { findings?: unknown }
-    if (!Array.isArray(parsed.findings)) return []
+    if (!Array.isArray(parsed.findings)) return null
     return parsed.findings.flatMap((item): WorkerFinding[] => {
       if (!item || typeof item !== 'object') return []
       const value = item as Record<string, unknown>
@@ -309,8 +310,7 @@ function parseFindings(content: string): WorkerFinding[] {
       }]
     })
   } catch {
-    // A malformed worker answer must not turn into a fabricated finding.
-    return []
+    return null
   }
 }
 
@@ -462,7 +462,9 @@ export async function investigateCommitWithWorkers(input: CommitInvestigationInp
           requestId
         )
         const chunk = chunks[index]
-        findings.push(...parseFindings(response.content).map((finding) => ({ ...finding, chunk })))
+        const found = parseFindings(wholeContent(response))
+        if (!found) coverage = 'partial'
+        else findings.push(...found.map((finding) => ({ ...finding, chunk })))
       } catch {
         if (input.isCancelled()) return { path: file.path, coverage: 'partial', findings }
         coverage = 'partial'
@@ -511,8 +513,11 @@ export async function investigateCommitWithWorkers(input: CommitInvestigationInp
         [],
         requestId
       )
-      return parseVerdict(response.content) === 'confirm'
+      return parseVerdict(wholeContent(response)) === 'confirm'
     } catch {
+      // Dropped because nobody checked it, not because it was refuted.
+      const report = reports.find((r) => r.path === path)
+      if (report) report.coverage = 'partial'
       return false
     } finally {
       input.unregisterRequest(requestId)

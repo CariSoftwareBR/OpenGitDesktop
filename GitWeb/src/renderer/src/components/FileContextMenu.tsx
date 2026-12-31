@@ -9,6 +9,8 @@ export interface FileContextMenuTarget {
   conflicted?: boolean
   /** Untracked files skip git rm --cached after ignore. */
   untracked?: boolean
+  /** False when git has nothing to restore: all of it staged, or in conflict. */
+  discardable: boolean
 }
 
 interface FileContextMenuProps {
@@ -57,7 +59,7 @@ const PANEL =
   'rounded-md border border-default-border bg-obsidian-panel p-1 shadow-floating'
 
 function Separator(): JSX.Element {
-  return <hr className="my-1 h-px border-0 bg-default-border" />
+  return <hr className="my-1 h-px border-0 bg-default-border first:hidden" />
 }
 
 function FileContextMenu({
@@ -209,15 +211,17 @@ function FileContextMenu({
       className={`fixed z-50 min-w-[268px] ${PANEL}`}
       style={{ left: pos.left, top: pos.top }}
     >
-      <button
-        type="button"
-        role="menuitem"
-        className={ITEM_DANGER}
-        onClick={() => run(() => onDiscard(target.path))}
-      >
-        <Trash2 size={14} className="shrink-0 opacity-90" aria-hidden />
-        <span>{t.discardChanges}</span>
-      </button>
+      {target.discardable && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_DANGER}
+          onClick={() => run(() => onDiscard(target.path))}
+        >
+          <Trash2 size={14} className="shrink-0 opacity-90" aria-hidden />
+          <span>{t.discardChanges}</span>
+        </button>
+      )}
 
       {onShowTimeline && !target.untracked && !isDirectory && (
         <>
