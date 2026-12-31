@@ -9,7 +9,8 @@ const { ToolCallCard } = await import('../src/renderer/src/views/AiChatView')
 
 function cardText(value: string): string {
   const uiCall = { call: { id: 'c', name: 'comment_pull_request', arguments: {} }, preview: { headline: 'h', fields: [{ label: 'l', value }], severity: 'write' }, status: 'pending' }
-  return renderToStaticMarkup(createElement(ToolCallCard, { messageId: 'm', uiCall: uiCall as never })).replace(/<[^>]*>/g, '')
+  const markup = renderToStaticMarkup(createElement(ToolCallCard, { messageId: 'm', uiCall: uiCall as never }))
+  return markup.split(/<[^>]*>/).join('')
 }
 
 it.each([
