@@ -33,7 +33,7 @@ import type { InboxStoreState as InboxState } from '../../store/inboxStore'
 import { searchTerms } from '../../../../shared/historySearch'
 import { isAbsoluteLocalPath, isAllowedCloneUrl, parseRemoteUrl } from '../../../../shared/remoteOwner'
 import { collectCloneBaseFolders, placementPath, repoNameFromCloneUrl } from '../cloneDestination'
-import { basename, displayFolder, joinPath, pathKey } from '../path'
+import { basename, displayFolder, isInsidePath, joinPath, pathKey } from '../path'
 import { runWithConcurrency } from '../recentRepoScan'
 import { resolveTheme } from '../theme'
 import {
@@ -456,11 +456,17 @@ async function cloneDestination(url: string, owner: string, repo: string, folder
   const t = getT().tools
   const settings = useAppSettingsStore.getState().settings ?? DEFAULT_APP_SETTINGS
   const { recentRepos } = useRepoStore.getState()
+  const known = collectCloneBaseFolders(settings.cloneBaseFolders, settings.lastCloneBaseFolder, recentRepos.map((r) => r.path))
   // The same base folder the clone dialog offers first.
-  const base = folder?.trim() || collectCloneBaseFolders(settings.cloneBaseFolders, settings.lastCloneBaseFolder, recentRepos.map((r) => r.path))[0]
+  const base = folder?.trim() || known[0]
   if (!base) throw new Error(t.cloneNoFolder)
   // A relative folder would land wherever the app happens to be running.
   if (!isAbsoluteLocalPath(base)) throw new Error(t.cloneFolderNotAbsolute)
+  // Looking at \\server\share makes Windows connect to that server, and offer it the user's
+  // credentials, before anyone approved a thing: only where the user already keeps clones.
+  if (/^[\\/]{2}/.test(base) && !known.some((k) => pathKey(k) === pathKey(base) || isInsidePath(k, base))) {
+    throw new Error(t.cloneFolderNetwork(base))
+  }
   if (!(await window.assistantApi.fs.pathExists(base))) throw new Error(t.cloneBaseMissing(displayFolder(base)))
   const destination = placementPath({ base, owner, repo, byOwner: settings.cloneOrganizeByOwner })
   const shown = displayFolder(destination)
@@ -2699,7 +2705,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const { useInboxStore } = await inboxModule()
       const inbox = useInboxStore.getState()
       const invitation = findInvitation(inbox, a.invitation_id)
-      await (a.answer === 'accept' ? inbox.accept(invitation) : inbox.decline(invitation))
+      if (!(await (a.answer === 'accept' ? inbox.accept(invitation) : inbox.decline(invitation)))) throw new Error(t.invitationNotSent)
       const failed = useInboxStore.getState().error
       if (failed) throw new Error(failed)
       return a.answer === 'accept' ? getT().inbox.accepted(invitation.repoFullName) : getT().inbox.declined(invitation.repoFullName)

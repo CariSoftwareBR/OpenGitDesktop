@@ -78,6 +78,20 @@ export class SensitiveBlockedError extends Error {
   }
 }
 
+function sensitiveCheckOn(): boolean {
+  return useAppSettingsStore.getState().settings?.sensitiveCheck ?? DEFAULT_APP_SETTINGS.sensitiveCheck
+}
+
+/**
+ * Likely secrets among the staged files, to ask about before a commit. None
+ * while the check is off, or when the scan itself fails: in block mode the main
+ * process scans again and refuses, so nothing slips through.
+ */
+export async function stagedFindings(repoPath: string): Promise<SensitiveFinding[]> {
+  if (!sensitiveCheckOn()) return []
+  return window.api.git.scanSensitive(repoPath, 'staged').then((r) => r.findings, () => [])
+}
+
 /**
  * Content about to go to the AI with a known path but no diff header (a new
  * file's raw text): a name-flagged file (.env, key…) is replaced whole by the
@@ -85,6 +99,5 @@ export class SensitiveBlockedError extends Error {
  * main process on every request.
  */
 export function withheldForAi(path: string, content: string): string {
-  const enabled = useAppSettingsStore.getState().settings?.sensitiveCheck ?? DEFAULT_APP_SETTINGS.sensitiveCheck
-  return enabled && sensitiveFileKind(path) ? getT().main.ai.sensitiveOmitted : content
+  return sensitiveCheckOn() && sensitiveFileKind(path) ? getT().main.ai.sensitiveOmitted : content
 }

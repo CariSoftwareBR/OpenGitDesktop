@@ -1741,11 +1741,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     if (!currentRepoPath) return false
     const path = currentRepoPath
     const generation = repoOpenGeneration
-    // Writes the log like refreshLog does, so it takes a turn in the same sequence.
-    const request = ++refreshLogSeq
-    const stale = (): boolean => request !== refreshLogSeq || generation !== repoOpenGeneration || get().currentRepoPath !== path
     // A file filter shows one branch's commits only; the graph needs them all.
     const hadFilter = get().logPath !== null
+    // Writes the log like refreshLog does, so it takes a turn in the same sequence;
+    // with the commit already there it writes nothing, and a refresh under way must land.
+    const request = hadFilter || !get().log.some((c) => c.hash === hash) ? ++refreshLogSeq : refreshLogSeq
+    const stale = (): boolean => request !== refreshLogSeq || generation !== repoOpenGeneration || get().currentRepoPath !== path
     if (hadFilter) set({ logPath: null })
     const allBranches = get().logScope === 'all'
     if (hadFilter || !get().log.some((c) => c.hash === hash)) {

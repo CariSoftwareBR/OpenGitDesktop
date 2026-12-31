@@ -14,6 +14,7 @@ import { useAppSettingsStore } from '../store/appSettingsStore'
 import { DEFAULT_APP_SETTINGS } from '../../../shared/settings'
 import { sanitizeRepositoryName, type PublishRepositoryResult, type RepositoryOwner } from '../../../shared/github'
 import type { SensitiveFinding } from '../../../shared/sensitiveFiles'
+import { scrimProps } from '../lib/scrim'
 
 const HOST = 'github.com'
 
@@ -166,10 +167,7 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
           role="presentation"
-          onClick={(e) => {
-            e.stopPropagation()
-            if (!publishing && e.target === e.currentTarget) onClose()
-          }}
+          {...scrimProps(() => !publishing && onClose())}
         >
           <div
             ref={panelRef}

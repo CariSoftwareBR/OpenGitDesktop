@@ -39,7 +39,7 @@ function StashesView(): JSX.Element {
 
   // What a stash holds, reviewed before choosing Aplicar / Restaurar / Descartar.
   // Keyed by the stash commit: after a pop or drop, stash@{n} names another stash.
-  async function togglePreview({ ref, hash }: StashEntry): Promise<void> {
+  async function togglePreview({ hash }: StashEntry): Promise<void> {
     if (preview?.hash === hash) {
       setPreview(null)
       return
@@ -47,7 +47,7 @@ function StashesView(): JSX.Element {
     if (!currentRepoPath) return
     setPreview({ hash, loading: true, files: [], selected: null, error: null })
     try {
-      const files = splitPatchByFile(await window.api.git.stashPatch(currentRepoPath, ref))
+      const files = splitPatchByFile(await window.api.git.stashPatch(currentRepoPath, hash))
       setPreview((p) => (p?.hash === hash ? { ...p, loading: false, files, selected: files[0]?.path ?? null } : p))
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err)

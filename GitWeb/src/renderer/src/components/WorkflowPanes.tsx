@@ -492,6 +492,8 @@ export function WorkflowEditor({
   const isNew = path === null
   const [name, setName] = useState('')
   const [template, setTemplate] = useState<WorkflowTemplateId>('node')
+  /** Waiting for the user to agree to lose what was written over the current one. */
+  const [pendingTemplate, setPendingTemplate] = useState<WorkflowTemplateId | null>(null)
   const setPanelOpen = useAiStore((s) => s.setPanelOpen)
   const clearChat = useAiStore((s) => s.clearChat)
   // The text lives in a store Gitin shares, so it can read and change it from the chat.
@@ -579,6 +581,11 @@ export function WorkflowEditor({
   function edit(next: string): void {
     updateDraft({ text: next })
     setSaveError(null)
+  }
+
+  function applyTemplate(id: WorkflowTemplateId): void {
+    setTemplate(id)
+    edit(WORKFLOW_TEMPLATES[id])
   }
 
   async function writeWithGitin(): Promise<void> {
@@ -682,8 +689,9 @@ export function WorkflowEditor({
                     role="radio"
                     aria-checked={template === id}
                     onClick={() => {
-                      setTemplate(id)
-                      edit(WORKFLOW_TEMPLATES[id])
+                      const written = dirty && text.trim() !== '' && text !== WORKFLOW_TEMPLATES[template]
+                      if (written) setPendingTemplate(id)
+                      else applyTemplate(id)
                     }}
                     className="clone-segment flex-1 justify-center"
                   >
@@ -790,6 +798,18 @@ export function WorkflowEditor({
           </>
         )}
       </footer>
+      <ConfirmDialog
+        open={pendingTemplate !== null}
+        title={t.discardTitle}
+        message={t.discardMessage}
+        confirmLabel={t.discardConfirm}
+        danger
+        onCancel={() => setPendingTemplate(null)}
+        onConfirm={() => {
+          if (pendingTemplate) applyTemplate(pendingTemplate)
+          setPendingTemplate(null)
+        }}
+      />
     </div>
   )
 }

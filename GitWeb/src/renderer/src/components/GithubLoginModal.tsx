@@ -5,6 +5,7 @@ import { useGithubAuthStore } from '../store/githubAuthStore'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import type { GitHubUser } from '../lib/github'
 import { useT } from '../lib/i18n'
+import { scrimProps } from '../lib/scrim'
 
 interface GithubLoginModalProps {
   open: boolean
@@ -76,10 +77,7 @@ function GithubLoginModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) handleClose()
-      }}
+      {...scrimProps(handleClose)}
     >
       <div
         ref={panelRef}

@@ -27,7 +27,10 @@ interface PullRequestStoreState {
   stateFilter: PullRequestState
   pullRequests: PullRequest[]
   detail: PullRequestDetail | null
+  /** Something is loading or being sent. */
   isBusy: boolean
+  /** Something is being sent: a load that ends meanwhile must not free the buttons that would send it again. */
+  isActing: boolean
   isMerging: boolean
   error: string | null
   successMessage: string | null
@@ -38,6 +41,8 @@ interface PullRequestStoreState {
   /** What was typed in a review or a line comment that was not published, offered again in the same place. */
   unsentReview: { number: number; body: string } | null
   unsentLineComment: { number: number; path: string; line: number; body: string } | null
+  /** Title and description of the pull request being created. */
+  newPullRequest: { title: string; body: string }
 
   detectRemote: () => Promise<void>
   /**
@@ -64,6 +69,7 @@ interface PullRequestStoreState {
   selectPullRequestFile: (filename: string) => void
   /** `text` undefined closes the field. */
   setDraft: (number: number, text: string | undefined) => void
+  setNewPullRequest: (text: Partial<PullRequestStoreState['newPullRequest']>) => void
   /** False when it was not published, so the caller keeps the text. */
   addComment: (body: string) => Promise<boolean>
   addLineComment: (path: string, line: number, body: string) => Promise<void>
@@ -130,7 +136,10 @@ export function pullRequestForBranch(
 let selectPullRequestGeneration = 0
 
 /** Text written on the pull requests of a repository or account that is no longer on screen. */
-const NOTHING_WRITTEN = { drafts: {}, unsentReview: null, unsentLineComment: null }
+const NOTHING_WRITTEN = { drafts: {}, unsentReview: null, unsentLineComment: null, newPullRequest: { title: '', body: '' } }
+
+const ACTING = { isBusy: true, isActing: true }
+const IDLE = { isBusy: false, isActing: false }
 
 // The screen shows the files of the head it was opened with: commits pushed
 // since would be approved or merged unseen. Loads them and lets the user look.
@@ -179,7 +188,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   stateFilter: 'open',
   pullRequests: [],
   detail: null,
-  isBusy: false,
+  ...IDLE,
   isMerging: false,
   error: null,
   successMessage: null,
@@ -199,7 +208,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       pullRequests: [],
       detail: null,
       error: null,
-      isBusy: false,
+      ...IDLE,
       isMerging: false,
       successMessage: null,
       lastMerged: null,
@@ -283,7 +292,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       pullRequests: [],
       detail: null,
       error: null,
-      isBusy: false,
+      ...IDLE,
       isMerging: false,
       successMessage: null,
       lastMerged: null,
@@ -316,7 +325,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       if (stale()) return
       set({ error: describeError(err) })
     } finally {
-      if (!stale()) set({ isBusy: false })
+      if (!stale()) set({ isBusy: get().isActing })
     }
   },
 
@@ -325,7 +334,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     if (!remote || !user) return false
     // Another repository opened meanwhile: the PR exists, but its list and selection are not on screen.
     const generation = detectRemoteGeneration
-    set({ isBusy: true, error: null })
+    set({ ...ACTING, error: null })
     try {
       const created = await window.api.github.createPullRequest(remote.host, remote.owner, remote.repo, input)
       if (generation !== detectRemoteGeneration) return true
@@ -344,7 +353,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       if (generation === detectRemoteGeneration) set({ error: describeError(err) })
       return false
     } finally {
-      if (generation === detectRemoteGeneration) set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set(IDLE)
     }
   },
 
@@ -388,7 +397,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       if (generation !== selectPullRequestGeneration) return
       set({ error: describeError(err) })
     } finally {
-      if (generation === selectPullRequestGeneration) set({ isBusy: false })
+      if (generation === selectPullRequestGeneration) set({ isBusy: get().isActing })
     }
   },
 
@@ -400,8 +409,11 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
 
   clearPullRequestDetail: () => {
     selectPullRequestGeneration++
-    set({ detail: null })
+    // The load just invalidated will not clear isBusy.
+    set({ detail: null, isBusy: get().isActing })
   },
+
+  setNewPullRequest: (text) => set((state) => ({ newPullRequest: { ...state.newPullRequest, ...text } })),
 
   setDraft: (number, text) => set((state) => ({ drafts: { ...state.drafts, [number]: text } })),
 
@@ -411,7 +423,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     // Another repository opened meanwhile can have a PR of the same number.
     const generation = detectRemoteGeneration
     let published = false
-    set({ isBusy: true, error: null })
+    set({ ...ACTING, error: null })
     try {
       const created = await window.api.github.addPullRequestComment(
         remote.host,
@@ -436,7 +448,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     } catch (err) {
       if (generation === detectRemoteGeneration) set({ error: describeError(err) })
     } finally {
-      if (generation === detectRemoteGeneration) set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set(IDLE)
     }
     return published
   },
@@ -446,7 +458,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     if (!remote || !user || !detail) return
     const generation = detectRemoteGeneration
     let published = false
-    set({ isBusy: true, error: null })
+    set({ ...ACTING, error: null })
     try {
       const pr = detail.pr.headSha
         ? detail.pr
@@ -481,7 +493,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
         // Published: only its own text goes, not one still unsent on another line.
         const kept = get().unsentLineComment
         const same = kept?.number === detail.pr.number && kept.path === path && kept.line === line
-        set({ isBusy: false, unsentLineComment: published ? (same ? null : kept) : { number: detail.pr.number, path, line, body } })
+        set({ ...IDLE, unsentLineComment: published ? (same ? null : kept) : { number: detail.pr.number, path, line, body } })
       }
     }
   },
@@ -492,7 +504,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     // Another repository opened meanwhile can have a PR of the same number.
     const generation = detectRemoteGeneration
     let published = false
-    set({ isBusy: true, error: null })
+    set({ ...ACTING, error: null })
     try {
       const pr = await ensurePullRequestStillOpen(remote, detail.pr)
       if (pr.headSha !== detail.pr.headSha) {
@@ -528,7 +540,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
       if (generation === detectRemoteGeneration) {
         const kept = get().unsentReview
         const left = kept?.number === detail.pr.number ? null : kept
-        set({ isBusy: false, ...(event === 'REQUEST_CHANGES' && { unsentReview: published ? left : { number: detail.pr.number, body } }) })
+        set({ ...IDLE, ...(event === 'REQUEST_CHANGES' && { unsentReview: published ? left : { number: detail.pr.number, body } }) })
       }
     }
     return published
@@ -540,7 +552,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     const { number, title: prTitle } = detail.pr
     // Another repository opened meanwhile: its screen gets none of this.
     const generation = detectRemoteGeneration
-    set({ isBusy: true, isMerging: true, error: null })
+    set({ ...ACTING, isMerging: true, error: null })
     try {
       const fresh = await ensurePullRequestStillOpen(remote, detail.pr)
       if (fresh.headSha !== detail.pr.headSha) {
@@ -575,7 +587,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     } catch (err) {
       await reportActionFailure(get, set, detail.pr, err, generation)
     } finally {
-      if (generation === detectRemoteGeneration) set({ isBusy: false, isMerging: false })
+      if (generation === detectRemoteGeneration) set({ ...IDLE, isMerging: false })
     }
   },
 
@@ -583,7 +595,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     const { remote, user, detail } = get()
     if (!remote || !user || !detail) return
     const generation = detectRemoteGeneration
-    set({ isBusy: true, error: null })
+    set({ ...ACTING, error: null })
     try {
       if (state === 'closed') {
         await ensurePullRequestStillOpen(remote, detail.pr)
@@ -604,7 +616,7 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
     } catch (err) {
       await reportActionFailure(get, set, detail.pr, err, generation)
     } finally {
-      if (generation === detectRemoteGeneration) set({ isBusy: false })
+      if (generation === detectRemoteGeneration) set(IDLE)
     }
   },
 

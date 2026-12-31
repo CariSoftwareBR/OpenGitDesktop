@@ -5,6 +5,7 @@ import type { UpstreamStatus } from '../../../shared/github'
 import { useRepoStore } from '../store/repoStore'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
+import { scrimProps } from '../lib/scrim'
 
 const TRIGGER =
   'flex h-[46px] items-center gap-3 px-4 text-left transition-[background-color,transform] duration-100 hover:bg-hover-overlay active:bg-primary-text/15 disabled:opacity-40'
@@ -187,10 +188,7 @@ function UpstreamSyncDialog({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) close()
-      }}
+      {...scrimProps(close)}
     >
       <div
         ref={panelRef}

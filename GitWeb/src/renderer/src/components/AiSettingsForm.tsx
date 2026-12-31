@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Bot, Check, CheckCircle2, KeyRound, Loader2, Lock, RotateCcw, SquareTerminal, XCircle } from 'lucide-react'
 import {
   DEFAULT_MAX_DIFF_CHARS,
+  followSaved,
   HARNESS_NAMES,
   isHarnessProvider,
   normalizeMaxDiffChars,
@@ -280,6 +281,8 @@ function AiSettingsForm(): JSX.Element | null {
   const t = useT().aiSettings
 
   const [draft, setDraft] = useState<AiSettings | null>(settings)
+  /** The saved settings the draft was last brought up to. */
+  const seeded = useRef(settings)
   // null until this provider's key is read or typed: Save leaves the stored one alone.
   const [apiKeyDraft, setApiKeyDraft] = useState<string | null>(null)
   const [savedFlash, setSavedFlash] = useState(false)
@@ -301,8 +304,11 @@ function AiSettingsForm(): JSX.Element | null {
   }, [])
 
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- seeds the editable draft once settings arrive from the store
-    if (settings) setDraft((current) => current ?? settings)
+    if (!settings) return
+    const before = seeded.current
+    seeded.current = settings
+    // oxlint-disable-next-line react/set-state-in-effect -- seeds the editable draft, and follows what is saved elsewhere (the chat's model picker)
+    setDraft((current) => (current && before ? followSaved(current, before, settings) : settings))
   }, [settings])
 
   // Keyed on the provider alone: the key reloads when it changes, not on every edit to the draft.
@@ -350,29 +356,38 @@ function AiSettingsForm(): JSX.Element | null {
     )
   }
 
-  async function handleSave(): Promise<void> {
-    if (!draft) return
+  /** False when it could not be saved; the reason is on screen. */
+  async function handleSave(): Promise<boolean> {
+    if (!draft) return false
+    try {
+      await saveDraft(draft)
+    } catch (err) {
+      useAiStore.setState({ testResult: { ok: false, message: formatAiError(err) } })
+      return false
+    }
+    setSavedFlash(true)
+    setTimeout(() => setSavedFlash(false), 1500)
+    return true
+  }
+
+  async function saveDraft(draft: AiSettings): Promise<void> {
     if (!isHarnessProvider(draft.activeProvider) && apiKeyDraft !== null) await window.api.secrets.save(credentialKey(draft.activeProvider), apiKeyDraft)
     await saveSettings(draft)
     // saveSettings applies the floor; show the value that was really saved.
     setDraft((d) => (d ? { ...d, maxDiffChars: normalizeMaxDiffChars(d.maxDiffChars) } : d))
-    setSavedFlash(true)
-    setTimeout(() => setSavedFlash(false), 1500)
   }
 
   async function handleTest(): Promise<void> {
     setTesting(true)
     try {
-      await handleSave()
-      await testConnection()
+      if (await handleSave()) await testConnection()
     } finally {
       setTesting(false)
     }
   }
 
   async function handleLoadModels(): Promise<void> {
-    await handleSave()
-    await loadModels()
+    if (await handleSave()) await loadModels()
   }
 
   const activeProviderConfig = draft.providers[draft.activeProvider]

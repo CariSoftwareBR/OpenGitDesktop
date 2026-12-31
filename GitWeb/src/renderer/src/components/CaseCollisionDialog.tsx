@@ -4,6 +4,7 @@ import { CaseSensitive, Check, Trash2 } from 'lucide-react'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
 import { CASE_COLLISION_DISK_SOURCE, type CaseCollision } from '../../../shared/git'
+import { scrimProps } from '../lib/scrim'
 
 interface CaseCollisionDialogProps {
   /** Null keeps the dialog closed. */
@@ -64,10 +65,7 @@ export default function CaseCollisionDialog({ collision, onCancel, onConfirm }: 
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) onCancel()
-      }}
+      {...scrimProps(onCancel)}
     >
       <div
         ref={panelRef}

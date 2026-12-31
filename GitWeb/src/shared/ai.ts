@@ -134,6 +134,19 @@ export interface AiSettings {
   providers: Record<AiProvider, AiProviderConfig>
 }
 
+/**
+ * Settings being edited, after others were saved meanwhile: what was changed in
+ * `draft` (compared to `before`, the settings it started from) stays, and the
+ * rest follows `saved`, so saving the draft does not undo the other change.
+ */
+export function followSaved<T>(draft: T, before: T, saved: T): T {
+  if (draft === before) return saved
+  if (![draft, before, saved].every((value) => typeof value === 'object' && value !== null)) return draft
+  const merged = { ...draft }
+  for (const key of Object.keys(saved as object) as (keyof T)[]) merged[key] = followSaved(draft[key], before[key], saved[key])
+  return merged
+}
+
 export interface ResolvedAiConfig {
   provider: AiProvider
   model: string

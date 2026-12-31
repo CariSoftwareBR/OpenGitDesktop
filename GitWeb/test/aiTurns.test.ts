@@ -301,6 +301,38 @@ describe('ignore_files', () => {
   })
 })
 
+describe('the connection test', () => {
+  it('does not free the chat while an approved action runs', async () => {
+    let answerPing: (value: object) => void = () => undefined
+    let finish: () => void = () => undefined
+    api.ai.sendChatRequest.mockReturnValueOnce(new Promise((resolve) => (answerPing = resolve)))
+    api.git.stashPush.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+    chat([stash('a')])
+
+    const testing = useAiStore.getState().testConnection()
+    const acting = useAiStore.getState().approveToolCall('m', 'a')
+    await vi.waitFor(() => expect(api.git.stashPush).toHaveBeenCalled())
+    answerPing(answer('ok'))
+    await testing
+    expect(useAiStore.getState().isBusy).toBe(true)
+    finish()
+    await acting
+    expect(useAiStore.getState().isBusy).toBe(false)
+  })
+})
+
+describe('the repository context', () => {
+  it('lists the first changed files and counts the rest', async () => {
+    const entries = Array.from({ length: 5000 }, (_, i) => ({ index: '?', worktree: '?', path: `out/file-${i}.js` }))
+    useRepoStore.setState({ status: status('feature', entries) as never })
+    await useAiStore.getState().sendMessage('oi')
+    const sent = JSON.stringify(api.ai.sendToolAwareChatRequest.mock.calls[0])
+    expect(sent).toContain('out/file-199.js')
+    expect(sent).not.toContain('out/file-200.js')
+    expect(sent).toContain('e mais 4800')
+  })
+})
+
 describe('a proposed fix', () => {
   const finding = { id: 'f', path: 'package.json', priority: 'P1', claim: 'c', description: 'd', fix: 'x' } as never
 

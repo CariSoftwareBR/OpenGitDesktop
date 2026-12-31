@@ -776,7 +776,8 @@ function HistoryView(): JSX.Element {
     return (
       <div className="flex h-full">
         <h1 className="sr-only">{t.title}</h1>
-        {selectedCommit ? detail : commitList}
+        {/* A commit that left the log (amend, undo, another branch) has no detail to show. */}
+        {detail || commitList}
         {dialogs}
       </div>
     )

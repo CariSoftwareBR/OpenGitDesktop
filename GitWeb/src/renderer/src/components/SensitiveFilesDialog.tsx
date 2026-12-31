@@ -6,6 +6,7 @@ import { useT } from '../lib/i18n'
 import { splitForIgnore, type SensitiveSplit } from '../lib/sensitive'
 import { SensitiveFindingList, SensitiveNotes } from './SensitiveFindings'
 import type { SensitiveCheckMode, SensitiveFinding } from '../../../shared/sensitiveFiles'
+import { scrimProps } from '../lib/scrim'
 
 interface SensitiveFilesDialogProps {
   /** Null keeps the dialog closed. */
@@ -57,10 +58,7 @@ export default function SensitiveFilesDialog({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) onCancel()
-      }}
+      {...scrimProps(onCancel)}
     >
       <div
         ref={panelRef}
