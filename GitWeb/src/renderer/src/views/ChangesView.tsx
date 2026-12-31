@@ -44,7 +44,7 @@ import { directPushBlock } from '../lib/branchProtection'
 import type { BranchRules } from '../../../shared/github'
 import FileContextMenu, { type FileContextMenuTarget } from '../components/FileContextMenu'
 import { basename } from '../lib/path'
-import { ignoreSensitive, unstageSensitive } from '../lib/sensitive'
+import { ignoreSensitive, stagedFindings, unstageSensitive } from '../lib/sensitive'
 import { isConflicted, type CaseCollision, type FileLineStat, type StatusEntry } from '../../../shared/git'
 import { relativeTime } from '../lib/relativeTime'
 import { useLocale, useT } from '../lib/i18n'
@@ -429,9 +429,9 @@ function ChangesView(): JSX.Element {
   const currentRepoPath = useRepoStore((s) => s.currentRepoPath)
   const clearError = useRepoStore((s) => s.clearError)
   const commitAndPush = useAppSettingsStore((s) => s.settings?.commitAndPush ?? false)
-  const sensitiveCheck = useAppSettingsStore((s) => s.settings?.sensitiveCheck ?? DEFAULT_APP_SETTINGS.sensitiveCheck)
   const sensitiveCheckMode = useAppSettingsStore((s) => s.settings?.sensitiveCheckMode ?? DEFAULT_APP_SETTINGS.sensitiveCheckMode)
-  const [sensitiveFindings, setSensitiveFindings] = useState<SensitiveFinding[] | null>(null)
+  // `amend`: found on the way to amending the last commit, not to a new one.
+  const [sensitiveFindings, setSensitiveFindings] = useState<{ list: SensitiveFinding[]; amend: boolean } | null>(null)
   const aiSettings = useAiStore((s) => s.settings)
   const aiApiKey = useAiStore((s) => s.apiKey)
   const aiLanguage = useLocale()
@@ -571,7 +571,8 @@ function ChangesView(): JSX.Element {
     [renderedPanelHeight]
   )
 
-  const { staged, unstaged, conflicted } = splitStatus(status)
+  // Kept between renders: typing a message must not walk every changed file again.
+  const { staged, unstaged, conflicted } = useMemo(() => splitStatus(status), [status])
   const caseCollisions = status?.caseCollisions ?? []
 
   // +/- per file. Refetched whenever status changes: a cheap `diff --numstat`
@@ -624,7 +625,6 @@ function ChangesView(): JSX.Element {
     () => unstaged.filter((e) => e.path.toLowerCase().includes(filter.toLowerCase())),
     [unstaged, filter]
   )
-  const stagedPaths = useMemo(() => new Set(staged.map((e) => e.path)), [staged])
   const totalCount = staged.length + unstaged.length + conflicted.length
   const canConcludeMerge = Boolean(status?.mergeInProgress) && conflicted.length === 0
   // A rebase, cherry-pick or revert ends with --continue, not with a commit of its own.
@@ -753,9 +753,9 @@ function ChangesView(): JSX.Element {
 
   // `skipSensitiveCheck`: the user already saw the warning and chose to commit anyway.
   async function handleCommit(options?: { skipSensitiveCheck?: boolean }): Promise<void> {
-    // Ctrl+Enter reaches here too, so the in-flight generation guard lives
-    // here and not only on the button.
-    if (committingRef.current || generating) return
+    // Ctrl+Enter reaches here too, so the button's in-flight guards
+    // (a generation, a pull or another repository action) live here as well.
+    if (committingRef.current || generating || useRepoStore.getState().isBusy) return
     if (sequenceOperation) return
     if (!canConcludeMerge && (!summary.trim() || staged.length === 0)) return
     committingRef.current = true
@@ -768,15 +768,14 @@ function ChangesView(): JSX.Element {
       // - Branch protection is asked here as well as in the store so the answer
       //   is a dialog that offers the way out, not just an error banner.
       // - A merge being concluded only records what both histories already
-      //   hold. If the scan itself fails the commit goes on: in block mode the
-      //   main process scans again and refuses, so nothing slips through.
+      //   hold.
       // - The snapshot is the dust the rows turn into once they leave the list
       //   (layout effect below); a check that stops the commit drops it unseen.
-      const scan = sensitiveCheck && !canConcludeMerge && currentRepoPath && options?.skipSensitiveCheck !== true
+      const scan = !canConcludeMerge && currentRepoPath && options?.skipSensitiveCheck !== true
       const rect = prefersReducedMotion() ? null : stagedRowsRect()
       const [block, findings, dust] = await Promise.all([
         directPushBlock(status),
-        scan ? window.api.git.scanSensitive(currentRepoPath, 'staged').then((r) => r.findings, () => []) : [],
+        scan ? stagedFindings(currentRepoPath) : [],
         rect ? captureDust(rect, { mount: false }).catch(() => null) : null
       ])
       // Another repository opened during the checks: this message is not for it.
@@ -788,7 +787,7 @@ function ChangesView(): JSX.Element {
         return
       }
       if (findings.length > 0) {
-        setSensitiveFindings(findings)
+        setSensitiveFindings({ list: findings, amend: false })
         return
       }
       const committed = await commitChanges(summary.trim(), description.trim())
@@ -907,8 +906,9 @@ function ChangesView(): JSX.Element {
     }
   }
 
-  function toggleStage(entry: StatusEntry): void {
-    if (stagedPaths.has(entry.path)) unstagePaths([entry.path])
+  /** `kind`: the row acted on. A partly staged file has one on each side. */
+  function toggleStage(entry: StatusEntry, kind: 'staged' | 'unstaged'): void {
+    if (kind === 'staged') unstagePaths([entry.path])
     else stagePaths([entry.path])
   }
 
@@ -941,6 +941,13 @@ function ChangesView(): JSX.Element {
     else selectFile(item.entry.path, false)
   }
 
+  // Tab reaches rows the arrows did not: the keys act on the row that has the focus.
+  function handleListFocus(e: React.FocusEvent): void {
+    const row = (e.target as HTMLElement).closest('[role="row"]')?.id
+    const index = row ? flatEntries.findIndex((f) => rowId(f.kind, f.entry.path) === row) : -1
+    if (index >= 0) setFocusIndex(index)
+  }
+
   function handleListKeyDown(e: React.KeyboardEvent): void {
     if (flatEntries.length === 0) return
     if (e.key === 'ArrowDown') {
@@ -954,10 +961,12 @@ function ChangesView(): JSX.Element {
       return
     }
     if (e.key === ' ' || e.key === 'Enter') {
+      // A checkbox, a discard or a section button answers its own keys.
+      if ((e.target as HTMLElement).closest('.file-check, .file-discard, .section-action')) return
       const item = flatEntries[focusIndex]
       if (!item || item.kind === 'conflict') return
       e.preventDefault()
-      toggleStage(item.entry)
+      toggleStage(item.entry, item.kind)
     }
   }
 
@@ -988,9 +997,9 @@ function ChangesView(): JSX.Element {
     }
     window.addEventListener('keydown', onGlobalKey)
     return () => window.removeEventListener('keydown', onGlobalKey)
-    // Intentional: handlers close over latest state via this effect's deps of the values they read.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirm, summary, generating, staged.length, filteredUnstaged, filteredStaged, commitAndPush, currentBranch])
+    // No deps: the handlers read almost everything on screen (the message above all), and
+    // one kept from an older render would commit what was typed before.
+  })
 
   async function handleContinue(skip: boolean): Promise<void> {
     if (!sequenceOperation) return
@@ -1001,6 +1010,26 @@ function ChangesView(): JSX.Element {
     // git's own words (an empty commit says to skip it); new conflicts show in the list instead.
     if (result.exitCode !== 0 && !stoppedAgain) setError(result.stderr.trim() || result.stdout.trim())
     else if (result.exitCode === 0) setLiveMessage(t.operationContinued(operation))
+  }
+
+  // `skipSensitiveCheck`: as in handleCommit. What is staged goes into the amended commit too.
+  async function handleAmend(options?: { skipSensitiveCheck?: boolean }): Promise<void> {
+    if (!currentRepoPath || committingRef.current) return
+    committingRef.current = true
+    try {
+      const findings = options?.skipSensitiveCheck ? [] : await stagedFindings(currentRepoPath)
+      if (useRepoStore.getState().currentRepoPath !== currentRepoPath) return
+      if (findings.length > 0) {
+        setSensitiveFindings({ list: findings, amend: true })
+        return
+      }
+      await amendCommit(summary.trim() || undefined, description.trim() || undefined)
+      const after = useRepoStore.getState()
+      if (after.currentRepoPath === currentRepoPath && !after.error) clearCommitted()
+      setLiveMessage(t.lastCommitAmended)
+    } finally {
+      committingRef.current = false
+    }
   }
 
   async function runConfirmed(): Promise<void> {
@@ -1019,10 +1048,7 @@ function ChangesView(): JSX.Element {
       return
     }
     if (action.type === 'amend') {
-      await amendCommit(summary.trim() || undefined, description.trim() || undefined)
-      const after = useRepoStore.getState()
-      if (after.currentRepoPath === currentRepoPath && !after.error) clearCommitted()
-      setLiveMessage(t.lastCommitAmended)
+      await handleAmend()
       return
     }
     if (action.paths.length > 1) setBulkAction('discard')
@@ -1306,6 +1332,7 @@ function ChangesView(): JSX.Element {
                 : undefined
             }
             onKeyDown={handleListKeyDown}
+            onFocus={handleListFocus}
             className="relative flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-command-blue"
           >
             {shouldVirtualize ? (
@@ -1361,7 +1388,7 @@ function ChangesView(): JSX.Element {
                                 selected={selectedFile?.path === entry.path && selectedFile.staged === staged}
                                 focused={isRowFocused(kind, entry.path)}
                                 stat={(staged ? lineStats?.staged : lineStats?.unstaged)?.get(entry.path)}
-                                onToggle={() => toggleStage(entry)}
+                                onToggle={() => toggleStage(entry, kind)}
                                 onSelect={() => selectFlat(flatIdx)}
                                 onDiscard={staged ? undefined : () => requestDiscard(entry.path)}
                                 onContextMenu={(e) => void openFileContextMenu(e, entry)}
@@ -1408,7 +1435,7 @@ function ChangesView(): JSX.Element {
                     selected={Boolean(selectedFile?.path === entry.path && selectedFile.staged)}
                     focused={isRowFocused('staged', entry.path)}
                     stat={lineStats?.staged.get(entry.path)}
-                    onToggle={() => toggleStage(entry)}
+                    onToggle={() => toggleStage(entry, 'staged')}
                     onSelect={() => selectFlat(flatIdx)}
                     onContextMenu={(e) => void openFileContextMenu(e, entry)}
                   />
@@ -1433,7 +1460,7 @@ function ChangesView(): JSX.Element {
                     selected={Boolean(selectedFile?.path === entry.path && !selectedFile.staged)}
                     focused={isRowFocused('unstaged', entry.path)}
                     stat={lineStats?.unstaged.get(entry.path)}
-                    onToggle={() => toggleStage(entry)}
+                    onToggle={() => toggleStage(entry, 'unstaged')}
                     onSelect={() => selectFlat(flatIdx)}
                     onDiscard={() => requestDiscard(entry.path)}
                     onContextMenu={(e) => void openFileContextMenu(e, entry)}
@@ -1707,7 +1734,7 @@ function ChangesView(): JSX.Element {
         }}
       />
       <SensitiveFilesDialog
-        findings={sensitiveFindings}
+        findings={sensitiveFindings?.list ?? null}
         mode={sensitiveCheckMode}
         onCancel={() => setSensitiveFindings(null)}
         onUnstage={(split) => {
@@ -1720,7 +1747,7 @@ function ChangesView(): JSX.Element {
         }}
         onCommitAnyway={() => {
           setSensitiveFindings(null)
-          void handleCommit({ skipSensitiveCheck: true })
+          void (sensitiveFindings?.amend ? handleAmend : handleCommit)({ skipSensitiveCheck: true })
         }}
         onOpenSettings={() => {
           setSensitiveFindings(null)

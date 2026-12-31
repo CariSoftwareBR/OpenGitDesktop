@@ -279,10 +279,15 @@ function workflowDraftContext(): WorkflowDraftContext | null {
   return draft ? { ...draft, gitinChanged: beforeGitin !== null } : null
 }
 
+/** Sent with every message: a generated folder left out of .gitignore would fill the model's context. */
+const MAX_STATUS_LINES = 200
+
 function buildRepoContext(language: AiLanguage): string {
   const repo = useRepoStore.getState()
   const branch = repo.branches.find((b) => b.isCurrent)?.name ?? (repo.status ? (repo.status.branch ?? getT().tools.detachedHead) : '?')
-  const statusLines = (repo.status?.entries ?? []).map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
+  const changed = repo.status?.entries ?? []
+  const statusLines = changed.slice(0, MAX_STATUS_LINES).map((e) => `${e.index}${e.worktree} ${e.path}`)
+  if (changed.length > MAX_STATUS_LINES) statusLines.push(`… ${getT().security.more(changed.length - MAX_STATUS_LINES)}`)
   const lastCommits = repo.log
     .slice(0, 5)
     .map((c) => `${c.shortHash} ${c.summary}`)
@@ -294,7 +299,7 @@ function buildRepoContext(language: AiLanguage): string {
     upstream: repo.status?.upstream
       ? { name: repo.status.upstream, ahead: repo.status.ahead, behind: repo.status.behind }
       : null,
-    statusLines,
+    statusLines: statusLines.join('\n'),
     lastCommits,
     caseCollisions: repo.status?.caseCollisions,
     protectedBranches: useAppSettingsStore.getState().settings?.aiProtectedBranches ?? [],
@@ -419,6 +424,9 @@ interface AiState {
   stopGeneration: () => void
   clearChat: () => void
   clearError: () => void
+  /** The message being written: it outlives the chat's own screen, closed or swapped by any navigation. */
+  chatDraft: string
+  setChatDraft: (text: string) => void
   setPanelOpen: (open: boolean) => void
   setFloating: (floating: boolean) => void
 }
@@ -442,6 +450,17 @@ function abortInvestigationRequests(): void {
   activeInvestigationRequestIds.clear()
 }
 
+/** Marks the assistant busy for a request made outside the chat; the function returned ends it. */
+function holdBusy(): () => void {
+  const turn = activeTurn
+  const wasBusy = useAiStore.getState().isBusy
+  useAiStore.setState({ isBusy: true })
+  return () => {
+    // A chat turn, running before or started meanwhile, and an approved action clear their own.
+    if (!wasBusy && turn === activeTurn && !hasRunningCall()) useAiStore.setState({ isBusy: false })
+  }
+}
+
 function nextRequestId(): string {
   return `req-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
@@ -456,6 +475,7 @@ export const useAiStore = create<AiState>((set, get) => ({
   error: null,
   testResult: null,
   models: [],
+  chatDraft: '',
   panelOpen: false,
   // Opens as a card beside the island; the pin docks it as a side panel.
   floating: true,
@@ -506,7 +526,8 @@ export const useAiStore = create<AiState>((set, get) => ({
   testConnection: async () => {
     const { settings, apiKey } = get()
     if (!settings) return
-    set({ isBusy: true, testResult: null })
+    const release = holdBusy()
+    set({ testResult: null })
     try {
       const config = resolveActiveConfig(settings)
       await sendChatRequest(config, apiKey, [{ role: 'user', content: getT().stores.aiPing }])
@@ -514,24 +535,22 @@ export const useAiStore = create<AiState>((set, get) => ({
     } catch (err) {
       set({ testResult: { ok: false, message: formatAiError(err) } })
     } finally {
-      set({ isBusy: false })
+      release()
     }
   },
 
   loadModels: async () => {
     const { settings, apiKey } = get()
     if (!settings) return
-    const turn = activeTurn
-    const wasBusy = get().isBusy
-    set({ isBusy: true, error: null })
+    const release = holdBusy()
+    set({ error: null })
     try {
       const models = await listModels(resolveActiveConfig(settings), apiKey)
       if (get().settings?.activeProvider === settings.activeProvider) set({ models })
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) })
     } finally {
-      // A chat turn, running before or started meanwhile, and an approved action clear their own.
-      if (!wasBusy && turn === activeTurn && !hasRunningCall()) set({ isBusy: false })
+      release()
     }
   },
 
@@ -951,6 +970,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     })
   },
   clearError: () => set({ error: null }),
+  setChatDraft: (text) => set({ chatDraft: text }),
   setPanelOpen: (open) => set({ panelOpen: open }),
   setFloating: (floating) => set({ floating })
 }))

@@ -7,6 +7,7 @@ import { useRepoStore } from '../store/repoStore'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
 import { RebasePlanPicture } from './ToolVisualCard'
+import { scrimProps } from '../lib/scrim'
 
 const ACTIONS: RebaseAction[] = ['pick', 'reword', 'squash', 'fixup', 'drop']
 
@@ -141,10 +142,7 @@ function RebasePlannerDialog(): JSX.Element | null {
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) close()
-      }}
+      {...scrimProps(close)}
     >
       <div
         ref={panelRef}

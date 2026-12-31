@@ -27,7 +27,8 @@ import {
 import Github from '../components/icons/Github'
 import PostMergeActions from '../components/PostMergeActions'
 import { isFromFork, pullRequestForBranch, usePullRequestStore } from '../store/pullRequestStore'
-import { useRepoStore } from '../store/repoStore'
+import { splitStatus, useRepoStore } from '../store/repoStore'
+import { useAppSettingsStore } from '../store/appSettingsStore'
 import { getActiveAiConfig, isAiConfigured, useAiStore } from '../store/aiStore'
 import { generateCommitMessage } from '../lib/ai/commitMessage'
 import { reviewPrDraft } from '../lib/ai/prReview'
@@ -50,6 +51,11 @@ import PullRequestComment from '../components/PullRequestComment'
 import TranslateButton from '../components/TranslateButton'
 import { joinTitled, splitTitled } from '../lib/ai/translate'
 import { useTranslation } from '../lib/useTranslation'
+import { ignoreSensitive, stagedFindings, unstageSensitive } from '../lib/sensitive'
+import { openSettings } from '../lib/openAiSettings'
+import { DEFAULT_APP_SETTINGS } from '../../../shared/settings'
+import type { SensitiveFinding } from '../../../shared/sensitiveFiles'
+import SensitiveFilesDialog from '../components/SensitiveFilesDialog'
 import { orbInCorner, useOrbSpot } from '../lib/orbPosition'
 import PullRequestList, { PrStateIcon, prTone } from '../components/PullRequestList'
 import { arrangePullRequests, loadPullRequestLayout } from '../lib/pullRequestList'
@@ -514,8 +520,11 @@ function NewPullRequestWizard({
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
   const [direction, setDirection] = useState<'forward' | 'back'>('forward')
-  const [title, setTitle] = useState('')
-  const [body, setBody] = useState('')
+  // In the store: opening a pull request of the list or another screen unmounts the wizard.
+  const { title, body } = usePullRequestStore((s) => s.newPullRequest)
+  const setNewPullRequest = usePullRequestStore((s) => s.setNewPullRequest)
+  const setTitle = (text: string): void => setNewPullRequest({ title: text })
+  const setBody = (text: string): void => setNewPullRequest({ body: text })
   const [head, setHead] = useState(currentBranch ?? '')
   const [base, setBase] = useState(() => pickDefaultBase(branches, currentBranch ?? ''))
   const [draft, setDraft] = useState(false)
@@ -600,8 +609,10 @@ function NewPullRequestWizard({
       // The same generator as a commit, so a PR reads like the commits it carries.
       const statusText = entries.map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
       const generated = await generateCommitMessage(settings, apiKey, effectiveHead, statusText, diff)
-      setTitle(generated.summary)
-      setBody(generated.description)
+      // Another repository, or text typed meanwhile: neither is replaced.
+      const now = usePullRequestStore.getState().newPullRequest
+      if (useRepoStore.getState().currentRepoPath !== currentRepoPath || now.title !== title || now.body !== body) return
+      setNewPullRequest({ title: generated.summary, body: generated.description })
       setFlashKey((k) => k + 1)
       setJustGenerated(true)
       window.setTimeout(() => setJustGenerated(false), 1400)
@@ -614,12 +625,20 @@ function NewPullRequestWizard({
 
   const [preparing, setPreparing] = useState(false)
   const [prepareError, setPrepareError] = useState<string | null>(null)
+  const sensitiveCheckMode = useAppSettingsStore((s) => s.settings?.sensitiveCheckMode ?? DEFAULT_APP_SETTINGS.sensitiveCheckMode)
+  const [sensitiveFindings, setSensitiveFindings] = useState<SensitiveFinding[] | null>(null)
 
   // Fase 3's "Próximo" doesn't just flip a step: it makes the branch match
   // what fase 4 is about to show (commit whatever's dirty, push) so the
   // review is always of something that could actually become a PR — the
   // wizard never expects the user to leave it to prep the branch elsewhere.
-  async function handleDestinationAdvance(): Promise<void> {
+  // The options are the answers to the likely-secrets dialog: commit them anyway, or
+  // take them out (`first`) and go on without the ones that stay changed (`leaveOut`).
+  async function handleDestinationAdvance(options: {
+    skipSensitiveCheck?: boolean
+    first?: () => Promise<void>
+    leaveOut?: string[]
+  } = {}): Promise<void> {
     if (!currentRepoPath || preparing || !canGoNext) return
     setPreparing(true)
     setPrepareError(null)
@@ -633,20 +652,30 @@ function NewPullRequestWizard({
       if (!left() && branch !== head) throw new Error(t.wizardBranchChanged(head, branch || 'HEAD'))
     }
     try {
+      await options.first?.()
       await onHead()
       if (left()) return
       // Each step reports failure only through repoStore.error, so clear it
       // before every step — otherwise an unrelated earlier error blocks the wizard.
       const currentStatus = useRepoStore.getState().status
-      if (currentStatus && currentStatus.entries.length > 0) {
+      const leaveOut = new Set(options.leaveOut)
+      if (currentStatus?.entries.some((e) => !leaveOut.has(e.path))) {
         useRepoStore.setState({ error: null })
-        await stagePaths(currentStatus.entries.map((e) => e.path))
+        // Only what is not staged yet: git refuses to add a deletion already staged.
+        // A conflict is not staged either, or it would count as solved, markers and all.
+        await stagePaths(splitStatus(currentStatus).unstaged.map((e) => e.path).filter((path) => !leaveOut.has(path)))
         if (left()) return
         const stageErr = useRepoStore.getState().error
         if (stageErr) throw new Error(stageErr)
 
         await onHead()
         if (left()) return
+        const findings = options.skipSensitiveCheck ? [] : await stagedFindings(currentRepoPath)
+        if (left()) return
+        if (findings.length > 0) {
+          setSensitiveFindings(findings)
+          return
+        }
         useRepoStore.setState({ error: null })
         await commitChanges(title.trim() || t.defaultCommitMessage, body.trim())
         if (left()) return
@@ -1259,6 +1288,27 @@ function NewPullRequestWizard({
           </div>
         </div>
       </footer>
+      <SensitiveFilesDialog
+        findings={sensitiveFindings}
+        mode={sensitiveCheckMode}
+        onCancel={() => setSensitiveFindings(null)}
+        onUnstage={(split) => {
+          setSensitiveFindings(null)
+          void handleDestinationAdvance({ first: () => unstageSensitive(split), leaveOut: split.allPaths })
+        }}
+        onIgnore={(split) => {
+          setSensitiveFindings(null)
+          void handleDestinationAdvance({ first: () => ignoreSensitive(split), leaveOut: split.unstageOnlyPaths })
+        }}
+        onCommitAnyway={() => {
+          setSensitiveFindings(null)
+          void handleDestinationAdvance({ skipSensitiveCheck: true })
+        }}
+        onOpenSettings={() => {
+          setSensitiveFindings(null)
+          openSettings('security')
+        }}
+      />
     </div>
   )
 }
@@ -1890,6 +1940,7 @@ function PullRequestsView(): JSX.Element {
   const detail = usePullRequestStore((s) => s.detail)
   const isBusy = usePullRequestStore((s) => s.isBusy)
   const refreshPullRequests = usePullRequestStore((s) => s.refreshPullRequests)
+  const setNewPullRequest = usePullRequestStore((s) => s.setNewPullRequest)
   const [showNewForm, setShowNewForm] = useState(false)
   const [wizardBusy, setWizardBusy] = useState(false)
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
@@ -2057,7 +2108,14 @@ function PullRequestsView(): JSX.Element {
         </button>
       )}
       {showNewForm ? (
-        <NewPullRequestWizard onClose={() => setShowNewForm(false)} onBusyChange={setWizardBusy} />
+        <NewPullRequestWizard
+          onClose={() => {
+            // Created or cancelled: only then does its text go.
+            setNewPullRequest({ title: '', body: '' })
+            setShowNewForm(false)
+          }}
+          onBusyChange={setWizardBusy}
+        />
       ) : detail ? (
         <PullRequestDetail />
       ) : (

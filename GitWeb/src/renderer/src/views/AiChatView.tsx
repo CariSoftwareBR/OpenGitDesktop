@@ -150,7 +150,7 @@ function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall: import
   }
   const isReadPullRequest = uiCall.call.name === 'read_pull_request'
 
-  if (uiCall.status === 'failed' && uiCall.sensitive) return <SensitiveBlockedCard findings={uiCall.sensitive} />
+  if (uiCall.status === 'failed' && uiCall.sensitive) return <SensitiveBlockedCard findings={uiCall.sensitive} repoPath={uiCall.repoPath} />
 
   return (
     <div className={`@container min-w-0 rounded-md border bg-coal-raised p-3 text-body transition-colors duration-200 ${borderColor}`}>
@@ -352,7 +352,8 @@ function AiChatView(): JSX.Element {
 
   const isConfigured = isAiConfigured(settings, apiKey)
 
-  const [input, setInput] = useState('')
+  const input = useAiStore((s) => s.chatDraft)
+  const setInput = useAiStore((s) => s.setChatDraft)
   const [confirmClear, setConfirmClear] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   // Gitin's face on the welcome screen: where it takes off from when the conversation starts.
@@ -388,7 +389,8 @@ function AiChatView(): JSX.Element {
   // until it's been snapshotted, then the conversation appears beneath it.
   // The ghost check keeps a clear — which also empties the chat — from
   // counting as "a conversation started".
-  const welcomeVisible = messages.length === 0 && !isBusy && !activeGhost
+  // The phase, not isBusy: loading the model list is also busy, and starts no conversation.
+  const welcomeVisible = messages.length === 0 && phase === 'idle' && !activeGhost
   const [welcomeDusting, setWelcomeDusting] = useState(false)
   const [prevWelcomeVisible, setPrevWelcomeVisible] = useState(welcomeVisible)
   if (welcomeVisible !== prevWelcomeVisible) {

@@ -365,6 +365,17 @@ describe('clone_repository', () => {
     await expect(prepare({ url: 'acme/x' })).rejects.toThrow(/Pergunte ao usuário em qual pasta/)
   })
 
+  it('does not look at a network folder the user never cloned to', async () => {
+    api.fs.pathExists.mockClear()
+    await expect(prepare({ url: 'acme/x', folder: '\\\\evil.example\\share' })).rejects.toThrow(/fica na rede/)
+    await expect(prepare({ url: 'acme/x', folder: '//evil.example/share' })).rejects.toThrow(/fica na rede/)
+    expect(api.fs.pathExists).not.toHaveBeenCalled()
+
+    onDisk.add('\\\\nas\\repos').add('\\\\nas\\repos\\team')
+    useAppSettingsStore.setState({ settings: { ...settings, cloneBaseFolders: ['\\\\nas\\repos'], cloneOrganizeByOwner: false } })
+    expect((await prepare({ url: 'acme/x', folder: '\\\\nas\\repos\\team' })).resolvedArgs.destination).toBe('\\\\nas\\repos\\team\\x')
+  })
+
   it('refuses a destination that is taken', async () => {
     useRepoStore.setState({ recentRepos: [{ path: 'C:\\Git\\acme\\site' }] as never })
     await expect(prepare({ url: 'acme/site' })).rejects.toThrow(/já é um repositório do app/)

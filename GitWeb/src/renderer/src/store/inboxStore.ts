@@ -51,8 +51,9 @@ export interface InboxStoreState {
   notice: string | null
 
   refresh: () => Promise<void>
-  accept: (invitation: ReceivedInvitation) => Promise<void>
-  decline: (invitation: ReceivedInvitation) => Promise<void>
+  /** Both are false when nothing was sent: another answer was still on its way. */
+  accept: (invitation: ReceivedInvitation) => Promise<boolean>
+  decline: (invitation: ReceivedInvitation) => Promise<boolean>
   /** Rejects when it could not be read, so only the message being opened shows the error. */
   loadMessage: (notification: Pick<GitHubNotification, 'id' | 'updatedAt'>) => Promise<void>
   markRead: (id: string) => Promise<void>
@@ -118,8 +119,8 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
     invitation: ReceivedInvitation,
     call: (host: string, id: number) => Promise<void>,
     notice: (repo: string) => string
-  ): Promise<void> {
-    if (get().answeringId !== null) return
+  ): Promise<boolean> {
+    if (get().answeringId !== null) return false
     loadGeneration++
     set({ answeringId: invitation.id, isLoading: false, error: null, notice: null })
     try {
@@ -133,6 +134,7 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
     } finally {
       set({ answeringId: null })
     }
+    return true
   }
 
   // A failed "mark as read" brings back only what it hid, never its old copy of
@@ -211,7 +213,11 @@ export const useInboxStore = create<InboxStoreState>((set, get) => {
     markAllRead: async () => {
       const previous = get().notifications
       const [newest] = previous
-      if (!newest) return
+      if (!newest) {
+        // Nothing to send, so nothing failed: an earlier refresh's error is not this one's.
+        set({ error: null })
+        return
+      }
       loadGeneration++
       set({ notifications: [], isLoading: false, error: null })
       try {

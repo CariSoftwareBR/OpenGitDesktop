@@ -1599,10 +1599,16 @@ pub async fn get_latest_tag(cwd: &Path, reference: &str, strict: bool) -> AppRes
     Ok(if result.ok() { Some(result.stdout.trim().to_string()).filter(|tag| !tag.is_empty()) } else { None })
 }
 
+/// The branch checked out, or None on a detached HEAD. Not `--short`: with a
+/// tag of the same name that answers "heads/main", which is no branch's name.
+pub async fn current_branch(cwd: &Path) -> AppResult<Option<String>> {
+    let head = super::read(&["symbolic-ref", "-q", "HEAD"], cwd).await?;
+    Ok(head.stdout.trim().strip_prefix("refs/heads/").filter(|name| head.ok() && !name.is_empty()).map(str::to_string))
+}
+
 /// Checked-out branch (None when detached) and HEAD hash (None before the first commit), read from git itself.
 pub async fn read_branch_and_head(cwd: &Path) -> AppResult<(Option<String>, Option<String>)> {
-    let branch = super::read(&["symbolic-ref", "--short", "-q", "HEAD"], cwd).await?;
-    let branch = if branch.ok() { Some(branch.stdout.trim().to_string()).filter(|name| !name.is_empty()) } else { None };
+    let branch = current_branch(cwd).await?;
     let head = super::read(&["rev-parse", "--verify", "-q", "HEAD"], cwd).await?;
     let head = head.ok().then(|| head.stdout.trim().to_string());
     Ok((branch, head))

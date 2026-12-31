@@ -520,6 +520,8 @@ const ptBR = {
   cloneUrlInvalid: (url: string) => `Não reconheci "${url}" como repositório. Use "dono/nome" do GitHub ou o endereço de clone.`,
   cloneNoFolder: "Ainda não há pasta base de clones. Pergunte ao usuário em qual pasta clonar e passe no parâmetro 'folder'.",
   cloneFolderNotAbsolute: "A pasta em 'folder' precisa ser um caminho completo, como C:\\Git.",
+  cloneFolderNetwork: (folder: string) =>
+    `${folder} fica na rede, e o app só olha as pastas de rede em que o usuário já guarda repositórios. Peça que ele clone uma vez para lá pela tela de clonar, ou use outra pasta.`,
   cloneAlreadyThere: (folder: string) =>
     `O destino ${folder} já é um repositório do app: não há o que clonar. Para mais uma cópia, peça outra pasta ao usuário e passe em 'folder'.`,
   cloneUrlNotAllowed: (url: string) => `O app não clona "${url}": use um endereço https://, ssh:// ou git@servidor:dono/nome.`,
@@ -577,6 +579,7 @@ const ptBR = {
     'Nenhuma conta do GitHub conectada, e as mensagens vêm de lá. Peça ao usuário para entrar com o GitHub em Configurações › Geral.',
   messagesNone: 'Nenhuma mensagem nova: sem convites, notificações não lidas ou estrelas novas.',
   messagesPartial: (error: string) => `Parte das mensagens não carregou: ${error}`,
+  invitationNotSent: 'A resposta não foi enviada: outro convite ainda estava sendo respondido. Tente de novo.',
   messagesInvitations: (n: number) => `Convites (${n}):`,
   messagesInvitationLine: (id: number, repo: string, inviter: string, role: string, isPrivate: boolean) =>
     `- id ${id}: ${repo}${isPrivate ? ' (privado)' : ''}, convite de ${inviter}, papel ${role}`,
@@ -1242,6 +1245,8 @@ const en: M = {
   cloneUrlInvalid: (url) => `"${url}" doesn't look like a repository. Use a GitHub "owner/name" or a clone URL.`,
   cloneNoFolder: "There's no base folder for clones yet. Ask the user where to clone it and pass it in 'folder'.",
   cloneFolderNotAbsolute: "The 'folder' must be a full path, like C:\\Git.",
+  cloneFolderNetwork: (folder) =>
+    `${folder} is on the network, and the app only looks at network folders where the user already keeps repositories. Ask them to clone there once from the clone screen, or use another folder.`,
   cloneAlreadyThere: (folder) =>
     `The destination ${folder} is already a repository in the app: there's nothing to clone. For another copy, ask the user for another folder and pass it in 'folder'.`,
   cloneUrlNotAllowed: (url) => `The app won't clone "${url}": use an https://, ssh:// or git@server:owner/name address.`,
@@ -1296,6 +1301,7 @@ const en: M = {
   messagesSignedOut: "No GitHub account is connected, and messages come from there. Ask the user to sign in with GitHub in Settings › General.",
   messagesNone: 'No new messages: no invitations, unread notifications or new stars.',
   messagesPartial: (error) => `Some messages did not load: ${error}`,
+  invitationNotSent: 'The answer was not sent: another invitation was still being answered. Try again.',
   messagesInvitations: (n) => `Invitations (${n}):`,
   messagesInvitationLine: (id, repo, inviter, role, isPrivate) =>
     `- id ${id}: ${repo}${isPrivate ? ' (private)' : ''}, invited by ${inviter}, role ${role}`,
@@ -1963,6 +1969,8 @@ const es: M = {
   cloneUrlInvalid: (url) => `No reconocí "${url}" como repositorio. Usa "dueño/nombre" de GitHub o la dirección de clonado.`,
   cloneNoFolder: "Todavía no hay carpeta base de clones. Pregunta al usuario en qué carpeta clonar y pásala en 'folder'.",
   cloneFolderNotAbsolute: "La carpeta en 'folder' debe ser una ruta completa, como C:\\Git.",
+  cloneFolderNetwork: (folder) =>
+    `${folder} está en la red, y la app solo mira las carpetas de red donde el usuario ya guarda repositorios. Pídele que clone allí una vez desde la pantalla de clonar, o usa otra carpeta.`,
   cloneAlreadyThere: (folder) =>
     `El destino ${folder} ya es un repositorio de la app: no hay nada que clonar. Para otra copia, pide otra carpeta al usuario y pásala en 'folder'.`,
   cloneUrlNotAllowed: (url) => `La app no clona "${url}": usa una dirección https://, ssh:// o git@servidor:dueño/nombre.`,
@@ -2019,6 +2027,7 @@ const es: M = {
     'No hay una cuenta de GitHub conectada, y los mensajes vienen de allí. Pide al usuario que inicie sesión con GitHub en Configuración › General.',
   messagesNone: 'No hay mensajes nuevos: ni invitaciones, ni notificaciones sin leer, ni estrellas nuevas.',
   messagesPartial: (error) => `Parte de los mensajes no se cargó: ${error}`,
+  invitationNotSent: 'La respuesta no se envió: otra invitación aún se estaba respondiendo. Inténtalo de nuevo.',
   messagesInvitations: (n) => `Invitaciones (${n}):`,
   messagesInvitationLine: (id, repo, inviter, role, isPrivate) =>
     `- id ${id}: ${repo}${isPrivate ? ' (privado)' : ''}, invitación de ${inviter}, rol ${role}`,

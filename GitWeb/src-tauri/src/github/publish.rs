@@ -9,6 +9,7 @@ use super::client::GitHub;
 use super::repos::{create_repository, CreateRepositoryInput};
 use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult};
+use crate::git::history::current_branch;
 use crate::git::repo::scan_history;
 use crate::git::sync::{first_line, get_remote_url, push_branch};
 use crate::git::{check, read, run, GitOptions};
@@ -75,11 +76,7 @@ pub async fn publish_repository(ctx: &Ctx, gh: &GitHub, cwd: &Path, input: &Publ
     if !read(&["rev-parse", "-q", "--verify", "HEAD"], cwd).await?.ok() {
         bail!(msg!("publish.noCommits"));
     }
-    let branch = read(&["symbolic-ref", "--short", "-q", "HEAD"], cwd).await?;
-    let branch_name = branch.stdout.trim().to_string();
-    if !branch.ok() || branch_name.is_empty() {
-        bail!(msg!("publish.noBranch"));
-    }
+    let Some(branch_name) = current_branch(cwd).await? else { bail!(msg!("publish.noBranch")) };
 
     // Block mode holds here as it does for commits. Warn mode was already
     // asked in the dialog or the approval card.

@@ -9,6 +9,7 @@ import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
 import type { ReorganizePlan, ReorganizeResult, RepoMove, RepoMoveProgress } from '../../../shared/repoOrganize'
 import { sleep } from '../../../shared/sleep'
+import { scrimProps } from '../lib/scrim'
 
 /** How long a folder shows as "moving" at least: renames take milliseconds, and a run must still read as a sequence. */
 const STEP_MS = { min: 60, max: 160, total: 1800 }
@@ -237,10 +238,7 @@ export default function ReorganizeReposDialog({ open, onClose }: { open: boolean
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) close()
-      }}
+      {...scrimProps(close)}
     >
       <div
         ref={panelRef}

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { FolderGit2 } from 'lucide-react'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
+import { scrimProps } from '../lib/scrim'
 
 interface RepoPickerModalProps {
   open: boolean
@@ -41,10 +42,7 @@ function RepoPickerModal({ open, repoPaths, onConfirm, onCancel }: RepoPickerMod
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) onCancel()
-      }}
+      {...scrimProps(onCancel)}
     >
       <div
         ref={panelRef}

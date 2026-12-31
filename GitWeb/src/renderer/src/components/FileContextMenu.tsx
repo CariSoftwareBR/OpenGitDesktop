@@ -183,7 +183,8 @@ function FileContextMenu({
   const isDirectory = target.path.replace(/\\/g, '/').endsWith('/')
   const folders = ancestorFolders(target.path)
   const ext = isDirectory ? '' : fileExtension(target.path)
-  const relativeNative = target.path.replace(/\//g, '\\')
+  // Git's / is already the separator where the full path starts with one.
+  const relativeNative = fullPath?.startsWith('/') ? target.path : target.path.replace(/\//g, '\\')
   const canIgnore = !target.conflicted
 
   function run(action: () => void): void {

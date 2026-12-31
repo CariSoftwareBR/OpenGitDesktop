@@ -557,9 +557,10 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
     let _turn = lock(cwd).await;
     // A staged rename is the new name plus the old one's deletion: unstaging
     // only the new name would leave the deletion staged for the next commit.
+    // A copy (status.renames=copies) also names a source, which it left alone.
     let status = get_status(cwd).await?;
     let sources: HashMap<&str, &str> =
-        status.entries.iter().filter_map(|e| e.renamed_from.as_deref().map(|from| (e.path.as_str(), from))).collect();
+        status.entries.iter().filter(|e| e.index == "R").filter_map(|e| e.renamed_from.as_deref().map(|from| (e.path.as_str(), from))).collect();
     let mut seen = HashSet::new();
     let all: Vec<String> = paths
         .iter()
@@ -598,16 +599,14 @@ pub async fn discard_files(paths: &[String], cwd: &Path, status_by_path: &HashMa
     }
     for relative_path in untracked {
         let target = PathBuf::from(paths::resolve_within_repo(&paths::text(cwd), &relative_path)?);
-        let Ok(stats) = tokio::fs::symlink_metadata(&target).await else { continue };
+        if tokio::fs::symlink_metadata(&target).await.is_err() {
+            continue;
+        }
         // A never-committed file has no copy anywhere in git, so a mistaken
-        // discard would be unrecoverable: it goes to the OS trash instead.
-        // Deleted outright only where there is no trash.
-        if trash_item(target.clone()).await.is_err() {
-            let removed = if stats.is_dir() { tokio::fs::remove_dir_all(&target).await } else { tokio::fs::remove_file(&target).await };
-            match removed {
-                Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
-                _ => {}
-            }
+        // discard would be unrecoverable: it goes to the OS trash, as the
+        // dialog says, or stays (in use, too big for it, a network drive).
+        if trash_item(target).await.is_err() {
+            return Err(msg!("git.discardTrashFailed", relative_path).into());
         }
     }
     Ok(())
@@ -647,7 +646,7 @@ pub async fn get_unstaged_diff_all(cwd: &Path) -> AppResult<String> {
 pub async fn get_branch_diff(cwd: &Path, base: &str, head: &str) -> AppResult<String> {
     assert_not_option(base, msg!("git.optionLabel.baseBranch"))?;
     assert_not_option(head, msg!("git.optionLabel.sourceBranch"))?;
-    let range = format!("{base}...{head}");
+    let range = format!("{}...{}", super::branch_revision(cwd, base).await?, super::branch_revision(cwd, head).await?);
     read_checked(&["diff", "--no-ext-diff", &range, "-U3"], cwd, &["diff", &range]).await
 }
 
@@ -1645,6 +1644,36 @@ mod tests {
         discard_files(&s(&["file[1].txt"]), &dir.0, &by_path).await.unwrap();
         assert_eq!(read_file(&dir.0, "file[1].txt"), "a\n");
         assert_eq!(read_file(&dir.0, "file1.txt"), "b\n");
+    }
+
+    #[tokio::test]
+    async fn a_new_file_the_trash_refuses_stays_in_the_folder() {
+        let dir = paths_repo("repo-discard-no-trash");
+        write(&dir.0, "notes.txt", "only copy\n");
+        fake_trash_for(&dir.0);
+        with_fake(&dir.0, |fake| fake.fail_next = true);
+        let status = get_status(&dir.0).await.unwrap();
+        let by_path: HashMap<_, _> = status.entries.into_iter().map(|e| (e.path.clone(), e)).collect();
+
+        let err = discard_files(&s(&["notes.txt"]), &dir.0, &by_path).await.unwrap_err();
+        assert_eq!(err, msg!("git.discardTrashFailed", "notes.txt").into());
+        assert_eq!(read_file(&dir.0, "notes.txt"), "only copy\n");
+        discard_files(&s(&["notes.txt"]), &dir.0, &by_path).await.unwrap();
+        assert!(!dir.0.join("notes.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn unstaging_a_copy_leaves_its_source_staged() {
+        let dir = paths_repo("repo-unstage-copy");
+        write(&dir.0, "src.txt", "one\ntwo\nthree\nfour\nfive\n");
+        commit_all(&dir.0, "initial");
+        git(&dir.0, &["config", "status.renames", "copies"]);
+        write(&dir.0, "copy.txt", "one\ntwo\nthree\nfour\nfive\n");
+        write(&dir.0, "src.txt", "one\ntwo\nthree\nfour\nfive\nsix\n");
+        git(&dir.0, &["add", "."]);
+        assert!(git(&dir.0, &["status", "--porcelain"]).contains("C  src.txt -> copy.txt"));
+        unstage_files(&s(&["copy.txt"]), &dir.0).await.unwrap();
+        assert_eq!(staged(&dir.0), "src.txt");
     }
 
     #[tokio::test]

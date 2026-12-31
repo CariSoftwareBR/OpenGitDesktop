@@ -4,6 +4,7 @@ import { FolderOpen, FolderPlus } from 'lucide-react'
 import Github from './icons/Github'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
+import { scrimProps } from '../lib/scrim'
 
 /**
  * "Create" on the start screen: a folder, the first commit (on by default —
@@ -65,10 +66,7 @@ export default function CreateRepositoryDialog({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) onClose()
-      }}
+      {...scrimProps(onClose)}
     >
       <div
         ref={panelRef}

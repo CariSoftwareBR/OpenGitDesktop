@@ -256,6 +256,19 @@ describe('focusCommitInHistory', () => {
     expect(await shown).toBe(false)
     expect(useRepoStore.getState().log.map((c) => c.hash)).toEqual(['every-branch'])
   })
+
+  it('lets a refresh under way land when the commit is already listed', async () => {
+    useRepoStore.setState({ currentRepoPath: '/repo', logPath: null, log: [{ hash: 'old' } as GraphCommit] })
+    const refreshing = deferred<GraphCommit[]>()
+    graphLog.mockReturnValueOnce(refreshing.promise)
+    commitFiles.mockResolvedValue([])
+
+    const refresh = useRepoStore.getState().refreshLog()
+    expect(await useRepoStore.getState().focusCommitInHistory('old')).toBe(true)
+    refreshing.resolve([{ hash: 'new' } as GraphCommit, { hash: 'old' } as GraphCommit])
+    await refresh
+    expect(useRepoStore.getState().log.map((c) => c.hash)).toEqual(['new', 'old'])
+  })
 })
 
 describe('selectCommit', () => {
@@ -321,6 +334,45 @@ describe('pull request store', () => {
 
     expect(usePullRequestStore.getState().pullRequests.map((p) => p.number)).toEqual([2])
     expect(usePullRequestStore.getState().error).toBeNull()
+  })
+
+  it('stays busy until the comment is sent, whatever loads meanwhile', async () => {
+    const pr = { number: 7, state: 'closed', merged: true }
+    usePullRequestStore.setState({ remote, user: { login: 'me' }, pullRequests: [pr], detail: { pr, files: [], comments: [], selectedFile: null }, isBusy: false } as never)
+    const sending = deferred<unknown>()
+    addPullRequestComment.mockReturnValueOnce(sending.promise)
+    listPullRequests.mockResolvedValueOnce([pr])
+    listPullRequestComments.mockResolvedValue([])
+
+    const comment = usePullRequestStore.getState().addComment('hi')
+    await usePullRequestStore.getState().refreshPullRequests()
+    expect(usePullRequestStore.getState().isBusy).toBe(true)
+    sending.resolve({ id: 1, body: 'hi' })
+    expect(await comment).toBe(true)
+    expect(usePullRequestStore.getState().isBusy).toBe(false)
+  })
+
+  it('is free again after going back from a pull request still loading', async () => {
+    const pr = { number: 7, state: 'closed', merged: true }
+    usePullRequestStore.setState({ remote, user: { login: 'me' }, pullRequests: [pr], detail: null, isBusy: false } as never)
+    const files = deferred<unknown[]>()
+    listPullRequestFiles.mockReturnValueOnce(files.promise)
+    listPullRequestComments.mockResolvedValueOnce([])
+
+    const selecting = usePullRequestStore.getState().selectPullRequest(7)
+    usePullRequestStore.getState().clearPullRequestDetail()
+    files.resolve([])
+    await selecting
+    expect(usePullRequestStore.getState().isBusy).toBe(false)
+    expect(usePullRequestStore.getState().detail).toBeNull()
+  })
+
+  it('drops the text of a new pull request with the repository it was for', async () => {
+    usePullRequestStore.getState().setNewPullRequest({ title: 'mine' })
+    expect(usePullRequestStore.getState().newPullRequest).toEqual({ title: 'mine', body: '' })
+    remoteUrl.mockResolvedValueOnce(null)
+    await usePullRequestStore.getState().detectRemote()
+    expect(usePullRequestStore.getState().newPullRequest).toEqual({ title: '', body: '' })
   })
 
   it('does not show the previous repository PR once another repository is detected', async () => {

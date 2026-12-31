@@ -85,7 +85,15 @@ pub async fn revert_commit(hash: &str, cwd: &Path) -> AppResult<GitResult> {
 
 pub async fn merge_branch(branch_name: &str, cwd: &Path) -> AppResult<GitResult> {
     assert_not_option(branch_name, msg!("git.optionLabel.branchName"))?;
-    run(&["merge", "--no-edit", branch_name], cwd, GitOptions::default()).await
+    let revision = super::branch_revision(cwd, branch_name).await?;
+    // Merging by the full name, git would write that name in the message.
+    let message = format!("Merge branch '{branch_name}'");
+    let mut args = vec!["merge", "--no-edit"];
+    if revision != branch_name {
+        args.extend(["-m", &message]);
+    }
+    args.push(&revision);
+    run(&args, cwd, GitOptions::default()).await
 }
 
 /// The merge, rebase, cherry-pick or revert that stopped midway (on
@@ -1140,6 +1148,22 @@ mod tests {
         let dir = repo(label);
         git(&dir.0, &["config", "core.autocrlf", "false"]);
         dir
+    }
+
+    #[tokio::test]
+    async fn merges_the_branch_and_not_the_tag_of_the_same_name() {
+        let dir = plain_repo("merge-tag");
+        commit_file(&dir.0, "a.txt", "a\n", "base");
+        git(&dir.0, &["tag", "v1"]);
+        git(&dir.0, &["checkout", "-q", "-b", "v1"]);
+        commit_file(&dir.0, "b.txt", "b\n", "on the branch");
+        git(&dir.0, &["checkout", "-q", "main"]);
+        commit_file(&dir.0, "c.txt", "c\n", "on main");
+
+        assert!(crate::git::repo::get_branch_diff(&dir.0, "main", "v1").await.unwrap().contains("b.txt"));
+        assert!(merge_branch("v1", &dir.0).await.unwrap().ok());
+        assert_eq!(read_file(&dir, "b.txt"), "b\n");
+        assert_eq!(git(&dir.0, &["log", "-1", "--format=%s"]), "Merge branch 'v1'");
     }
 
     // --- getConflictDiff3 ---

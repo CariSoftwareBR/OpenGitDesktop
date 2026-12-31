@@ -3,6 +3,7 @@ import { useId, useRef } from 'react'
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
 import DiffViewer from './DiffViewer'
+import { scrimProps } from '../lib/scrim'
 
 interface PatchPreviewDialogProps {
   open: boolean
@@ -37,10 +38,7 @@ function PatchPreviewDialog({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) onCancel()
-      }}
+      {...scrimProps(onCancel)}
     >
       <div
         ref={panelRef}

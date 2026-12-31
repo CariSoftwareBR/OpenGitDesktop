@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { CheckCircle2, Loader2, Settings2, ShieldBan } from 'lucide-react'
-import { useT } from '../lib/i18n'
+import { getT, useT } from '../lib/i18n'
 import { ignoreSensitive, splitForIgnore, unstageSensitive } from '../lib/sensitive'
 import { openSettings } from '../lib/openAiSettings'
+import { useAiStore } from '../store/aiStore'
+import { useRepoStore } from '../store/repoStore'
 import { SensitiveFindingList, SensitiveNotes } from './SensitiveFindings'
 import type { SensitiveFinding } from '../../../shared/sensitiveFiles'
 
@@ -10,16 +12,23 @@ import type { SensitiveFinding } from '../../../shared/sensitiveFiles'
 // in place of the generic failed-tool card: the model's own text (with its
 // instructions) stays out of sight, and the person gets the same list and
 // ways out as the pre-commit dialog — no "retry", which would only block again.
-export default function SensitiveBlockedCard({ findings }: { findings: SensitiveFinding[] }): JSX.Element {
+export default function SensitiveBlockedCard({ findings, repoPath }: { findings: SensitiveFinding[]; repoPath: string | null }): JSX.Element {
   const t = useT().security
   const split = splitForIgnore(findings)
   const canIgnore = split.ignorePaths.length > 0
   const [state, setState] = useState<'idle' | 'busy' | 'unstaged' | 'ignored'>('idle')
 
   async function run(action: 'unstaged' | 'ignored'): Promise<void> {
+    // The files are the ones of the repository the commit was for, not of whichever is open now.
+    if (useRepoStore.getState().currentRepoPath !== repoPath) {
+      useAiStore.setState({ error: getT().stores.actionRepoChanged(repoPath ?? '—') })
+      return
+    }
     setState('busy')
+    // The store keeps a failure instead of throwing it: the app's banner shows it.
+    useRepoStore.setState({ error: null })
     await (action === 'ignored' ? ignoreSensitive(split) : unstageSensitive(split))
-    setState(action)
+    setState(useRepoStore.getState().error ? 'idle' : action)
   }
 
   return (

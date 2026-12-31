@@ -27,6 +27,7 @@ import { useCloneProgress } from '../lib/useCloneProgress'
 import { useFormatters, useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
 import SegmentThumb from './SegmentThumb'
+import { scrimProps } from '../lib/scrim'
 
 type CloneTab = 'github' | 'url' | 'fork' | 'token'
 
@@ -947,10 +948,7 @@ function CloneModal({ open, onClose }: CloneModalProps): JSX.Element | null {
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) requestClose()
-      }}
+      {...scrimProps(requestClose)}
     >
       <div
         ref={panelRef}

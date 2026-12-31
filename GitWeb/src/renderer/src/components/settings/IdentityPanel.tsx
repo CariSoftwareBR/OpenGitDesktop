@@ -126,13 +126,27 @@ function RepoIdentityCard({
   )
 }
 
-function GlobalIdentityForm({ overview, onSaved }: { overview: IdentityOverview; onSaved: (o: IdentityOverview) => void }): JSX.Element {
+/** The form starts over when git's global identity is another one. */
+function globalKey({ global }: IdentityOverview): string {
+  return `${global.name}|${global.email}`
+}
+
+function GlobalIdentityForm({
+  overview,
+  justSaved,
+  onSaved
+}: {
+  overview: IdentityOverview
+  /** Mounted again by its own save, with the values just saved. */
+  justSaved: boolean
+  onSaved: (o: IdentityOverview) => void
+}): JSX.Element {
   const t = useT().settings.identity
   const nameId = useId()
   const emailId = useId()
   const [name, setName] = useState(overview.global.name ?? '')
   const [email, setEmail] = useState(overview.global.email ?? '')
-  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>(justSaved ? 'saved' : 'idle')
   const [error, setError] = useState<string | null>(null)
 
   const changed = name.trim() !== (overview.global.name ?? '') || email.trim() !== (overview.global.email ?? '')
@@ -446,6 +460,7 @@ export default function IdentityPanel(): JSX.Element {
   const t = useT().settings.identity
   const currentRepoPath = useRepoStore((s) => s.currentRepoPath)
   const [overview, setOverview] = useState<IdentityOverview | null>(null)
+  const [savedGlobal, setSavedGlobal] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -519,9 +534,13 @@ export default function IdentityPanel(): JSX.Element {
       <section className="flex flex-col gap-2.5">
         <h2 className="settings-heading">{t.globalHeading}</h2>
         <GlobalIdentityForm
-          key={`${overview.global.name}|${overview.global.email}`}
+          key={globalKey(overview)}
           overview={overview}
-          onSaved={(saved) => setOverview({ ...saved, repo: overview.repo })}
+          justSaved={savedGlobal === globalKey(overview)}
+          onSaved={(saved) => {
+            setSavedGlobal(globalKey(saved))
+            setOverview({ ...saved, repo: overview.repo })
+          }}
         />
         <p className="text-caption text-tertiary-text">{t.globalHint}</p>
       </section>

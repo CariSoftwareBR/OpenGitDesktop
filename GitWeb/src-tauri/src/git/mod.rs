@@ -225,7 +225,7 @@ pub fn assert_not_option(value: &str, label: Msg) -> AppResult<()> {
 /// The saved GitHub token for an HTTPS GitHub remote, handed to this one
 /// invocation as an env-only extraHeader: never written to .git/config or to
 /// the argv the OS process list shows. The credential helper is switched off
-/// for it, so a helper holding another token cannot override this one.
+/// for that host, so a helper holding another token cannot override this one.
 /// Other remotes (SSH, other hosts) are left to the user's own setup.
 pub async fn auth_env(ctx: &Ctx, remote_url: Option<&str>) -> AppResult<HashMap<String, String>> {
     let Some(remote) = remote_url.filter(|url| url.starts_with("https://")).and_then(crate::remote::parse_github_remote) else {
@@ -237,7 +237,7 @@ pub async fn auth_env(ctx: &Ctx, remote_url: Option<&str>) -> AppResult<HashMap<
     let header = format!("Authorization: Basic {}", B64.encode(format!("x-access-token:{token}")));
     Ok(HashMap::from([
         ("GIT_CONFIG_COUNT".into(), "2".into()),
-        ("GIT_CONFIG_KEY_0".into(), "credential.helper".into()),
+        ("GIT_CONFIG_KEY_0".into(), format!("credential.https://{}.helper", remote.host)),
         ("GIT_CONFIG_VALUE_0".into(), String::new()),
         ("GIT_CONFIG_KEY_1".into(), format!("http.https://{}/.extraHeader", remote.host)),
         ("GIT_CONFIG_VALUE_1".into(), header),
@@ -252,6 +252,14 @@ pub fn literal_path(relative_path: &str) -> String {
 
 pub async fn ref_exists(cwd: &Path, reference: &str) -> AppResult<bool> {
     Ok(read(&["rev-parse", "--verify", "--quiet", reference], cwd).await?.ok())
+}
+
+/// A branch as an argument for git: in full when a tag has the same name,
+/// because git reads the short one as the tag.
+pub async fn branch_revision(cwd: &Path, name: &str) -> AppResult<String> {
+    let branch = format!("refs/heads/{name}");
+    let ambiguous = ref_exists(cwd, &format!("refs/tags/{name}")).await? && ref_exists(cwd, &branch).await?;
+    Ok(if ambiguous { branch } else { name.to_string() })
 }
 
 /// The repository folder the UI names, as a path.

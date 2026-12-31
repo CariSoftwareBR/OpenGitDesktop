@@ -295,3 +295,26 @@ describe('loadMessage', () => {
     expect(store().error).toBeNull()
   })
 })
+
+describe('answers that did not happen', () => {
+  it('says so when another invitation is still being answered', async () => {
+    let finish: () => void = () => undefined
+    github.acceptInvitation.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+    github.declineInvitation.mockClear()
+    const [first, second] = [invitation(), invitation('ana/outro')]
+    useInboxStore.setState({ invitations: [first, second], answeringId: null })
+
+    const accepting = store().accept(first)
+    expect(await store().decline(second)).toBe(false)
+    expect(github.declineInvitation).not.toHaveBeenCalled()
+    finish()
+    expect(await accepting).toBe(true)
+    expect(store().invitations).toEqual([second])
+  })
+
+  it('does not report an earlier error when there is nothing to mark', async () => {
+    useInboxStore.setState({ notifications: [], error: 'old' })
+    await store().markAllRead()
+    expect(store().error).toBeNull()
+  })
+})

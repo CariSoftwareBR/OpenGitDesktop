@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, CloudCheck, Loader2, Trash2 } from 'lucide
 import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
 import type { BranchDeleteCheck } from '../../../shared/git'
+import { scrimProps } from '../lib/scrim'
 
 interface DeleteBranchDialogProps {
   /** The local branch to delete; null keeps the dialog closed. */
@@ -146,10 +147,7 @@ export default function DeleteBranchDialog({ name, repoPath, onCancel, onDelete,
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-modal-scrim p-4"
       role="presentation"
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === e.currentTarget) onCancel()
-      }}
+      {...scrimProps(onCancel)}
     >
       <div
         ref={panelRef}

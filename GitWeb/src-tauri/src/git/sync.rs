@@ -417,8 +417,7 @@ pub async fn sync_with_upstream(ctx: &Ctx, cwd: &Path) -> AppResult<UpstreamSync
     }
 
     let remote_ref = format!("refs/remotes/upstream/{branch}");
-    let current = read(&["symbolic-ref", "--quiet", "--short", "HEAD"], cwd).await?;
-    if current.ok() && current.stdout.trim() == branch {
+    if super::history::current_branch(cwd).await?.as_ref() == Some(&branch) {
         // Checked out: a fast-forward merge also updates the files, and git
         // refuses it if that would overwrite local changes.
         check(exec(&["merge", "--ff-only", &remote_ref], cwd, GitOptions::default()).await?, &["merge", "--ff-only"])?;
@@ -980,6 +979,11 @@ impl PatchIds {
 // --stable: --stable ignores whitespace, which would call a branch whose
 // remaining changes are whitespace-only "integrated" and let it be deleted.
 // The commit is all zeros when fed a plain diff.
+// The diffs it is fed show every change: a textconv (Git for Windows sets one
+// for .docx and .pdf) or diff.submodule=log would leave out a commit that only
+// changes formatting or a submodule, and the branch would pass without it.
+const PATCH_ID_DIFF: [&str; 4] = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short"];
+
 async fn patch_ids(cwd: &Path, patch: &str) -> AppResult<PatchIds> {
     let mut ids = PatchIds::default();
     if patch.trim().is_empty() {
@@ -1029,7 +1033,7 @@ async fn find_equivalent(cwd: &Path, base_ref: &str, scans: &BaseScans, referenc
         .get_or_try_init(|| async {
             let range = format!("{merge_base}..{base_ref}");
             let limit = format!("--max-count={EQUIVALENCE_SCAN_LIMIT}");
-            let log = read(&["log", "-p", "--no-merges", "--no-color", "--no-ext-diff", &limit, &range], cwd).await?;
+            let log = read(&[&["log", "-p", "--no-merges"], &PATCH_ID_DIFF[..], &[&limit, &range]].concat(), cwd).await?;
             if log.ok() {
                 patch_ids(cwd, &log.stdout).await
             } else {
@@ -1042,7 +1046,7 @@ async fn find_equivalent(cwd: &Path, base_ref: &str, scans: &BaseScans, referenc
     }
 
     // Squash merge: the branch's whole diff matches one base commit.
-    let whole = read(&["diff", "--no-color", "--no-ext-diff", &merge_base, reference], cwd).await?;
+    let whole = read(&[&["diff"], &PATCH_ID_DIFF[..], &[&merge_base, reference]].concat(), cwd).await?;
     for id in patch_ids(cwd, &whole.stdout).await?.order {
         if let Some(commit) = on_base.commits.get(&id) {
             return Ok(Some(commit.clone()));
@@ -1061,7 +1065,7 @@ async fn find_equivalent(cwd: &Path, base_ref: &str, scans: &BaseScans, referenc
     if !merges.ok() || !merges.stdout.trim().is_empty() {
         return Ok(None);
     }
-    let own = read(&["log", "-p", "--no-merges", "--no-color", "--no-ext-diff", &format!("{base_ref}..{reference}")], cwd).await?;
+    let own = read(&[&["log", "-p", "--no-merges"], &PATCH_ID_DIFF[..], &[&format!("{base_ref}..{reference}")]].concat(), cwd).await?;
     let own_ids = patch_ids(cwd, &own.stdout).await?.order;
     if !own_ids.is_empty() && own_ids.iter().all(|id| on_base.commits.contains_key(id)) {
         return Ok(own_ids.last().and_then(|id| on_base.commits.get(id)).cloned());
@@ -1084,7 +1088,9 @@ async fn inspect_branch(cwd: &Path, base_ref: &str, scans: &BaseScans, row: &Ref
         tip: row.tip.clone(),
         last_commit_date: row.date.clone(),
         last_commit_summary: row.subject.clone(),
-        state: if ahead == 0 {
+        // A comparison git could not make proves nothing: never "merged",
+        // which would let the branch be deleted.
+        state: if counts.is_some() && ahead == 0 {
             "merged"
         } else if equivalent.is_some() {
             "equivalent"
@@ -1550,11 +1556,19 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
 
     // The first publish has no upstream yet: nothing to integrate.
     if !set_upstream {
+        // A plain `git push` sends what is checked out, which may no longer be
+        // the branch asked for (switched in a terminal meanwhile).
+        let current = super::history::current_branch(cwd).await?;
+        if !branch.is_empty() && current.as_deref() != Some(branch) {
+            bail!(msg!("git.pushBranchChanged", branch, current));
+        }
         check(exec(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
         integrate_upstream_if_behind(cwd, &env).await?;
     }
 
-    let args = if set_upstream { vec!["push", "-u", "origin", branch] } else { vec!["push"] };
+    // In full: a tag with the branch's name would make the short one ambiguous.
+    let local_ref = format!("refs/heads/{branch}");
+    let args = if set_upstream { vec!["push", "-u", "origin", &local_ref] } else { vec!["push"] };
     let result = exec(&args, cwd, GitOptions::env(env.clone())).await?;
     if result.ok() {
         return Ok(());
@@ -2603,6 +2617,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn push_refuses_when_another_branch_was_checked_out_meanwhile() {
+        let r = remotes();
+        git(&r.local, &["switch", "-q", "-c", "feat"]);
+        git(&r.local, &["push", "-q", "-u", "origin", "feat"]);
+        git(&r.local, &["switch", "-q", "main"]);
+        commit_file(&r.local, "m.txt", "m\n", "not to be sent");
+
+        let err = push_branch(&test_ctx(&r.root), &r.local, "feat", false).await.unwrap_err();
+        assert_eq!(err, msg!("git.pushBranchChanged", "feat", "main").into());
+        assert_eq!(subjects(&r.remote, "main"), "base");
+    }
+
+    #[tokio::test]
+    async fn publishes_a_branch_that_shares_its_name_with_a_tag() {
+        let r = remotes();
+        git(&r.local, &["switch", "-q", "-c", "v1"]);
+        git(&r.local, &["tag", "v1"]);
+        commit_file(&r.local, "x.txt", "x\n", "on the branch");
+        push_branch(&test_ctx(&r.root), &r.local, "v1", true).await.unwrap();
+        assert_eq!(subjects(&r.remote, "refs/heads/v1"), "on the branch,base");
+        commit_file(&r.local, "y.txt", "y\n", "more");
+        push_branch(&test_ctx(&r.root), &r.local, "v1", false).await.unwrap();
+        assert_eq!(subjects(&r.remote, "refs/heads/v1"), "more,on the branch,base");
+    }
+
+    #[tokio::test]
     async fn push_keeps_a_local_merge_commit_instead_of_flattening_it() {
         let r = remotes();
         // Local: a feature branch merged into main (a real merge commit).
@@ -2906,6 +2946,46 @@ mod tests {
         assert_eq!(report.base, "main");
         assert_eq!(states, HashMap::from([("merged", "merged"), ("squashed", "equivalent"), ("rebased", "equivalent"), ("pending", "unmerged")]));
         assert!(report.protected_names.contains(&"main".to_string()) && report.protected_names.contains(&"master".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_change_the_user_s_diff_hides_still_counts_as_pending() {
+        let (repo, ctx) = integration_repo();
+        git(&repo.0, &["checkout", "-q", "main"]);
+        fs::write(repo.0.join(".gitattributes"), "*.doc diff=hidden\n").unwrap();
+        git(&repo.0, &["add", ".gitattributes"]);
+        commit_file(&repo.0, "r.doc", "plain\n", "document");
+        // What Git for Windows does to a .docx whose text did not change.
+        git(&repo.0, &["config", "diff.hidden.textconv", "true"]);
+        git(&repo.0, &["checkout", "-q", "-b", "formatting"]);
+        commit_file(&repo.0, "t.txt", "text\n", "text");
+        git(&repo.0, &["tag", "text"]);
+        commit_file(&repo.0, "r.doc", "bold\n", "only formatting");
+        git(&repo.0, &["checkout", "-q", "main"]);
+        git(&repo.0, &["cherry-pick", "text"]);
+
+        let results = delete_integrated_branches(&ctx, &repo.0, &names(&["formatting"]), Some("main")).await.unwrap();
+        assert!(!results[0].deleted, "{results:?}");
+        assert!(local_branches(&repo.0).contains(&"formatting".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_comparison_git_could_not_make_is_not_merged() {
+        let (repo, _) = integration_repo();
+        let row = RefRow {
+            reference: "refs/heads/pending".into(),
+            name: "pending".into(),
+            head: String::new(),
+            symref: String::new(),
+            upstream: String::new(),
+            track: String::new(),
+            tip: String::new(),
+            date: String::new(),
+            subject: String::new(),
+        };
+        let state = |base: &'static str| inspect_branch(&repo.0, base, Box::leak(Box::default()), &row);
+        assert_eq!(state("refs/heads/unreadable").await.unwrap().state, "unmerged");
+        assert_eq!(state("refs/heads/pending").await.unwrap().state, "merged");
     }
 
     #[tokio::test]
