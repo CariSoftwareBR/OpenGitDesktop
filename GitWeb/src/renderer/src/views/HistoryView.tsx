@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
   ArrowLeft,
@@ -39,7 +39,7 @@ import { computeGraphLayout, type GraphRow } from '../lib/commitGraph'
 import { relativeTime } from '../lib/relativeTime'
 import { useFormatters, useLocale, useT } from '../lib/i18n'
 import type { Formatters } from '../../../shared/i18n'
-import type { CommitRef, GraphCommit } from '../../../shared/git'
+import type { CommitFile, CommitRef, GraphCommit } from '../../../shared/git'
 
 const MIN_FILES_WIDTH = 180
 const MAX_FILES_WIDTH = 640
@@ -268,12 +268,81 @@ function shortBranchName(name: string): string {
   return `…/${name.split('/').pop() ?? name}`
 }
 
+const FILE_ROW_HEIGHT = 39
+
+/** Memoized: a click draws the list again. */
+const CommitFileRow = memo(function CommitFileRow({ file, selected }: { file: CommitFile; selected: boolean }): JSX.Element {
+  const selectCommitFile = useRepoStore((s) => s.selectCommitFile)
+  const setLogPath = useRepoStore((s) => s.setLogPath)
+  const openFileInsight = useRepoStore((s) => s.openFileInsight)
+  const t = useT().history
+  const g = useT().graph
+  const shownPath = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
+  return (
+    <div className="group/file flex items-center gap-0.5">
+      <button
+        type="button"
+        onClick={() => selectCommitFile(file.path)}
+        title={shownPath}
+        className={`list-row min-w-0 flex-1 text-left ${selected ? 'is-selected' : ''}`}
+      >
+        <span className="text-caption text-tertiary-text">{file.status}</span>
+        <span className="truncate text-body text-primary-text">{shownPath}</span>
+      </button>
+      <button
+        type="button"
+        title={g.fileInsightTitle(file.path)}
+        aria-label={g.fileInsightTitle(file.path)}
+        onClick={() => openFileInsight(file.path)}
+        className="shrink-0 rounded-sm p-1.5 text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
+      >
+        <FileClock size={13} aria-hidden />
+      </button>
+      <button
+        type="button"
+        title={t.fileHistoryTitle(file.path)}
+        aria-label={t.fileHistoryAria(file.path)}
+        onClick={() => void setLogPath(file.path)}
+        className="shrink-0 rounded-sm p-1.5 text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
+      >
+        <History size={13} aria-hidden />
+      </button>
+    </div>
+  )
+})
+
+/** Virtualized: a commit can have thousands of files. */
+function CommitFileList({ files, selectedPath }: { files: CommitFile[]; selectedPath: string | null }): JSX.Element {
+  const listRef = useRef<HTMLUListElement>(null)
+  const virtualizer = useVirtualizer({
+    count: files.length,
+    getScrollElement: () => listRef.current?.parentElement ?? null,
+    estimateSize: () => FILE_ROW_HEIGHT,
+    getItemKey: (index) => files[index]?.path ?? index,
+    overscan: 12
+  })
+  return (
+    <ul ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+      {virtualizer.getVirtualItems().map((row) => (
+        <li
+          key={row.key}
+          data-index={row.index}
+          ref={virtualizer.measureElement}
+          className="absolute top-0 left-0 w-full pb-0.5"
+          style={{ transform: `translateY(${row.start}px)` }}
+        >
+          <CommitFileRow file={files[row.index]} selected={selectedPath === files[row.index].path} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function HistoryView(): JSX.Element {
   const selectedCommit = useRepoStore((s) => s.selectedCommit)
   const commitDiffText = useRepoStore((s) => s.commitDiffText)
   const selectCommit = useRepoStore((s) => s.selectCommit)
   const clearSelectedCommit = useRepoStore((s) => s.clearSelectedCommit)
-  const selectCommitFile = useRepoStore((s) => s.selectCommitFile)
   const log = useRepoStore((s) => s.log)
   const logPath = useRepoStore((s) => s.logPath)
   const setLogPath = useRepoStore((s) => s.setLogPath)
@@ -281,7 +350,6 @@ function HistoryView(): JSX.Element {
   const status = useRepoStore((s) => s.status)
   const setLogScope = useRepoStore((s) => s.setLogScope)
   const historyFocus = useRepoStore((s) => s.historyFocus)
-  const openFileInsight = useRepoStore((s) => s.openFileInsight)
   const setRebasePlannerOpen = useRepoStore((s) => s.setRebasePlannerOpen)
   const createTag = useRepoStore((s) => s.createTag)
   const pushTag = useRepoStore((s) => s.pushTag)
@@ -618,43 +686,7 @@ function HistoryView(): JSX.Element {
           style={narrow ? undefined : { width: filesWidth }}
         >
           <h3 className="mb-2 text-label uppercase tracking-wide text-tertiary-text">{t.changedFiles}</h3>
-          <ul className="flex flex-col gap-0.5">
-            {selectedCommit.files.map((file) => {
-              const filePath = file.path
-              const shownPath = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path
-              return (
-                <li key={file.path} className="group/file flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => selectCommitFile(file.path)}
-                    title={shownPath}
-                    className={`list-row min-w-0 flex-1 text-left ${selectedCommit.selectedPath === file.path ? 'is-selected' : ''}`}
-                  >
-                    <span className="text-caption text-tertiary-text">{file.status}</span>
-                    <span className="truncate text-body text-primary-text">{shownPath}</span>
-                  </button>
-                  <button
-                    type="button"
-                    title={g.fileInsightTitle(filePath)}
-                    aria-label={g.fileInsightTitle(filePath)}
-                    onClick={() => openFileInsight(filePath)}
-                    className="shrink-0 rounded-sm p-1.5 text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
-                  >
-                    <FileClock size={13} aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    title={t.fileHistoryTitle(file.path)}
-                    aria-label={t.fileHistoryAria(file.path)}
-                    onClick={() => void setLogPath(filePath)}
-                    className="shrink-0 rounded-sm p-1.5 text-tertiary-text hover:bg-hover-overlay hover:text-primary-text"
-                  >
-                    <History size={13} aria-hidden />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <CommitFileList files={selectedCommit.files} selectedPath={selectedCommit.selectedPath} />
         </div>
 
         {!narrow && (

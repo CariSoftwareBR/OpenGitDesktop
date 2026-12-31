@@ -142,7 +142,7 @@ pub async fn read_with<S: AsRef<str>>(args: &[S], cwd: &Path, mut options: GitOp
 /// `a/` and `b/` missing from a patch, signatures in the log), switched off for
 /// this one call. diff.external has no "off" value: patches pass --no-ext-diff.
 fn with_parseable_output(env: &mut HashMap<String, String>) {
-    const PLAIN: [(&str, &str); 7] = [
+    const PLAIN: [(&str, &str); 10] = [
         ("color.ui", "false"),
         ("color.diff", "false"),
         ("diff.noprefix", "false"),
@@ -150,6 +150,10 @@ fn with_parseable_output(env: &mut HashMap<String, String>) {
         ("diff.srcPrefix", "a/"),
         ("diff.dstPrefix", "b/"),
         ("log.showSignature", "false"),
+        ("log.showRoot", "true"),
+        // The app reads UTF-8, and names as they are, not as "a\303\247.txt".
+        ("i18n.logOutputEncoding", "UTF-8"),
+        ("core.quotePath", "false"),
     ];
     // After any the app itself was started with.
     let inherited = std::env::var("GIT_CONFIG_COUNT").ok();
@@ -203,14 +207,13 @@ pub fn check<S: AsRef<str>>(result: GitResult, args: &[S]) -> AppResult<GitResul
     if result.ok() {
         return Ok(result);
     }
-    let stderr = result.stderr.trim();
-    Err(AppError::raw(if stderr.is_empty() {
+    // A conflict (stash pop) or "nothing to commit" is told on stdout only.
+    let said = [result.stderr.trim(), result.stdout.trim()].into_iter().find(|text| !text.is_empty());
+    Err(AppError::raw(said.map(str::to_string).unwrap_or_else(|| {
         let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
         let code = result.exit_code.map_or("null".to_string(), |code| code.to_string());
         format!("git {} exited with code {code}", args.join(" "))
-    } else {
-        stderr.to_string()
-    }))
+    })))
 }
 
 /// Rejects a value git would parse as an option instead of a name.
@@ -298,6 +301,18 @@ mod tests {
         assert!(!result.ok());
         let AppError::Raw(text) = check(result, &["rev-parse", "HEAD"]).unwrap_err() else { panic!() };
         assert!(text.contains("not a git repository"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_conflicted_stash_pop_says_so() {
+        let dir = crate::testing::repo("git-stash-conflict");
+        crate::testing::commit_file(&dir.0, "a.txt", "a\n", "base");
+        std::fs::write(dir.0.join("a.txt"), "b\n").unwrap();
+        crate::testing::git(&dir.0, &["stash", "-q"]);
+        crate::testing::commit_file(&dir.0, "a.txt", "c\n", "other");
+        let result = run(&["stash", "pop"], &dir.0, GitOptions::default()).await.unwrap();
+        let AppError::Raw(text) = check(result, &["stash", "pop"]).unwrap_err() else { panic!() };
+        assert!(text.contains("CONFLICT"), "{text}");
     }
 
     #[test]

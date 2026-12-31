@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { WorkflowJob } from '../src/shared/github'
 
 const { workflowFileName } = await import('../src/renderer/src/lib/workflowTemplates')
-const { elapsed } = await import('../src/renderer/src/lib/relativeTime')
+const { elapsed, relativeTime } = await import('../src/renderer/src/lib/relativeTime')
 
 describe('pickJob', () => {
   const job = (id: number, status: string, conclusion: string | null): WorkflowJob => ({
@@ -41,6 +41,17 @@ describe('elapsed', () => {
     expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T10:03:12Z')).toBe('3m 12s')
     expect(elapsed('2026-12-16T10:00:00Z', '2026-12-16T11:04:59Z')).toBe('1h 4m')
     expect(elapsed('2026-12-16T10:00:00Z', null, Date.parse('2026-12-16T10:00:09Z'))).toBe('9s')
+  })
+})
+
+describe('relativeTime', () => {
+  it('counts elapsed time, without the calendar words it could contradict', () => {
+    const now = new Date(2026, 11, 31, 12).getTime()
+    const at = (...when: [number, number, number, number]): string => relativeTime('pt-BR', new Date(...when).toISOString(), now)
+    expect(at(2026, 11, 1, 12)).toBe('há 1 mês')
+    expect(at(2026, 11, 29, 23)).toMatch(/^há \d dias?$/)
+    expect(at(2025, 11, 20, 12)).toBe('há 1 ano')
+    expect(at(2026, 11, 31, 12)).toBe('este minuto')
   })
 })
 

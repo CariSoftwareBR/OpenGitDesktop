@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use futures_util::future::try_join_all;
 use regex::Regex;
@@ -244,11 +244,23 @@ pub fn parse_status_branch_header(header: &str) -> BranchHeader {
     if !header.starts_with("## HEAD (no branch)") {
         if let Some(found) = HEADER.captures(header) {
             branch = found.get(1).map(|m| m.as_str().trim().to_string()).filter(|name| !name.is_empty());
-            upstream = found.get(2).map(|m| m.as_str().to_string());
+            // Deleted there: nothing to compare with, and a push publishes it again.
+            upstream = found.get(2).map(|m| m.as_str().to_string()).filter(|_| !header.ends_with(" [gone]"));
         }
     }
     let count = |pattern: &Regex| pattern.captures(header).and_then(|found| found[1].parse().ok()).unwrap_or(0);
     BranchHeader { branch, upstream, ahead: count(&AHEAD), behind: count(&BEHIND) }
+}
+
+const SLOW_STATUS: Duration = Duration::from_secs(2);
+/// Repositories (by queue key) whose index was already refreshed by this process.
+static REFRESHED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Saves what git learned by reading the files. In a repository copied from
+/// another folder no file matches the times in the index, and a status that
+/// never writes it would read every file again on each poll. Best effort.
+async fn save_refreshed_index(cwd: &Path) {
+    let _ = run(&["status", "--porcelain", "--untracked-files=no"], cwd, GitOptions::default()).await;
 }
 
 pub async fn get_status(cwd: &Path) -> AppResult<RepoStatus> {
@@ -258,8 +270,14 @@ pub async fn get_status(cwd: &Path) -> AppResult<RepoStatus> {
     // --untracked-files=all lists every new file instead of collapsing a new
     // folder into one "src/" entry, which could be neither viewed nor staged
     // file by file.
+    let started = Instant::now();
     let result = read(&["status", "--porcelain=v1", "-z", "-b", "--untracked-files=all"], cwd).await?;
     let result = check(result, &["status"])?;
+    if started.elapsed() > SLOW_STATUS && REFRESHED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(queue_key(cwd)) {
+        let cwd = cwd.to_path_buf();
+        // In its own task: a caller may be holding the repository's turn.
+        tokio::spawn(async move { save_refreshed_index(&cwd).await });
+    }
 
     // -b puts the branch header first, as its own NUL-terminated record.
     let raw = result.stdout.as_str();
@@ -570,7 +588,8 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
         .collect();
     // Before the first commit there is no HEAD to restore from: everything staged is new.
     let has_head = read(&["rev-parse", "--verify", "--quiet", "HEAD"], cwd).await?.ok();
-    let args = if has_head { &["restore", "--staged"][..] } else { &["rm", "--cached", "-f", "-q"][..] };
+    // Not `restore --staged`, which finds no `a/b` once the file `a` became a folder.
+    let args = if has_head { &["reset", "-q"][..] } else { &["rm", "--cached", "-f", "-q"][..] };
     check(exec_on_paths(args, &all, cwd, HashMap::new()).await?, &args[..2])?;
     Ok(())
 }
@@ -578,14 +597,15 @@ pub async fn unstage_files(paths: &[String], cwd: &Path) -> AppResult<()> {
 pub async fn discard_files(paths: &[String], cwd: &Path, status_by_path: &HashMap<String, StatusEntry>) -> AppResult<()> {
     let (owned_cwd, owned_paths) = (paths::text(cwd), paths.to_vec());
     blocking(move || assert_worktree_paths_within_repo(&owned_cwd, &owned_paths)).await?;
-    let marked = |path: &String, index: &str, worktree: &str| {
-        status_by_path.get(path).is_some_and(|entry| entry.index == index && entry.worktree == worktree)
+    let marked = |path: &String, index: &str, worktree: &[&str]| {
+        status_by_path.get(path).is_some_and(|entry| entry.index == index && worktree.contains(&entry.worktree.as_str()))
     };
     // `git add -N`: only the name is in the index, and restoring it would
-    // empty the file. Its content is as unsaved as an untracked file's.
-    let intent_to_add: Vec<String> = paths.iter().filter(|path| marked(path, " ", "A")).cloned().collect();
+    // empty the file. Its content is as unsaved as an untracked file's. Git
+    // calls it a rename or a copy when it looks like another file.
+    let intent_to_add: Vec<String> = paths.iter().filter(|path| marked(path, " ", &["A", "R", "C"])).cloned().collect();
     let (untracked, tracked): (Vec<String>, Vec<String>) =
-        paths.iter().cloned().partition(|path| marked(path, "?", "?") || intent_to_add.contains(path));
+        paths.iter().cloned().partition(|path| marked(path, "?", &["?"]) || intent_to_add.contains(path));
 
     {
         let _turn = lock(cwd).await;
@@ -788,6 +808,7 @@ pub async fn reset_soft_head(cwd: &Path) -> AppResult<()> {
 
 /// The caller holds the repository's queue; nothing here queues behind it.
 async fn reset_soft_head_in_queue(cwd: &Path) -> AppResult<()> {
+    super::ops::assert_may_rewrite_last_commit(cwd).await?;
     let parent = read(&["rev-parse", "--verify", "HEAD~1"], cwd).await?;
     if !parent.ok() {
         // HEAD~1 also fails on a shallow/grafted clone, where deleting the ref
@@ -815,7 +836,7 @@ async fn is_root_commit(cwd: &Path) -> AppResult<bool> {
     if !head.ok() {
         return Ok(false);
     }
-    let roots = read(&["rev-list", "--max-parents=0", "HEAD"], cwd).await?;
+    let roots = read(&["rev-list", "--max-parents=0", "HEAD", "--"], cwd).await?;
     if !roots.ok() {
         return Ok(false);
     }
@@ -824,6 +845,7 @@ async fn is_root_commit(cwd: &Path) -> AppResult<bool> {
 
 /// The caller holds the repository's queue.
 async fn commit_amend_in_queue(cwd: &Path, summary: Option<&str>, description: Option<&str>) -> AppResult<()> {
+    super::ops::assert_may_rewrite_last_commit(cwd).await?;
     let summary = summary.map(str::trim).filter(|s| !s.is_empty());
     let description = description.map(str::trim).filter(|d| !d.is_empty());
     let Some(summary) = summary else {
@@ -852,7 +874,7 @@ async fn commit_amend_in_queue(cwd: &Path, summary: Option<&str>, description: O
 // commits are on the remote (push updates refs/remotes/<remote>/<branch>).
 pub async fn is_commit_published(cwd: &Path, reference: &str) -> AppResult<bool> {
     assert_not_option(reference, msg!("git.labels.ref"))?;
-    let result = read(&["rev-list", "-n", "1", reference, "--not", "--remotes"], cwd).await?;
+    let result = read(&["rev-list", "-n", "1", reference, "--not", "--remotes", "--"], cwd).await?;
     let result = check(result, &["rev-list", reference, "--not", "--remotes"])?;
     Ok(result.stdout.trim().is_empty())
 }
@@ -1007,7 +1029,12 @@ enum TextFile {
 async fn read_text_file(path: &Path) -> AppResult<TextFile> {
     use tokio::io::AsyncReadExt;
     let Ok(mut file) = tokio::fs::File::open(path).await else { return Ok(TextFile::Skipped) };
-    let size = file.metadata().await?.len();
+    let metadata = file.metadata().await?;
+    // A repository inside this one is listed as a folder, which Unix opens.
+    if !metadata.is_file() {
+        return Ok(TextFile::Skipped);
+    }
+    let size = metadata.len();
     if size > MAX_UNTRACKED_BYTES {
         return Ok(TextFile::TooBig);
     }
@@ -1087,7 +1114,7 @@ pub async fn assert_no_blocked_sensitive(ctx: &Ctx, cwd: &Path, index_env: Optio
 /// Sensitive files anywhere in the history about to be pushed for the first time.
 pub async fn scan_history(cwd: &Path) -> AppResult<SensitiveScanResult> {
     let max = MAX_HISTORY_COMMITS.to_string();
-    let range = ["--max-count", max.as_str(), "HEAD"];
+    let range = ["--max-count", max.as_str(), "HEAD", "--"];
     let names_args = [&["log", "--name-only", "--format=", "--diff-filter=d", "-z"][..], &range[..]].concat();
     let names = check(read(&names_args, cwd).await?, &["log", "--name-only"])?;
     let patch_args =
@@ -1096,7 +1123,7 @@ pub async fn scan_history(cwd: &Path) -> AppResult<SensitiveScanResult> {
     let mut seen = HashSet::new();
     let paths: Vec<String> =
         names.stdout.split(['\0', '\n']).filter(|path| !path.is_empty() && seen.insert(*path)).map(String::from).collect();
-    let count = check(read(&["rev-list", "--count", "HEAD"], cwd).await?, &["rev-list", "--count"])?;
+    let count = check(read(&["rev-list", "--count", "HEAD", "--"], cwd).await?, &["rev-list", "--count"])?;
     let total: u64 = count.stdout.trim().parse().unwrap_or(0);
     Ok(SensitiveScanResult { findings: scan_for_sensitive(&paths, &patch.stdout, &[]), truncated: total > MAX_HISTORY_COMMITS })
 }
@@ -1188,7 +1215,6 @@ mod tests {
     use super::*;
     use crate::testing::{commit_file, git, repo, TempDir};
     use std::fs;
-    use std::time::Duration;
 
     // --- A stand-in for the OS trash, as the TS tests mocked shell.trashItem ---
 
@@ -1276,6 +1302,8 @@ mod tests {
             parse_status_branch_header("## feature/1.2.3...origin/feature/1.2.3 [ahead 1, behind 2]"),
             BranchHeader { branch: Some("feature/1.2.3".into()), upstream: Some("origin/feature/1.2.3".into()), ahead: 1, behind: 2 }
         );
+        // The remote branch was deleted: there is nothing to compare with.
+        assert_eq!(parse_status_branch_header("## feat...origin/feat [gone]").upstream, None);
         let unborn = parse_status_branch_header("## No commits yet on main");
         assert_eq!((unborn.branch.as_deref(), unborn.upstream), (Some("main"), None));
     }
@@ -1343,6 +1371,20 @@ mod tests {
     fn co_author_credits_only_the_project() {
         assert!(PROJECT_CO_AUTHOR_TRAILER.starts_with("Co-authored-by: OpenGitDesktop <"));
         assert!(!PROJECT_CO_AUTHOR_TRAILER.to_lowercase().contains("paulocarinhena"));
+    }
+
+    #[tokio::test]
+    async fn saving_the_index_ends_the_reading_of_unchanged_files() {
+        let dir = repo("refresh-index");
+        commit_file(&dir.0, "a.txt", "a\n", "a");
+        let file = std::fs::File::options().write(true).open(dir.path("a.txt")).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        drop(file);
+        // diff-files trusts only the index: it lists what git has to read.
+        get_status(&dir.0).await.unwrap();
+        assert_ne!(git(&dir.0, &["diff-files", "--name-only"]), "");
+        save_refreshed_index(&dir.0).await;
+        assert_eq!(git(&dir.0, &["diff-files", "--name-only"]), "");
     }
 
     #[tokio::test]
@@ -2049,6 +2091,59 @@ mod tests {
         // In the trash, like any file git never had, not emptied in place.
         assert!(!dir.0.join("ogd-ita.txt").exists());
         assert_eq!(git(&dir.0, &["status", "--porcelain"]), "");
+    }
+
+    #[tokio::test]
+    async fn discarding_an_intent_to_add_file_git_takes_for_a_rename_never_empties_it() {
+        let dir = repo("repo-ita-rename");
+        commit_file(&dir.0, "ogd-old.txt", "1\n2\n3\n4\n", "base");
+        fs::rename(dir.0.join("ogd-old.txt"), dir.0.join("ogd-new.txt")).unwrap();
+        git(&dir.0, &["add", "-N", "ogd-new.txt"]);
+        let status = get_status(&dir.0).await.unwrap();
+        let by_path: HashMap<String, StatusEntry> = status.entries.into_iter().map(|e| (e.path.clone(), e)).collect();
+        assert_eq!(by_path["ogd-new.txt"].worktree, "R");
+        discard_files(&["ogd-new.txt".to_string()], &dir.0, &by_path).await.unwrap();
+        // In the trash, not emptied in place.
+        assert!(!dir.0.join("ogd-new.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn unstages_a_file_that_became_a_folder_of_its_own_name() {
+        let dir = repo("repo-unstage-folder");
+        commit_file(&dir.0, "a", "1\n2\n3\n", "base");
+        fs::remove_file(dir.0.join("a")).unwrap();
+        fs::create_dir(dir.0.join("a")).unwrap();
+        fs::write(dir.0.join("a/b"), "1\n2\n3\n").unwrap();
+        git(&dir.0, &["add", "-A"]);
+        unstage_files(&["a/b".to_string()], &dir.0).await.unwrap();
+        assert_eq!(git(&dir.0, &["diff", "--cached", "--name-only"]), "");
+    }
+
+    #[tokio::test]
+    async fn a_folder_named_head_hides_no_history() {
+        let dir = repo("repo-head-folder");
+        commit_file(&dir.0, "head/a.txt", "a\n", "base");
+        let scan = scan_history(&dir.0).await.unwrap();
+        assert!(!scan.truncated && scan.findings.is_empty());
+        assert!(is_root_commit(&dir.0).await.unwrap());
+        assert!(!is_commit_published(&dir.0, "HEAD").await.unwrap());
+        assert_eq!(super::super::history::get_graph_log(&dir.0, 10, None, false).await.unwrap().len(), 1);
+        assert_eq!(super::super::history::get_graph_log(&dir.0, 10, None, true).await.unwrap().len(), 1);
+        assert_eq!(super::super::history::get_commit_range(&dir.0, "HEAD", None, 10).await.unwrap().total, 1);
+    }
+
+    #[tokio::test]
+    async fn an_accented_env_file_is_masked_for_the_ai_and_a_first_commit_always_scanned() {
+        let dir = repo("repo-accented-env");
+        git(&dir.0, &["config", "log.showRoot", "false"]);
+        fs::write(dir.0.join(".env.produção"), "HOST=interno\n").unwrap();
+        git(&dir.0, &["add", "."]);
+        let (masked, _) = crate::sensitive::redact_sensitive_text(&get_staged_diff_all(&dir.0).await.unwrap(), "#");
+        assert!(!masked.contains("interno"), "{masked}");
+        git(&dir.0, &["mv", ".env.produção", "a.txt"]);
+        fs::write(dir.0.join("a.txt"), ["AKIA", "Q3ZK7W2M9X4B6N1P\n"].concat()).unwrap();
+        git(&dir.0, &["commit", "-qam", "first"]);
+        assert_eq!(scan_history(&dir.0).await.unwrap().findings.len(), 1);
     }
 
     #[tokio::test]

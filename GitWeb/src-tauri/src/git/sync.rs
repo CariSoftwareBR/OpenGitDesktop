@@ -176,6 +176,14 @@ fn remove_created_folders(deepest: &Path, first_created: Option<&Path>) {
     }
 }
 
+/// What was at a clone's destination before it.
+#[derive(Clone, Copy)]
+enum Destination {
+    Missing,
+    EmptyFolder,
+    InUse,
+}
+
 async fn remove_partial_clone(destination: &Path) {
     // The retries cover file handles Windows may not have released yet
     // (git's transport helper dies a moment after git itself).
@@ -188,10 +196,17 @@ async fn remove_partial_clone(destination: &Path) {
     }
 }
 
-async fn undo_clone(destination: &Path, preexisting: bool, parent: &Path, first_created: Option<PathBuf>) {
+async fn undo_clone(destination: &Path, before: Destination, parent: &Path, first_created: Option<PathBuf>) {
     // Anything already on disk is the user's, not ours to delete.
-    if !preexisting {
-        remove_partial_clone(destination).await;
+    match before {
+        Destination::Missing => remove_partial_clone(destination).await,
+        // The folder stays; what is in it came from the clone.
+        Destination::EmptyFolder => {
+            for entry in std::fs::read_dir(destination).into_iter().flatten().flatten() {
+                remove_partial_clone(&entry.path()).await;
+            }
+        }
+        Destination::InUse => {}
     }
     let parent = parent.to_path_buf();
     blocking(move || remove_created_folders(&parent, first_created.as_deref())).await;
@@ -206,7 +221,11 @@ pub async fn clone_repository(ctx: &Ctx, url: &str, destination: &str) -> AppRes
     let target = PathBuf::from(destination);
     let key = queue_key(&target);
     locked(&CLONES).cancelled.remove(&key);
-    let preexisting = target.exists();
+    let before = match std::fs::read_dir(&target).map(|mut entries| entries.next().is_none()) {
+        Ok(true) => Destination::EmptyFolder,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Destination::Missing,
+        _ => Destination::InUse,
+    };
 
     // Runs from the destination's parent since the target folder may not exist yet.
     let parent = match target.parent() {
@@ -254,13 +273,13 @@ pub async fn clone_repository(ctx: &Ctx, url: &str, destination: &str) -> AppRes
         Ok(result) => result,
         Err(err) => {
             // Timed out (git was killed mid-clone) or never spawned: same cleanup as a cancel.
-            undo_clone(&target, preexisting, &parent, first_created).await;
+            undo_clone(&target, before, &parent, first_created).await;
             return Err(err);
         }
     };
 
     if locked(&CLONES).cancelled.remove(&key) {
-        undo_clone(&target, preexisting, &parent, first_created).await;
+        undo_clone(&target, before, &parent, first_created).await;
         return Ok(CloneOutcome { status: "cancelled" });
     }
 
@@ -420,6 +439,7 @@ pub async fn sync_with_upstream(ctx: &Ctx, cwd: &Path) -> AppResult<UpstreamSync
     if super::history::current_branch(cwd).await?.as_ref() == Some(&branch) {
         // Checked out: a fast-forward merge also updates the files, and git
         // refuses it if that would overwrite local changes.
+        super::ops::assert_keeps_ignored_files(cwd, &format!("HEAD..{remote_ref}")).await?;
         check(exec(&["merge", "--ff-only", &remote_ref], cwd, GitOptions::default()).await?, &["merge", "--ff-only"])?;
     } else {
         // Not checked out: move the branch without touching the working tree.
@@ -490,26 +510,56 @@ pub async fn fetch_dry_run(ctx: &Ctx, cwd: &Path) -> AppResult<GitResult> {
     run(&["fetch", "--dry-run"], cwd, GitOptions::env(env)).await
 }
 
+/// Whether writing files downloads LFS ones with the app's login: without a
+/// token there is nothing to refuse; without the filter (or with
+/// `git lfs install --skip-smudge`) nothing is downloaded.
+async fn downloads_lfs(cwd: &Path, env: &HashMap<String, String>) -> AppResult<bool> {
+    let filter = read(&["config", "--get", "filter.lfs.process"], cwd).await?;
+    Ok(!env.is_empty() && filter.ok() && !filter.stdout.contains("--skip"))
+}
+
 /// Brings in the LFS files a pull is about to write. A pull whose LFS download
 /// is refused stops with the working tree half updated and cannot be repeated,
 /// so the refusal has to be found, and worked around, before it starts.
 /// Some(result) when they were refused without the token too.
 async fn fetch_lfs_before_pull(cwd: &Path, env: &HashMap<String, String>) -> AppResult<Option<GitResult>> {
-    // Without a token there is nothing to refuse; without the filter (or with
-    // `git lfs install --skip-smudge`) a pull downloads no LFS files.
-    let filter = read(&["config", "--get", "filter.lfs.process"], cwd).await?;
-    if env.is_empty() || !filter.ok() || filter.stdout.contains("--skip") {
+    if !downloads_lfs(cwd, env).await? {
         return Ok(None);
     }
     // Any other failure here is left for the pull itself to report.
     if !exec(&["fetch"], cwd, GitOptions::env(env.clone())).await?.ok() {
         return Ok(None);
     }
-    let changed = read(&["lfs", "ls-files", "--name-only", "HEAD", "@{upstream}"], cwd).await?;
+    download_lfs(cwd, env, "@{upstream}").await
+}
+
+/// Before a switch to `target`. A saved login that cannot be read counts as
+/// none: the switch itself needs no login.
+pub async fn prepare_checkout(ctx: &Ctx, cwd: &Path, target: &str) -> AppResult<()> {
+    fetch_lfs_before_checkout(cwd, &origin_auth_env(ctx, cwd).await.unwrap_or_default(), target).await
+}
+
+/// The same for a switch to `target`, which has no login of its own either.
+async fn fetch_lfs_before_checkout(cwd: &Path, env: &HashMap<String, String>, target: &str) -> AppResult<()> {
+    assert_not_option(target, msg!("git.optionLabel.branchName"))?;
+    // Most repositories have no LFS files, and this is far quicker than asking git-lfs.
+    if !downloads_lfs(cwd, env).await? || !read(&["grep", "-q", "-e", "filter=lfs", target, "--", "*.gitattributes"], cwd).await?.ok() {
+        return Ok(());
+    }
+    if let Some(refused) = download_lfs(cwd, env, target).await? {
+        check(refused, &["lfs", "fetch"])?;
+    }
+    Ok(())
+}
+
+/// Downloads the LFS files that differ between HEAD and `target`, without the
+/// token when the organization refuses it. Some(result) when refused both ways.
+async fn download_lfs(cwd: &Path, env: &HashMap<String, String>, target: &str) -> AppResult<Option<GitResult>> {
+    let changed = read(&["lfs", "ls-files", "--name-only", "HEAD", target], cwd).await?;
     if !changed.ok() || changed.stdout.trim().is_empty() {
         return Ok(None);
     }
-    let download = ["lfs", "fetch", "origin", "@{upstream}"];
+    let download = ["lfs", "fetch", "origin", target];
     let with_token = exec(&download, cwd, GitOptions::env(env.clone())).await?;
     if with_token.ok() || !oauth_app_refused(&with_token.stderr) {
         return Ok(None);
@@ -532,6 +582,7 @@ async fn run_pull(args: &[&str], cwd: &Path, env: &HashMap<String, String>) -> A
 pub async fn pull(ctx: &Ctx, cwd: &Path) -> AppResult<GitResult> {
     let env = origin_auth_env(ctx, cwd).await?;
     let _turn = lock(cwd).await;
+    super::ops::assert_keeps_ignored_files(cwd, "HEAD...@{upstream}").await?;
     run_pull(&["pull"], cwd, &env).await
 }
 
@@ -1012,7 +1063,6 @@ struct RefRow {
     head: String,
     symref: String,
     upstream: String,
-    track: String,
     tip: String,
     date: String,
     subject: String,
@@ -1073,8 +1123,28 @@ async fn find_equivalent(cwd: &Path, base_ref: &str, scans: &BaseScans, referenc
     Ok(None)
 }
 
-async fn inspect_branch(cwd: &Path, base_ref: &str, scans: &BaseScans, row: &RefRow) -> AppResult<BranchIntegration> {
-    let counts = count_ahead_behind(cwd, &row.reference, base_ref).await?;
+/// How far every branch is from the commit `base`, by ref, in one git call:
+/// asking branch by branch takes over a minute with thousands of them. Empty
+/// before git 2.41, which does not know the field.
+async fn distances_from(cwd: &Path, base: &str) -> AppResult<HashMap<String, Counts>> {
+    let format = format!("--format=%(refname) %(ahead-behind:{base})");
+    let listed = read(&["for-each-ref", &format, "refs/heads", "refs/remotes"], cwd).await?;
+    if !listed.ok() {
+        return Ok(HashMap::new());
+    }
+    let parse = |line: &str| {
+        let mut fields = line.split(' ');
+        let name = fields.next()?.to_string();
+        Some((name, Counts { ahead: fields.next()?.parse().ok()?, behind: fields.next()?.parse().ok()? }))
+    };
+    Ok(listed.stdout.lines().filter_map(parse).collect())
+}
+
+async fn inspect_branch(cwd: &Path, base_ref: &str, scans: &BaseScans, row: &RefRow, upstream_gone: bool, known: Option<Counts>) -> AppResult<BranchIntegration> {
+    let counts = match known {
+        Some(counts) => Some(counts),
+        None => count_ahead_behind(cwd, &row.reference, base_ref).await?,
+    };
     let ahead = counts.map_or(0, |c| c.ahead);
     let equivalent = if ahead > 0 { find_equivalent(cwd, base_ref, scans, &row.reference, ahead).await? } else { None };
     Ok(BranchIntegration {
@@ -1082,7 +1152,7 @@ async fn inspect_branch(cwd: &Path, base_ref: &str, scans: &BaseScans, row: &Ref
         remote_only: row.reference.starts_with("refs/remotes/"),
         is_current: row.head == "*",
         upstream: Some(row.upstream.clone()).filter(|u| !u.is_empty()),
-        upstream_gone: row.track == "[gone]",
+        upstream_gone,
         ahead,
         behind: counts.map_or(0, |c| c.behind),
         tip: row.tip.clone(),
@@ -1110,7 +1180,7 @@ pub async fn get_branch_integration(ctx: &Ctx, cwd: &Path, base: Option<&str>, o
     let base = resolve_integration_base(ctx, cwd, base).await?;
     let base_short = base.label.strip_prefix("origin/").unwrap_or(&base.label).to_string();
 
-    let format = ["%(refname)", "%(refname:lstrip=2)", "%(HEAD)", "%(symref)", "%(upstream:lstrip=2)", "%(upstream:track)", "%(objectname:short)", "%(committerdate:short)", "%(subject)"]
+    let format = ["%(refname)", "%(refname:lstrip=2)", "%(HEAD)", "%(symref)", "%(upstream:lstrip=2)", "%(objectname:short)", "%(committerdate:short)", "%(subject)"]
         .join(&FS.to_string());
     let args = ["for-each-ref".to_string(), format!("--format={format}"), "refs/heads".into(), "refs/remotes".into()];
     let result = check(read(&args, cwd).await?, &["for-each-ref"])?;
@@ -1122,7 +1192,7 @@ pub async fn get_branch_integration(ctx: &Ctx, cwd: &Path, base: Option<&str>, o
         .map(|line| {
             let fields: Vec<&str> = line.split(FS).collect();
             let at = |i: usize| fields.get(i).copied().unwrap_or_default().to_string();
-            RefRow { reference: at(0), name: at(1), head: at(2), symref: at(3), upstream: at(4), track: at(5), tip: at(6), date: at(7), subject: at(8) }
+            RefRow { reference: at(0), name: at(1), head: at(2), symref: at(3), upstream: at(4), tip: at(5), date: at(6), subject: at(7) }
         })
         .collect();
     let is_local = |r: &RefRow| r.reference.starts_with("refs/heads/");
@@ -1161,6 +1231,13 @@ pub async fn get_branch_integration(ctx: &Ctx, cwd: &Path, base: Option<&str>, o
         })
         .collect();
 
+    let known = match refs.iter().find(|r| r.reference == base.reference) {
+        Some(row) if only_local.is_none() => distances_from(cwd, &row.tip).await?,
+        _ => HashMap::new(),
+    };
+    // Not %(upstream:track), which also counts commits for every branch.
+    let names: HashSet<&str> = refs.iter().map(|r| r.name.as_str()).collect();
+
     // A few at a time: a repository with dozens of branches would otherwise
     // spawn several git processes per branch all at once.
     let scans: BaseScans = Mutex::new(HashMap::new());
@@ -1170,7 +1247,15 @@ pub async fn get_branch_integration(ctx: &Ctx, cwd: &Path, base: Option<&str>, o
         loop {
             let index = next.fetch_add(1, Ordering::Relaxed);
             let Some(row) = candidates.get(index) else { return done };
-            done.push((index, inspect_branch(cwd, &base.reference, &scans, row).await));
+            done.push((index, inspect_branch(
+                cwd,
+                &base.reference,
+                &scans,
+                row,
+                !row.upstream.is_empty() && !names.contains(row.upstream.as_str()),
+                known.get(&row.reference).copied(),
+            )
+            .await));
         }
     };
     let mut inspected: Vec<_> = join_all((0..candidates.len().min(6)).map(|_| worker())).await.into_iter().flatten().collect();
@@ -1458,7 +1543,10 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
         if !status.entries.is_empty() {
             return Ok(update_result("skippedDirty", json!(msg!("git.uncommittedChanges", status.entries.len())), 0));
         }
-        let result = run_pull(&["pull", "--ff-only"], cwd, &env).await?;
+        super::ops::assert_keeps_ignored_files(cwd, &format!("HEAD..refs/remotes/origin/{default_branch}")).await?;
+        // Named: a bare pull brings what the branch tracks, which may be another
+        // remote or nothing, not what was counted above.
+        let result = run_pull(&["pull", "--ff-only", "origin", &local_ref], cwd, &env).await?;
         if !result.ok() {
             return Ok(update_result("failed", first_error_line(&result.stderr, msg!("git.pullFfOnlyFailed")), 0));
         }
@@ -1470,7 +1558,8 @@ pub async fn update_to_default_branch(ctx: &Ctx, cwd: &Path) -> AppResult<RepoUp
     // Without a leading '+' the refspec refuses non-fast-forward updates, and
     // git itself refuses to write a branch that is checked out (here or in a
     // worktree).
-    let refspec = format!("{default_branch}:{default_branch}");
+    // In full: a tag of the same name there would be what comes.
+    let refspec = format!("{local_ref}:{local_ref}");
     let result = exec(&["fetch", "origin", &refspec], cwd, GitOptions::env(env)).await?;
     if !result.ok() {
         return Ok(update_result("failed", first_error_line(&result.stderr, msg!("git.advanceFailed", default_branch)), 0));
@@ -1519,6 +1608,10 @@ async fn integrate_upstream_if_behind(cwd: &Path, env: &HashMap<String, String>)
         bail!(msg!("git.historyRewritten"));
     }
 
+    // Two dots: a rebase starts from everything the upstream has, also what was
+    // untracked in a local commit.
+    super::ops::assert_keeps_ignored_files(cwd, "HEAD..@{upstream}").await?;
+
     // A plain rebase linearizes: a merge the user made locally (e.g. main into
     // their feature branch, conflicts already resolved) would be flattened
     // into its commits and the resolution replayed, or lost. When the
@@ -1562,13 +1655,27 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
         if !branch.is_empty() && current.as_deref() != Some(branch) {
             bail!(msg!("git.pushBranchChanged", branch, current));
         }
-        check(exec(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
+        // The branch's own remote, which is not always origin.
+        check(exec(&["fetch"], cwd, GitOptions::env(env.clone())).await?, &["fetch"])?;
         integrate_upstream_if_behind(cwd, &env).await?;
     }
 
     // In full: a tag with the branch's name would make the short one ambiguous.
     let local_ref = format!("refs/heads/{branch}");
-    let args = if set_upstream { vec!["push", "-u", "origin", &local_ref] } else { vec!["push"] };
+    // Named, because a bare push also sends what remote.<name>.push or
+    // push.default=matching add. Without a target, git explains why itself; a
+    // mirror takes no names, sending everything is what it is for.
+    let target = if set_upstream || branch.is_empty() { None } else { push_target(cwd, branch).await? };
+    let target = match target {
+        Some(target) if is_mirror(cwd, &target.remote).await? => None,
+        target => target,
+    };
+    let refspec = target.as_ref().map(|target| target.refspec(branch));
+    let args = match (&target, &refspec) {
+        _ if set_upstream => vec!["push", "-u", "origin", &local_ref],
+        (Some(target), Some(refspec)) => vec!["push", target.remote.as_str(), refspec],
+        _ => vec!["push"],
+    };
     let result = exec(&args, cwd, GitOptions::env(env.clone())).await?;
     if result.ok() {
         return Ok(());
@@ -1577,13 +1684,46 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
     // Race: the remote moved between fetch and push, one more integrate attempt.
     static REJECTED: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)non-fast-forward|fetch first|behind"));
     if REJECTED.is_match(&format!("{}\n{}", result.stderr, result.stdout)) {
-        check(exec(&["fetch", "origin"], cwd, GitOptions::env(env.clone())).await?, &["fetch", "origin"])?;
+        check(exec(&["fetch"], cwd, GitOptions::env(env.clone())).await?, &["fetch"])?;
         integrate_upstream_if_behind(cwd, &env).await?;
         check(exec(&args, cwd, GitOptions::env(env)).await?, &args)?;
         return Ok(());
     }
     check(result, &args)?;
     Ok(())
+}
+
+async fn is_mirror(cwd: &Path, remote: &str) -> AppResult<bool> {
+    let mirror = read(&["config", "--type=bool", "--get", &format!("remote.{remote}.mirror")], cwd).await?;
+    Ok(mirror.stdout.trim() == "true")
+}
+
+/// Where a push sends a branch.
+struct PushTarget {
+    remote: String,
+    /// The branch's name there.
+    name: String,
+    tracking: String,
+}
+
+impl PushTarget {
+    fn refspec(&self, branch: &str) -> String {
+        format!("refs/heads/{branch}:refs/heads/{}", self.name)
+    }
+}
+
+/// None when git has no place to push `branch` to.
+async fn push_target(cwd: &Path, branch: &str) -> AppResult<Option<PushTarget>> {
+    let format = "--format=%(push)%00%(push:remotename)%00%(upstream:remotename)";
+    let target = exec(&["for-each-ref", format, &format!("refs/heads/{branch}")], cwd, GitOptions::default()).await?;
+    let target: Vec<&str> = target.stdout.trim_end().split('\0').collect();
+    let [tracking, remote, upstream_remote] = target[..] else { bail!(msg!("git.notALocalBranch", branch)) };
+    let folder = format!("refs/remotes/{remote}/");
+    // Pushing to another remote than the one it pulls from (remote.pushDefault),
+    // git uses the branch's own name, but leaves %(push) empty.
+    let elsewhere = tracking.is_empty() && ![remote, upstream_remote].contains(&"") && remote != upstream_remote;
+    let tracking = if elsewhere { format!("{folder}{branch}") } else { tracking.to_string() };
+    Ok(tracking.strip_prefix(&folder).map(str::to_string).map(|name| PushTarget { remote: remote.to_string(), name, tracking }))
 }
 
 /// Publishes a locally rewritten `branch`, whichever one is checked out now.
@@ -1595,22 +1735,14 @@ pub async fn force_push_branch(ctx: &Ctx, cwd: &Path, branch: &str) -> AppResult
     let env = origin_auth_env(ctx, cwd).await?;
     let _turn = lock(cwd).await;
     let local_ref = format!("refs/heads/{branch}");
-    let target = exec(&["for-each-ref", "--format=%(push)%00%(push:remotename)%00%(upstream:remotename)", &local_ref], cwd, GitOptions::default()).await?;
-    let target: Vec<&str> = target.stdout.trim_end().split('\0').collect();
-    let [tracking, remote, upstream_remote] = target[..] else { bail!(msg!("git.notALocalBranch", branch)) };
-    let folder = format!("refs/remotes/{remote}/");
-    // Pushing to another remote than the one it pulls from (remote.pushDefault),
-    // git uses the branch's own name, but leaves %(push) empty.
-    let elsewhere = tracking.is_empty() && ![remote, upstream_remote].contains(&"") && remote != upstream_remote;
-    let tracking = if elsewhere { format!("{folder}{branch}") } else { tracking.to_string() };
-    let Some(name) = tracking.strip_prefix(&folder) else { bail!(msg!("git.noPushTarget", branch)) };
-    let tip = exec(&["rev-parse", "--verify", "--quiet", &tracking], cwd, GitOptions::default()).await?;
+    let Some(target) = push_target(cwd, branch).await? else { bail!(msg!("git.noPushTarget", branch)) };
+    let tip = exec(&["rev-parse", "--verify", "--quiet", &target.tracking], cwd, GitOptions::default()).await?;
     if !tip.ok() || !was_tip_of(cwd, &local_ref, tip.stdout.trim()).await? {
         bail!(msg!("git.leaseRejected"));
     }
-    let lease = format!("--force-with-lease=refs/heads/{name}:{}", tip.stdout.trim());
-    let refspec = format!("{local_ref}:refs/heads/{name}");
-    let args = ["push", lease.as_str(), remote, refspec.as_str()];
+    let lease = format!("--force-with-lease=refs/heads/{}:{}", target.name, tip.stdout.trim());
+    let refspec = target.refspec(branch);
+    let args = ["push", lease.as_str(), target.remote.as_str(), refspec.as_str()];
     let result = exec(&args, cwd, GitOptions::env(env)).await?;
     if !result.ok() && result.stderr.contains("(stale info)") {
         bail!(msg!("git.leaseRejected"));
@@ -1730,9 +1862,10 @@ fn profile_id_from_path(ctx: &Ctx, path: &str) -> Option<String> {
 }
 
 /// The folder as includeIf wants it: forward slashes and a trailing slash,
-/// which makes the match cover every repository below it.
+/// which makes the match cover every repository below it. Brackets are part of
+/// the name, not a glob.
 fn gitdir_pattern(folder: &str) -> String {
-    format!("{}/", folder.trim().replace('\\', "/").trim_end_matches('/'))
+    format!("{}/", folder.trim().replace('\\', "/").replace('[', "\\[").replace(']', "\\]").trim_end_matches('/'))
 }
 
 /// The global-config key for a profile's folder. Case-insensitive on Windows
@@ -1998,8 +2131,10 @@ pub async fn save_identity_profiles(ctx: &Ctx, input: &Value) -> AppResult<Ident
     for (key, value) in managed_includes(ctx).await? {
         unset_managed_include(&key, &value).await?;
     }
-    for profile in &profiles {
-        let Some(folder) = &profile.folder else { continue };
+    // Git takes the last match: a folder inside another one's comes after it.
+    let mut in_folders: Vec<(&String, &IdentityProfile)> = profiles.iter().filter_map(|p| Some((p.folder.as_ref()?, p))).collect();
+    in_folders.sort_by_key(|(folder, _)| gitdir_pattern(folder).len());
+    for (folder, profile) in in_folders {
         let key = include_if_key(folder, std::env::consts::OS);
         let file = profile_file(ctx, &profile.id).to_string_lossy().replace('\\', "/");
         check(run(&["config", "--global", "--add", &key, &file], &home(), GitOptions::env(config_env())).await?, &["config"])?;
@@ -2617,6 +2752,91 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_switch_gets_its_lfs_files_or_leaves_the_working_tree_alone() {
+        for public in [true, false] {
+            let (r, env) = remotes_with_incoming_lfs(&lfs_server(public));
+            git(&r.local, &["fetch", "-q"]);
+            git(&r.local, &["branch", "-q", "media", "origin/main"]);
+            let ready = fetch_lfs_before_checkout(&r.local, &env, "media").await;
+            assert_eq!(ready.is_ok(), public);
+            if public {
+                assert!(super::super::history::switch_branch("media", &r.local).await.unwrap().switched);
+                assert_eq!(fs::read_to_string(r.local.join("z.bin")).unwrap(), "hi lfs\n");
+            }
+            assert_eq!(git(&r.local, &["status", "--porcelain"]), "");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_saved_login_that_cannot_be_read_does_not_stop_a_switch() {
+        let r = remotes();
+        let ctx = test_ctx(&r.root);
+        crate::app_data::write_json(&ctx.user_data.join("secrets.json"), &json!({ "GitWeb/GitHub/github.com": "not a secret" })).unwrap();
+        git(&r.local, &["remote", "set-url", "origin", "https://github.com/me/r.git"]);
+        assert!(origin_auth_env(&ctx, &r.local).await.is_err());
+        git(&r.local, &["branch", "-q", "topic"]);
+        git(&r.local, &["branch", "-q", "-r", "-D", "origin/main"]);
+        git(&r.local, &["update-ref", "refs/remotes/origin/feat", "HEAD"]);
+        for (channel, name, expected) in [("git:switchBranch", "topic", "topic"), ("git:checkoutRemoteBranch", "origin/feat", "feat")] {
+            super::super::history::route(&ctx, channel, &Args(&[json!(name), json!(s(&r.local))])).await.unwrap();
+            assert_eq!(git(&r.local, &["branch", "--show-current"]), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn push_to_a_mirror_still_works() {
+        let r = remotes();
+        git(&r.local, &["config", "remote.origin.mirror", "true"]);
+        commit_file(&r.local, "m.txt", "m\n", "mine");
+        push_branch(&test_ctx(&r.root), &r.local, "main", false).await.unwrap();
+        assert_eq!(subjects(&r.remote, "main"), "mine,base");
+    }
+
+    #[tokio::test]
+    async fn push_sends_only_the_named_branch_whatever_the_remote_is_configured_to_push() {
+        for (key, value) in [("remote.origin.push", "refs/heads/*:refs/heads/*"), ("push.default", "matching")] {
+            let r = remotes();
+            git(&r.local, &["config", key, value]);
+            commit_file(&r.local, "m.txt", "m\n", "not to be sent");
+            git(&r.local, &["switch", "-q", "-c", "feat", "origin/main"]);
+            commit_file(&r.local, "x.txt", "x\n", "one");
+            push_branch(&test_ctx(&r.root), &r.local, "feat", true).await.unwrap();
+            commit_file(&r.local, "x.txt", "y\n", "two");
+            push_branch(&test_ctx(&r.root), &r.local, "feat", false).await.unwrap();
+            assert_eq!(subjects(&r.remote, "feat"), "two,one,base");
+            assert_eq!(subjects(&r.remote, "main"), "base", "{key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn push_brings_in_a_teammates_commit_from_the_remote_the_branch_tracks() {
+        let r = remotes();
+        git(&r.local, &["remote", "rename", "origin", "upstream"]);
+        git(&r.local, &["remote", "add", "origin", s(&r.remote)]);
+        let fork = r.root.0.join("fork.git");
+        git(&r.root.0, &["clone", "-q", "--bare", s(&r.remote), s(&fork)]);
+        git(&r.local, &["remote", "set-url", "origin", s(&fork)]);
+        commit_file(&r.other, "t.txt", "t\n", "teammate");
+        git(&r.other, &["push", "-q", "origin", "main"]);
+        commit_file(&r.local, "m.txt", "m\n", "mine");
+        push_branch(&test_ctx(&r.root), &r.local, "main", false).await.unwrap();
+        assert_eq!(subjects(&r.remote, "main"), "mine,teammate,base");
+        assert_eq!(subjects(&fork, "main"), "base");
+    }
+
+    #[tokio::test]
+    async fn updating_the_default_branch_brings_what_origin_has_even_without_an_upstream() {
+        let r = remotes();
+        git(&r.local, &["branch", "--unset-upstream"]);
+        commit_file(&r.other, "t.txt", "t\n", "teammate");
+        git(&r.other, &["push", "-q", "origin", "main"]);
+        git(&r.local, &["fetch", "-q", "origin"]);
+        let result = update_to_default_branch(&test_ctx(&r.root), &r.local).await.unwrap();
+        assert_eq!((result.outcome, result.commits_pulled), ("updated", 1), "{}", result.message);
+        assert_eq!(subjects(&r.local, "main"), "teammate,base");
+    }
+
+    #[tokio::test]
     async fn push_refuses_when_another_branch_was_checked_out_meanwhile() {
         let r = remotes();
         git(&r.local, &["switch", "-q", "-c", "feat"]);
@@ -2707,6 +2927,97 @@ mod tests {
         assert_eq!(updating.await.unwrap().unwrap().outcome, "updated");
         assert_eq!(git(&r.local, &["rev-parse", "feature"]), feature);
         assert_eq!(git(&r.local, &["log", "-1", "--format=%s", "main"]), "teammate work");
+    }
+
+    #[tokio::test]
+    async fn pulling_and_syncing_leave_an_ignored_file_alone() {
+        let expected: AppError = msg!("git.ignoredWouldOverwrite", ".env").into();
+        for diverged in [false, true] {
+            let r = remotes();
+            commit_file(&r.other, ".env", "KEY=example\n", "env");
+            git(&r.other, &["push", "-q"]);
+            fs::write(r.local.join(".git/info/exclude"), ".env\n").unwrap();
+            fs::write(r.local.join(".env"), "KEY=real\n").unwrap();
+            git(&r.local, &["fetch", "-q"]);
+            let ctx = test_ctx(&r.root);
+            if diverged {
+                commit_file(&r.local, "mine.txt", "x\n", "mine");
+                assert_eq!(push_branch(&ctx, &r.local, "main", false).await.unwrap_err(), expected);
+            } else {
+                assert_eq!(pull(&ctx, &r.local).await.unwrap_err(), expected);
+                assert_eq!(update_to_default_branch(&ctx, &r.local).await.unwrap_err(), expected);
+            }
+            assert_eq!(fs::read_to_string(r.local.join(".env")).unwrap(), "KEY=real\n");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sync_does_not_lose_a_file_untracked_in_a_local_commit() {
+        let r = remotes();
+        commit_file(&r.local, ".env", "KEY=real\n", "env");
+        git(&r.local, &["push", "-q", "origin", "main"]);
+        git(&r.local, &["rm", "-q", "--cached", ".env"]);
+        commit_file(&r.local, ".gitignore", ".env\n", "stop tracking");
+        git(&r.other, &["pull", "-q"]);
+        commit_file(&r.other, "t.txt", "t\n", "teammate");
+        git(&r.other, &["push", "-q"]);
+        let err = push_branch(&test_ctx(&r.root), &r.local, "main", false).await.unwrap_err();
+        assert_eq!(err, msg!("git.ignoredWouldOverwrite", ".env").into());
+        assert_eq!(fs::read_to_string(r.local.join(".env")).unwrap(), "KEY=real\n");
+    }
+
+    #[tokio::test]
+    async fn updating_the_default_branch_is_not_fooled_by_a_tag_of_its_name() {
+        let r = remotes();
+        git(&r.other, &["tag", "main"]);
+        git(&r.other, &["push", "-q", "origin", "refs/tags/main"]);
+        commit_file(&r.other, "t.txt", "t\n", "teammate");
+        git(&r.other, &["push", "-q", "origin", "refs/heads/main"]);
+        git(&r.local, &["checkout", "-q", "-b", "feature"]);
+        git(&r.local, &["fetch", "-q", "--no-tags"]);
+        let result = update_to_default_branch(&test_ctx(&r.root), &r.local).await.unwrap();
+        assert_eq!(result.outcome, "updated");
+        assert_eq!(subjects(&r.local, "refs/heads/main"), "teammate,base");
+    }
+
+    #[tokio::test]
+    async fn undoing_a_clone_empties_a_folder_that_was_empty_and_keeps_it() {
+        let dir = TempDir::new("undo-clone");
+        let target = PathBuf::from(dir.dir("site"));
+        fs::create_dir_all(target.join(".git/objects")).unwrap();
+        undo_clone(&target, Destination::InUse, &dir.0, None).await;
+        assert!(target.join(".git").exists());
+        undo_clone(&target, Destination::EmptyFolder, &dir.0, None).await;
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn one_call_measures_every_branch_like_asking_one_by_one() {
+        let r = remotes();
+        let cwd = &r.local;
+        for name in ["ahead", "odd(name)"] {
+            git(cwd, &["checkout", "-q", "-b", name, "--track", "origin/main"]);
+            commit_file(cwd, "a.txt", name, name);
+        }
+        git(cwd, &["checkout", "-q", "main"]);
+        commit_file(cwd, "b.txt", "b\n", "on main");
+        git(cwd, &["update-ref", "refs/remotes/origin/lost", "HEAD"]);
+        git(cwd, &["branch", "-q", "orphaned", "--track", "origin/lost"]);
+        git(cwd, &["update-ref", "-d", "refs/remotes/origin/lost"]);
+
+        let known = distances_from(cwd, &git(cwd, &["rev-parse", "--short", "main"])).await.unwrap();
+        for name in ["refs/heads/ahead", "refs/heads/odd(name)", "refs/heads/orphaned", "refs/remotes/origin/main"] {
+            assert_eq!(known.get(name).copied(), count_ahead_behind(cwd, name, "main").await.unwrap(), "{name}");
+        }
+        assert!(distances_from(cwd, "nothing").await.unwrap().is_empty());
+
+        let ctx = test_ctx(&r.root);
+        for (name, gone, state) in [("ahead", false, "unmerged"), ("odd(name)", false, "unmerged"), ("orphaned", true, "unmerged")] {
+            let report = get_branch_integration(&ctx, cwd, None, None).await.unwrap();
+            let listed = report.branches.into_iter().find(|b| b.name == name).unwrap();
+            assert_eq!((listed.upstream_gone, listed.state), (gone, state), "{name}");
+            assert_eq!(get_branch_delete_check(&ctx, cwd, name).await.unwrap().branch, listed);
+        }
     }
 
     #[tokio::test]
@@ -2978,12 +3289,11 @@ mod tests {
             head: String::new(),
             symref: String::new(),
             upstream: String::new(),
-            track: String::new(),
             tip: String::new(),
             date: String::new(),
             subject: String::new(),
         };
-        let state = |base: &'static str| inspect_branch(&repo.0, base, Box::leak(Box::default()), &row);
+        let state = |base: &'static str| inspect_branch(&repo.0, base, Box::leak(Box::default()), &row, false, None);
         assert_eq!(state("refs/heads/unreadable").await.unwrap().state, "unmerged");
         assert_eq!(state("refs/heads/pending").await.unwrap().state, "merged");
     }
@@ -3253,6 +3563,8 @@ mod tests {
     #[test]
     fn writes_the_include_if_condition_git_expects() {
         assert_eq!(gitdir_pattern("C:\\Github\\Acme\\"), "C:/Github/Acme/");
+        // A folder's brackets are its name, not a glob.
+        assert_eq!(gitdir_pattern("C:\\w[1]"), "C:/w\\[1\\]/");
         assert_eq!(include_if_key("C:\\Github\\Acme", "windows"), "includeIf.gitdir/i:C:/Github/Acme/.path");
         assert_eq!(include_if_key("/home/me/acme", "linux"), "includeIf.gitdir:/home/me/acme/.path");
     }
@@ -3340,6 +3652,18 @@ mod tests {
         save_identity_profiles(&t.ctx, &json!([profile("sk", None, Some(&folder), "SK2", "sk2@x.com")])).await.unwrap();
         save_identity_profiles(&t.ctx, &json!([])).await.unwrap();
         assert_eq!(t.git(&t.root.0, &["config", "--global", "--get-all", &key]), "/user/own-work.gitconfig");
+    }
+
+    #[tokio::test]
+    async fn the_innermost_folder_s_profile_wins_whichever_was_created_first() {
+        let t = Identity::new();
+        let (outer, inner) = (t.folder("base"), format!("{}/acme", t.folder("base")));
+        let repo = t.new_repo(&["base", "acme", "site"]);
+        let (outer, inner) = (profile("out", None, Some(&outer), "Out", "out@x.com"), profile("in", None, Some(&inner), "In", "in@x.com"));
+        for profiles in [json!([inner, outer]), json!([outer, inner])] {
+            save_identity_profiles(&t.ctx, &profiles).await.unwrap();
+            assert_eq!(t.git(&repo, &["config", "user.email"]), "in@x.com");
+        }
     }
 
     #[tokio::test]

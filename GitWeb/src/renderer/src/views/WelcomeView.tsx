@@ -69,6 +69,7 @@ export default function WelcomeView(): JSX.Element {
   const [check, setCheck] = useState<BaseFolderCheck | null>(null)
   // Shown only while the folder it was about is still the one chosen.
   const [folderError, setFolderError] = useState<{ folder: string; message: string } | null>(null)
+  const [savingFolder, setSavingFolder] = useState(false)
   useEffect(() => {
     if (folder === null) void window.api.baseFolder.suggest().then(setFolder)
   }, [folder])
@@ -151,7 +152,8 @@ export default function WelcomeView(): JSX.Element {
 
   async function testKey(): Promise<void> {
     const key = credentialKey(keyProvider)
-    const previous = await window.api.secrets.get(key)
+    // One that can no longer be read is as good as none.
+    const previous = await window.api.secrets.get(key).catch(() => null)
     await window.api.secrets.save(key, keyDraft.trim())
     await testAi(keyProvider, () => (previous ? window.api.secrets.save(key, previous) : window.api.secrets.delete(key)))
   }
@@ -171,6 +173,7 @@ export default function WelcomeView(): JSX.Element {
   async function next(): Promise<void> {
     if (step === 'language' && settings.language === 'system') await updateSettings({ language: locale })
     if (step === 'folder' && check && folder) {
+      setSavingFolder(true)
       try {
         if (!check.exists) await window.api.baseFolder.create(check.path)
         await updateSettings(rememberCloneBaseFolder(check.path, settings.cloneBaseFolders))
@@ -178,6 +181,8 @@ export default function WelcomeView(): JSX.Element {
       } catch (err) {
         setFolderError({ folder, message: err instanceof Error ? err.message : String(err) })
         return
+      } finally {
+        setSavingFolder(false)
       }
     }
     go(1)
@@ -425,7 +430,7 @@ export default function WelcomeView(): JSX.Element {
   }
 
   const last = step === 'done'
-  const canGoOn = step === 'folder' ? folderOk : step === 'ai' ? aiReady : true
+  const canGoOn = step === 'folder' ? folderOk && !savingFolder : step === 'ai' ? aiReady : true
 
   return (
     <div className="welcome">

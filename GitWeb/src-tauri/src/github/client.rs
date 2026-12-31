@@ -210,6 +210,24 @@ impl GitHub {
         Ok((items, url.is_some()))
     }
 
+    /// The same for a long list, whose `path` has a query already: after the
+    /// first page, three at a time. One after another, ten took over ten seconds.
+    pub async fn get_pages_in_waves<T: DeserializeOwned>(&self, path: &str, token: &str, max_pages: usize) -> ApiResult<(Vec<T>, bool)> {
+        let (mut items, mut more) = self.get_pages::<T>(path, token, 1).await?;
+        let mut rest = 2..=max_pages;
+        while more {
+            let wave: Vec<String> = rest.by_ref().take(3).map(|page| format!("{path}&page={page}")).collect();
+            if wave.is_empty() {
+                break;
+            }
+            for (page, next) in futures_util::future::try_join_all(wave.iter().map(|page| self.get_pages::<T>(page, token, 1))).await? {
+                more = next;
+                items.extend(page);
+            }
+        }
+        Ok((items, more))
+    }
+
     /// The whole list. Past `max_pages` it is an error instead of a list
     /// cut short without saying so.
     pub async fn get_all<T: DeserializeOwned>(&self, path: impl AsRef<str>, token: &str, max_pages: usize) -> ApiResult<Vec<T>> {

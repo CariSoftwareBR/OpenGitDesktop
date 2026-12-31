@@ -9,6 +9,7 @@ import { useFocusTrap } from '../lib/useFocusTrap'
 import { useT } from '../lib/i18n'
 import { basename } from '../lib/path'
 import { useRepoStore } from '../store/repoStore'
+import { usePullRequestStore } from '../store/pullRequestStore'
 import { useGithubAuthStore } from '../store/githubAuthStore'
 import { useAppSettingsStore } from '../store/appSettingsStore'
 import { DEFAULT_APP_SETTINGS } from '../../../shared/settings'
@@ -143,6 +144,8 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
       description,
       private: isPrivate
     })
+    // After a failure too: origin may already exist.
+    void usePullRequestStore.getState().detectNewRemote()
     setPublishing(false)
     if (published) {
       setResult(published)

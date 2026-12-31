@@ -1,8 +1,14 @@
-import { useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, CloudOff, GitBranch, GitCommitHorizontal, Laptop } from 'lucide-react'
-import type { BranchOverview, ChurnPoint, CommitSummary, FileHotspot } from '../../../shared/git'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, Check, CloudOff, GitBranch, Laptop, Tag } from 'lucide-react'
+import type { BranchOverview, ChurnPoint, CommitSummary, CommitSummaryWithStats, FileHotspot, TagInfo } from '../../../shared/git'
 import { useFormatters, useLocale, useT } from '../lib/i18n'
 import { relativeTime } from '../lib/relativeTime'
+import AuthorBadge from './AuthorBadge'
+import CommitSkyline, { type SkylineDay } from './CommitSkyline'
+import CountUp from './CountUp'
+import HoverGlass from './HoverGlass'
+import HoverTip from './HoverTip'
+import { PlusMinus } from './ToolVisualCard'
 
 /**
  * The Dashboard's second act: what the code itself did (volume, hotspots),
@@ -44,18 +50,6 @@ function useCompact(): (n: number) => string {
   }, [locale])
 }
 
-function HoverTip({ x, y, children }: { x: number; y: number; children: React.ReactNode }): JSX.Element {
-  return (
-    <div
-      role="presentation"
-      className="pointer-events-none absolute z-20 min-w-28 -translate-x-1/2 -translate-y-full rounded-md border border-default-border bg-coal-raised px-2.5 py-1.5 text-caption shadow-floating"
-      style={{ left: x, top: y - 8 }}
-    >
-      {children}
-    </div>
-  )
-}
-
 /* ── Code volume ───────────────────────────────────────────────────────── */
 
 export function ChurnChart({ points, bins }: { points: ChurnPoint[]; bins: PeriodBin[] }): JSX.Element {
@@ -83,25 +77,28 @@ export function ChurnChart({ points, bins }: { points: ChurnPoint[]; bins: Perio
   }, [points, bins])
 
   const totals = series.reduce((acc, s) => ({ additions: acc.additions + s.additions, deletions: acc.deletions + s.deletions }), { additions: 0, deletions: 0 })
-  const max = Math.max(1, ...series.map((s) => Math.max(s.additions, s.deletions)))
+  // One import of thousands of lines would press every other bar flat: it is
+  // cut short, marked as cut, and says its number.
+  const [first = 0, second = 0] = series.map((s) => Math.max(s.additions, s.deletions)).sort((a, b) => b - a)
+  const max = Math.max(1, second > 0 && first > second * 4 ? second * 1.5 : first)
   const n = Math.max(1, series.length)
   const barGap = n > 40 ? 1 : 2
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
         <p className="flex items-baseline gap-1.5">
-          <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-diff-add-ink tabular-nums">+{compact(totals.additions)}</span>
+          <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-diff-add-ink tabular-nums">+<CountUp value={totals.additions} format={compact} /></span>
           <span className="text-caption text-tertiary-text">{t.linesAdded}</span>
         </p>
         <p className="flex items-baseline gap-1.5">
-          <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-danger-red tabular-nums">−{compact(totals.deletions)}</span>
+          <span className="text-[28px] font-semibold leading-none tracking-[-0.02em] text-danger-red tabular-nums">−<CountUp value={totals.deletions} format={compact} /></span>
           <span className="text-caption text-tertiary-text">{t.linesRemoved}</span>
         </p>
       </div>
 
-      <div ref={wrapRef} className="relative" onPointerLeave={() => setActive(null)} role="img" aria-label={t.churnAria}>
-        <div className="churn-chart flex h-44 items-stretch" style={{ gap: barGap }}>
+      <div ref={wrapRef} className="relative flex flex-1 flex-col" onPointerLeave={() => setActive(null)} role="img" aria-label={t.churnAria}>
+        <div className="churn-chart flex min-h-44 flex-1 items-stretch" style={{ gap: barGap }}>
           {series.map((s, i) => (
             <div
               key={bins[i]?.start ?? i}
@@ -111,18 +108,20 @@ export function ChurnChart({ points, bins }: { points: ChurnPoint[]; bins: Perio
                 setWrapWidth(wrapRef.current?.clientWidth ?? 0)
               }}
             >
-              <div className="flex flex-1 items-end">
+              <div className="relative flex flex-1 items-end">
                 <span
-                  className="churn-bar is-add w-full"
-                  style={{ height: `${(s.additions / max) * 100}%`, animationDelay: `${Math.min(i, 40) * 12}ms` }}
+                  className={`churn-bar is-add w-full ${s.additions > max ? 'is-cut' : ''}`}
+                  style={{ height: `${Math.min(1, s.additions / max) * 100}%`, animationDelay: `${Math.min(i, 52) * 18}ms` }}
                 />
+                {s.additions > max && <span className={`churn-cut-label is-add ${i > n / 2 ? 'is-left' : ''}`}>{compact(s.additions)}</span>}
               </div>
               <span className="churn-axis" />
-              <div className="flex flex-1 items-start">
+              <div className="relative flex flex-1 items-start">
                 <span
-                  className="churn-bar is-del w-full"
-                  style={{ height: `${(s.deletions / max) * 100}%`, animationDelay: `${Math.min(i, 40) * 12}ms` }}
+                  className={`churn-bar is-del w-full ${s.deletions > max ? 'is-cut' : ''}`}
+                  style={{ height: `${Math.min(1, s.deletions / max) * 100}%`, animationDelay: `${Math.min(i, 52) * 18}ms` }}
                 />
+                {s.deletions > max && <span className={`churn-cut-label is-del ${i > n / 2 ? 'is-left' : ''}`}>{compact(s.deletions)}</span>}
               </div>
             </div>
           ))}
@@ -193,8 +192,6 @@ const CAL_WEEKS = 53
 export function ContributionCalendar({ commits, now }: { commits: CommitSummary[]; now: number }): JSX.Element {
   const t = useT().dashboard
   const fmt = useFormatters()
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const [hover, setHover] = useState<{ ts: number; count: number; x: number; y: number } | null>(null)
 
   const { weeks, max, monthMarks } = useMemo(() => {
     const counts = new Map<string, number>()
@@ -206,12 +203,12 @@ export function ContributionCalendar({ commits, now }: { commits: CommitSummary[
     const today = startOfDay(now)
     const mondayOffset = (new Date(today).getDay() + 6) % 7
     const firstMonday = addDays(today, -mondayOffset - (CAL_WEEKS - 1) * 7)
-    const weeks: { ts: number; count: number; future: boolean }[][] = []
+    const weeks: SkylineDay[][] = []
     const monthMarks: { week: number; month: number }[] = []
     let lastMonth = -1
     let max = 0
     for (let w = 0; w < CAL_WEEKS; w++) {
-      const column: { ts: number; count: number; future: boolean }[] = []
+      const column: SkylineDay[] = []
       for (let d = 0; d < 7; d++) {
         const ts = addDays(firstMonday, w * 7 + d)
         const count = counts.get(dayKey(ts)) ?? 0
@@ -228,44 +225,26 @@ export function ContributionCalendar({ commits, now }: { commits: CommitSummary[
     return { weeks, max, monthMarks }
   }, [commits, now])
 
-  const level = (count: number): number => (count === 0 || max === 0 ? 0 : Math.min(5, Math.max(1, Math.ceil((count / max) * 5))))
+  const months = useMemo(() => monthMarks.map((mark) => ({ week: mark.week, text: t.months[mark.month] })), [monthMarks, t])
+  const weekdays = useMemo(() => CAL_ROWS.map((weekday, row) => (row % 2 === 0 ? t.weekdays[weekday] : '')), [t])
+  const level = useCallback((count: number): number => (count === 0 || max === 0 ? 0 : Math.min(5, Math.max(1, Math.ceil((count / max) * 5)))), [max])
   const fill = (lvl: number): string => (lvl === 0 ? 'var(--color-coal-raised)' : `var(--viz-seq-${lvl})`)
+  const describe = ({ ts, count }: SkylineDay): [string, string] => {
+    const date = new Date(ts)
+    return [`${fmt.number(count)} ${t.commitCount(count)}`, `${t.weekdaysLong[date.getDay()]}, ${t.day(date.getDate(), t.months[date.getMonth()])}`]
+  }
 
   return (
-    <div ref={wrapRef} className="relative" onPointerLeave={() => setHover(null)}>
-      <div className="grid gap-[3px]" style={{ gridTemplateColumns: `28px repeat(${CAL_WEEKS}, minmax(0, 1fr))` }}>
-        <span />
-        {weeks.map((_, w) => {
-          const mark = monthMarks.find((m) => m.week === w)
-          return (
-            <span key={w} className="h-4 overflow-visible whitespace-nowrap text-meta text-tertiary-text">
-              {mark ? t.months[mark.month] : ''}
-            </span>
-          )
-        })}
-        {CAL_ROWS.map((weekday, row) => (
-          <div key={weekday} className="contents">
-            <span className="flex items-center text-meta text-tertiary-text">{row % 2 === 0 ? t.weekdays[weekday] : ''}</span>
-            {weeks.map((column, w) => {
-              const cell = column[row]
-              if (cell.future) return <span key={w} className="aspect-square" />
-              return (
-                <span
-                  key={w}
-                  className="aspect-square rounded-[2px] transition-transform duration-150 hover:scale-125"
-                  style={{ backgroundColor: fill(level(cell.count)) }}
-                  onPointerEnter={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect()
-                    const box = wrapRef.current?.getBoundingClientRect()
-                    if (!box) return
-                    setHover({ ts: cell.ts, count: cell.count, x: rect.left - box.left + rect.width / 2, y: rect.top - box.top })
-                  }}
-                />
-              )
-            })}
-          </div>
-        ))}
-      </div>
+    <div>
+      <CommitSkyline
+        weeks={weeks}
+        max={max}
+        level={level}
+        months={months}
+        weekdays={weekdays}
+        label={t.calendarTitle}
+        describe={describe}
+      />
       <div className="mt-3 flex items-center justify-end gap-1.5 text-meta text-tertiary-text" aria-hidden>
         {t.less}
         {[0, 1, 2, 3, 4, 5].map((lvl) => (
@@ -273,16 +252,6 @@ export function ContributionCalendar({ commits, now }: { commits: CommitSummary[
         ))}
         {t.more}
       </div>
-      {hover && (
-        <HoverTip x={hover.x} y={hover.y}>
-          <p className="font-semibold tabular-nums text-primary-text">
-            {fmt.number(hover.count)} {t.commitCount(hover.count)}
-          </p>
-          <p className="text-tertiary-text">
-            {t.weekdaysLong[new Date(hover.ts).getDay()]}, {t.day(new Date(hover.ts).getDate(), t.months[new Date(hover.ts).getMonth()])}
-          </p>
-        </HoverTip>
-      )}
     </div>
   )
 }
@@ -352,13 +321,24 @@ export function BranchList({ branches, now }: { branches: BranchOverview[]; now:
 
 /* ── Recent commits ────────────────────────────────────────────────────── */
 
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  return ((parts[0][0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase()
-}
+export const RECENT_COMMITS = 7
 
-export function RecentCommits({ commits, now, onOpen }: { commits: CommitSummary[]; now: number; onOpen: (hash: string) => void }): JSX.Element {
+export function RecentCommits({
+  commits,
+  sizes,
+  tags,
+  photoOf,
+  now,
+  onOpen
+}: {
+  commits: CommitSummary[]
+  /** Lines changed, for the commits already measured. */
+  sizes: CommitSummaryWithStats[]
+  tags: TagInfo[]
+  photoOf: (email: string) => string | undefined
+  now: number
+  onOpen: (hash: string) => void
+}): JSX.Element {
   const locale = useLocale()
   const authors = useMemo(() => {
     const order = new Map<string, number>()
@@ -368,32 +348,38 @@ export function RecentCommits({ commits, now, onOpen }: { commits: CommitSummary
     }
     return order
   }, [commits])
+  const max = Math.max(1, ...sizes.map((c) => c.additions + c.deletions))
   return (
-    <ol className="relative flex flex-col">
+    <ol className="recent-list">
+      <HoverGlass />
       <span className="recent-spine" aria-hidden />
-      {commits.slice(0, 7).map((c) => {
-        const slot = (authors.get((c.authorEmail || c.authorName).toLowerCase()) ?? 0) % 8
+      {commits.slice(0, RECENT_COMMITS).map((c, i) => {
+        const size = sizes.find((s) => s.hash === c.hash)
         return (
-          <li key={c.hash}>
-            <button type="button" onClick={() => onOpen(c.hash)} className="recent-row flex w-full min-w-0 items-center gap-3 rounded-sm py-2 pr-2 text-left">
-              <span
-                className="relative z-[1] grid size-7 shrink-0 place-items-center rounded-full text-meta font-semibold"
-                style={{ backgroundColor: `var(--viz-${slot + 1})`, color: `var(--viz-${slot + 1}-ink)` }}
-                aria-hidden
-              >
-                {initials(c.authorName)}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                <span className="truncate text-body text-primary-text" title={c.summary}>
-                  {c.summary}
+          <li key={c.hash} className="recent-item" style={{ '--order': i } as React.CSSProperties}>
+            <button type="button" onClick={() => onOpen(c.hash)} data-glass className="recent-row">
+              <AuthorBadge name={c.authorName} slot={authors.get((c.authorEmail || c.authorName).toLowerCase()) ?? 0} photo={photoOf(c.authorEmail)} />
+              <span className="flex min-w-0 flex-1 flex-col gap-1 leading-tight">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className={`truncate text-body text-primary-text ${i === 0 ? 'font-semibold' : ''}`} title={c.summary}>
+                    {c.summary}
+                  </span>
+                  {tags
+                    .filter((tag) => tag.target === c.hash)
+                    .slice(0, 1)
+                    .map((tag) => (
+                      <span key={tag.name} className="insight-chip is-green">
+                        <Tag size={11} aria-hidden /> {tag.name}
+                      </span>
+                    ))}
                 </span>
-                <span className="mt-0.5 truncate text-caption text-tertiary-text">
-                  {c.authorName} · {relativeTime(locale, c.date, now)}
+                <span className="flex min-w-0 items-center gap-3 text-caption text-tertiary-text">
+                  <span className="min-w-0 flex-1 truncate">
+                    {c.authorName} · {relativeTime(locale, c.date, now)} · <span className="font-mono text-meta">{c.shortHash}</span>
+                  </span>
+                  {/* A merge brings no lines of its own. */}
+                  {size && size.files > 0 && <PlusMinus additions={size.additions} deletions={size.deletions} max={max} />}
                 </span>
-              </span>
-              <span className="flex shrink-0 items-center gap-1 font-mono text-meta text-tertiary-text">
-                <GitCommitHorizontal size={12} aria-hidden />
-                {c.shortHash}
               </span>
             </button>
           </li>

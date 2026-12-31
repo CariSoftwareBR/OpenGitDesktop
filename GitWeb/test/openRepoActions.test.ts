@@ -150,6 +150,15 @@ describe('a pull request on screen', () => {
     expect(prs().error).toContain('#1')
   })
 
+  it('is not merged into another base than the one on screen', async () => {
+    github.getPullRequest = vi.fn(async () => pr({ baseRef: 'release' }))
+    show(pr())
+    await prs().merge('merge')
+    expect(github.mergePullRequest).toBeUndefined()
+    expect(prs().error).toContain('release')
+    expect(prs().detail?.pr.baseRef).toBe('release')
+  })
+
   it('reads the files again when the list was behind, and can then be reviewed', async () => {
     github.getPullRequest = vi.fn(async () => pr({ headSha: 'sha2', mergeable: true }))
     github.listPullRequestFiles = vi.fn(async () => [{ filename: 'new' }]).mockResolvedValueOnce([{ filename: 'old' }])
@@ -178,6 +187,108 @@ describe('a pull request on screen', () => {
     // Published, whatever happens to the list read afterwards: sent again it would be there twice.
     github.listPullRequestComments = vi.fn(async () => Promise.reject(new Error('offline')))
     expect(await prs().addComment('long text')).toBe(true)
+  })
+})
+
+describe('the GitHub session of the open repository', () => {
+  it('is asked for again when it could not be read, and only then', async () => {
+    github.getSession = vi.fn(async () => Promise.reject(new Error('offline')))
+    await prs().detectRemote()
+    // Still offline: the error the user closed does not come back at each focus of the window.
+    prs().clearError()
+    await Promise.all([prs().retrySession(), prs().retrySession()])
+    expect(github.getSession).toHaveBeenCalledTimes(2)
+    expect(prs()).toMatchObject({ error: null, remote: { repo: 'r' } })
+    github.getSession = vi.fn(async () => ({ login: 'me' }))
+    await prs().retrySession()
+    expect(prs().user?.login).toBe('me')
+    expect(prs().error).toBeNull()
+    // Signed out is an answer, not a failure.
+    github.getSession = vi.fn(async () => null)
+    await prs().detectRemote()
+    await prs().retrySession()
+    expect(github.getSession).toHaveBeenCalledOnce()
+  })
+
+  it('is found once the repository is published, without touching one already there', async () => {
+    git.remoteUrl = vi.fn(async () => null)
+    await prs().detectRemote()
+    expect(prs().remote).toBeNull()
+    git.remoteUrl = vi.fn(async () => 'https://github.com/me/r.git')
+    await prs().detectNewRemote()
+    expect(prs().remote?.repo).toBe('r')
+    await prs().detectNewRemote()
+    expect(git.remoteUrl).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a stash that stopped on conflicts', () => {
+  it('shows the conflicted files at once', async () => {
+    const conflicted = { path: 'a.txt', index: 'U', worktree: 'U' }
+    git.status = vi.fn(async () => status('a-main', { entries: [conflicted] }))
+    for (const [name, run] of [['stashPop', () => repo().popStash('stash@{0}')], ['stashApply', () => repo().applyStash('stash@{0}')]] as const) {
+      useRepoStore.setState({ status: status('a-main'), error: null })
+      git[name] = vi.fn(async () => Promise.reject(new Error('CONFLICT (content)')))
+      await run()
+      expect(repo().status?.entries).toEqual([conflicted])
+      expect(repo().error).toContain('CONFLICT')
+    }
+  })
+})
+
+describe('a diff', () => {
+  const added = 'diff --git a/n.txt b/n.txt\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+x\n'
+
+  it('of a file git only knows by name goes to the Trash when its hunk is discarded', async () => {
+    git.diff = vi.fn(async () => added)
+    await repo().applyHunk('n.txt', 0, 'discard')
+    expect(git.applyPatch).toBeUndefined()
+    expect(git.discard).toHaveBeenCalledWith(['n.txt'], '/A')
+    await repo().applyHunk('n.txt', 0, 'stage')
+    expect(git.applyPatch).toHaveBeenCalledOnce()
+  })
+
+  it('follows the file on disk while it is open, but never under a conflict or a hunk being applied', async () => {
+    const partly = { entries: [{ path: 'a.txt', index: 'M', worktree: 'M' }] }
+    git.status = vi.fn(async () => status('a-main', partly))
+    git.diff = vi.fn(async () => 'v1')
+    useRepoStore.setState({ status: status('a-main', partly) })
+    await repo().selectFile('a.txt', true)
+    expect(repo().diffText).toBe('v1')
+    git.diff.mockImplementation(async () => 'v2')
+    await repo().refreshStatus()
+    await vi.waitFor(() => expect(repo().diffText).toBe('v2'))
+    expect(git.diff).toHaveBeenLastCalledWith('a.txt', '/A', true)
+
+    git.diff.mockClear()
+    useRepoStore.setState({ isHunkBusy: true })
+    await repo().refreshStatus()
+    useRepoStore.setState({ isHunkBusy: false, selectedFile: { path: 'a.txt', staged: false, conflicted: true } })
+    await repo().refreshStatus()
+    expect(git.diff).not.toHaveBeenCalled()
+
+    // Another file clicked while the quiet read was on its way.
+    useRepoStore.setState({ selectedFile: { path: 'a.txt', staged: true, conflicted: false } })
+    let answer: (text: string) => void = () => undefined
+    git.diff.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    await repo().refreshStatus()
+    git.diff.mockImplementation(async () => 'other')
+    await repo().selectFile('b.txt', false)
+    answer('late')
+    await Promise.resolve()
+    expect(repo().diffText).toBe('other')
+  })
+
+  it('too large to lay out is said to be, not loaded', async () => {
+    git.diff = vi.fn(async () => added + '+x\n'.repeat(4_000_000))
+    const listed = { entries: [{ path: 'n.txt', index: ' ', worktree: 'M' }] }
+    git.status = vi.fn(async () => status('a-main', listed))
+    useRepoStore.setState({ status: status('a-main', listed) })
+    await repo().selectFile('n.txt', false)
+    expect(repo().diffText.length).toBeLessThan(200)
+    // Nor read again at each poll.
+    await repo().refreshStatus()
+    expect(git.diff).toHaveBeenCalledOnce()
   })
 })
 
@@ -262,6 +373,11 @@ describe('Markdown', () => {
     expect(html(false)).toContain('href="https://evil.example/?q=secret"')
   })
 
+  it('links only to whole addresses: a relative one would open the app itself in the browser', () => {
+    expect(html(false, '[a](src/a.ts) [b](#notes) [c](//evil.example)')).not.toContain('href=')
+    expect(html(false, '[a](https://example.com/x)')).toContain('href="https://example.com/x"')
+  })
+
   it('waits for a click to load an image of another site', () => {
     expect(html(true)).not.toMatch(/<img|<source/)
     expect(html(true).match(/<button/g)).toHaveLength(2)
@@ -277,5 +393,45 @@ describe('Markdown', () => {
     expect(html(true, `![a](${own})`)).toContain(`<img src="${own}"`)
     expect(html(true, `<picture><source srcset="${raw} 2x"><img src="${own}"></picture>`)).toMatch(/<source.*<img/)
     expect(html(true, `<picture><source srcset="${raw} 1x, https://evil.example/3 2x"><img src="${own}"></picture>`)).not.toMatch(/<source/)
+  })
+})
+
+describe('what the screen says after git', () => {
+  it('shows the branch git is on when a hook fails after the switch', async () => {
+    git.switchBranch = vi.fn(async () => Promise.reject(new Error('hook falhou')))
+    git.status = vi.fn(async () => status('feat'))
+    git.branches = vi.fn(async () => [{ name: 'feat', isCurrent: true }])
+    expect(await repo().switchBranch('feat')).toBe(false)
+    expect(repo()).toMatchObject({ error: 'hook falhou', status: { branch: 'feat' }, branches: [{ name: 'feat' }] })
+  })
+
+  it('names the commits left on no branch by a switch', async () => {
+    git.switchBranch = vi.fn(async () => ({ switched: true, leftBehind: '1a2b3c4' }))
+    expect(await repo().switchBranch('feat')).toBe(true)
+    expect(repo().error).toContain('1a2b3c4')
+  })
+
+  it('says a sync left conflicts from the changes put aside', async () => {
+    git.push = vi.fn(async () => undefined)
+    git.status = vi.fn(async () => status('a-main', { entries: [{ path: 'a.txt', index: 'U', worktree: 'U' }] }))
+    useRepoStore.setState({ status: status('a-main', { ahead: 1, behind: 1 }) })
+    await repo().sync()
+    expect(repo().error).toBe(allTranslations((messages) => messages.stores.pullConflicts)[0])
+  })
+
+  it('marks a conflict resolved in another program without writing the file', async () => {
+    fs.readRepoFile = vi.fn(async () => 'a\uFFFDo')
+    fs.writeRepoFile = vi.fn()
+    git.stage = vi.fn(async () => undefined)
+    await repo().resolveConflict('latin1.txt', 'a\uFFFDo', 'a\uFFFDo')
+    expect(fs.writeRepoFile).not.toHaveBeenCalled()
+    expect(git.stage).toHaveBeenCalledWith(['latin1.txt'], '/A')
+    expect(repo().error).toBeNull()
+  })
+
+  it('closes the file timeline when another view opens', () => {
+    useRepoStore.setState({ fileInsight: { path: 'a.txt', nonce: 1 } })
+    repo().setView('stash')
+    expect(repo().fileInsight).toBeNull()
   })
 })

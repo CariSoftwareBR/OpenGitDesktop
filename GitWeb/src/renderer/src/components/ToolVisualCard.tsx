@@ -58,7 +58,7 @@ function Avatar({ name, size = 22 }: { name: string; size?: number }): JSX.Eleme
 }
 
 /** "+12 −3" with a two-tone bar scaled against the largest change in the set. */
-function PlusMinus({ additions, deletions, max }: { additions: number; deletions: number; max: number }): JSX.Element {
+export function PlusMinus({ additions, deletions, max }: { additions: number; deletions: number; max: number }): JSX.Element {
   const total = additions + deletions
   const scale = max > 0 ? Math.max(0.08, Math.min(1, total / max)) : 0
   return (

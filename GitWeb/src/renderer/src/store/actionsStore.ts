@@ -351,6 +351,8 @@ export const useActionsStore = create<ActionsStoreState>((set, get) => {
         (where) => window.api.github.dispatchWorkflow(where.host, where.owner, where.repo, workflow.id, ref, inputs),
         getT().actions.dispatched(workflow.name, ref),
         async () => {
+          // A workflow is being edited: moving to the runs would throw its text away.
+          if (useRepoStore.getState().leaveViewGuard) return get().load(true)
           // The list on screen belongs to the filter and page left behind: it goes, and so does any answer for it still on its way.
           runsGeneration++
           set({ mode: 'runs', filter: 'all', branchOnly: false, page: 1, runs: [], total: 0, isLoading: true, loadError: null, ...NO_SELECTION })

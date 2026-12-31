@@ -110,7 +110,8 @@ export type RebaseAction = RebaseStep['action']
  * (`worktreePath`).
  */
 export type SwitchBranchResult =
-  | { switched: true }
+  /** `leftBehind`: the last commit made on no branch, which nothing points to any more. */
+  | { switched: true; leftBehind?: string }
   | { switched: false; blockingFiles: string[] }
   | { switched: false; worktreePath: string }
 

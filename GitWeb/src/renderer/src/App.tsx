@@ -203,6 +203,7 @@ function App(): JSX.Element {
 
     const STATUS_POLL_MS = 8000
     let pollId: ReturnType<typeof setInterval> | null = null
+    let reading = 0
 
     function refreshFromDisk(): void {
       const { currentRepoPath: path, isBusy, refreshStatus } = useRepoStore.getState()
@@ -210,12 +211,18 @@ function App(): JSX.Element {
       // Skip background polls while the document is hidden — focus handler
       // refreshes immediately when the window returns.
       if (document.visibilityState !== 'visible') return
-      void refreshStatus()
+      reading++
+      void refreshStatus().finally(() => reading--)
+    }
+
+    // A status slower than the interval must not pile up on the previous one.
+    function poll(): void {
+      if (reading === 0) refreshFromDisk()
     }
 
     function startPolling(): void {
       if (pollId !== null) return
-      pollId = setInterval(refreshFromDisk, STATUS_POLL_MS)
+      pollId = setInterval(poll, STATUS_POLL_MS)
     }
 
     function stopPolling(): void {
@@ -226,6 +233,7 @@ function App(): JSX.Element {
 
     function onFocus(): void {
       refreshFromDisk()
+      void usePullRequestStore.getState().retrySession()
       startPolling()
     }
 

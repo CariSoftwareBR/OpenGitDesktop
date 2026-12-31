@@ -34,7 +34,7 @@ import { groupChatMessages, type ChatRenderItem } from '../lib/ai/chatGrouping'
 import { captureDust, prefersReducedMotion } from '../lib/disintegrate'
 import { flyGitin } from '../lib/gitinFlight'
 import { isEmptyInvestigationMarkdown } from '../lib/ai/commitInvestigation'
-import type { ToolPreview, ToolSeverity } from '../lib/ai/tools'
+import { revealHidden, type ToolPreview, type ToolSeverity } from '../lib/ai/tools'
 import { openAiSettings } from '../lib/openAiSettings'
 import { useAiUi } from '../lib/useAiUi'
 import { useT } from '../lib/i18n'
@@ -119,13 +119,14 @@ function TextResultToggle({ text }: { text: string }): JSX.Element | null {
   )
 }
 
-function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall: import('../store/aiStore').UiToolCall }): JSX.Element {
+export function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall: import('../store/aiStore').UiToolCall }): JSX.Element {
   const ui = useAiUi()
   const toolText = useT().tools
   const approveToolCall = useAiStore((s) => s.approveToolCall)
   const cancelToolCall = useAiStore((s) => s.cancelToolCall)
   const retryToolCall = useAiStore((s) => s.retryToolCall)
-  const severity = uiCall.preview.severity ?? 'read'
+  const preview = useMemo(() => revealHidden(uiCall.preview), [uiCall.preview])
+  const severity = preview.severity ?? 'read'
   const borderColor = severityStyles(severity, uiCall.status)
   const approveClass =
     severity === 'danger' ? 'btn-danger h-8 px-3' : severity === 'write' ? 'btn-primary h-8 px-3' : 'btn-secondary h-8 px-3'
@@ -165,34 +166,37 @@ function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall: import
         {uiCall.status === 'pending' && severity === 'danger' && (
           <AlertTriangle size={13} className="mt-[3px] shrink-0 text-danger-red" aria-hidden />
         )}
-        <span className="min-w-0 [overflow-wrap:anywhere]">{uiCall.preview.headline}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{preview.headline}</span>
       </div>
       {/* Above the fields: a failed check has to be read before the long content below it. */}
-      {uiCall.preview.problems && uiCall.preview.problems.length > 0 && uiCall.status === 'pending' && (
+      {preview.problems && preview.problems.length > 0 && uiCall.status === 'pending' && (
         <div className="mt-2.5 rounded-md border border-danger-red/30 bg-danger-red-soft px-2.5 py-2 text-caption text-danger-red" role="alert">
           <div className="flex items-start gap-1.5 font-medium">
             <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden />
             <span>{toolText.resolveProblemsTitle}</span>
           </div>
           <ul className="mt-1 list-disc pl-6 [overflow-wrap:anywhere]">
-            {uiCall.preview.problems.map((problem) => (
+            {preview.problems.map((problem) => (
               <li key={problem}>{problem}</li>
             ))}
           </ul>
         </div>
       )}
       {/* The approval's picture (what moves where) leads; the fields back it up. */}
-      {uiCall.preview.visual && uiCall.status !== 'completed' && (
+      {preview.visual && uiCall.status !== 'completed' && (
         <div className="mt-2.5">
-          <ToolVisualCard visual={uiCall.preview.visual} />
+          <ToolVisualCard visual={preview.visual} />
         </div>
       )}
-      {groupPreviewFields(uiCall.preview.fields).map((group, index) =>
+      {groupPreviewFields(preview.fields).map((group, index) =>
         group.block ? (
           <div key={group.field.label} className="mt-2.5 text-caption">
             <div className="mb-1 text-secondary-text">{group.field.label}</div>
             <div className="min-w-0 overflow-x-auto rounded-md border border-default-border bg-midnight-base px-2.5 py-2 text-body text-primary-text">
-              <Markdown text={group.field.value} />
+              {/* As written, not rendered: a comment or a link's address in Markdown would go out unseen. */}
+              <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {/^```(?:sh)?\n([\s\S]*)\n```$/.exec(group.field.value)?.[1] ?? group.field.value}
+              </pre>
             </div>
           </div>
         ) : (
@@ -208,7 +212,7 @@ function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall: import
           </dl>
         )
       )}
-      {uiCall.preview.warning && (
+      {preview.warning && (
         <div
           className={`mt-2 flex items-start gap-1.5 text-caption ${
             severity === 'danger' ? 'text-danger-red' : 'text-attention-orange'
@@ -216,7 +220,7 @@ function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall: import
           role="status"
         >
           <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{uiCall.preview.warning}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{preview.warning}</span>
         </div>
       )}
 

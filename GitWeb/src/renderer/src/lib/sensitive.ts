@@ -96,8 +96,8 @@ export async function stagedFindings(repoPath: string): Promise<SensitiveFinding
  * Content about to go to the AI with a known path but no diff header (a new
  * file's raw text): a name-flagged file (.env, key…) is replaced whole by the
  * placeholder while the check is on. Token lines elsewhere are masked by the
- * main process on every request.
+ * main process on every request. `oldPath`: the name it had, in a diff that renames it.
  */
-export function withheldForAi(path: string, content: string): string {
-  return sensitiveCheckOn() && sensitiveFileKind(path) ? getT().main.ai.sensitiveOmitted : content
+export function withheldForAi(path: string, content: string, oldPath?: string): string {
+  return sensitiveCheckOn() && (sensitiveFileKind(path) || (oldPath && sensitiveFileKind(oldPath))) ? getT().main.ai.sensitiveOmitted : content
 }

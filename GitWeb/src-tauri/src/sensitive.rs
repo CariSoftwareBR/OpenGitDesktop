@@ -37,7 +37,7 @@ fn regex(pattern: &str) -> Regex {
 }
 
 // Templates meant to be committed: they document the variables, not the values.
-static ENV_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^\.env\.(example|sample|template|dist|defaults)$"));
+static ENV_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)^\.env(\.[^.]+)*\.(example|sample|template|dist|defaults)$"));
 
 type NameRule = (&'static str, fn(&str, &str) -> bool);
 
@@ -104,9 +104,9 @@ static VALUE_RULES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
         // name assigned a quoted literal with no spaces.
         regex(r#"(?i)(?:pass(?:word|wd)?|secret|api[_-]?key|access[_-]?key|token|private[_-]?key)["']?\s*[:=]\s*["'`]([^"'`\s]{12,})["'`]"#),
         // `DATABASE_PASSWORD=…`, `export API_TOKEN=…`: the unquoted .env /
-        // shell form, the whole line (a diff marker allowed), so code like
-        // `x = y` is not it.
-        regex(r#"^[+ -]?\s*(?:export\s+)?[A-Z0-9_]*(?:PASS(?:WORD|WD)?|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*=([^\s"'`()]{8,})\s*$"#),
+        // shell form, the whole line (a diff marker allowed, two in a
+        // conflict), so code like `x = y` is not it.
+        regex(r#"^[+ -]{0,2}\s*(?:export\s+)?[A-Z0-9_]*(?:PASS(?:WORD|WD)?|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*=([^\s"'`()]{8,})\s*$"#),
         regex(r"(?i)(?-u:\b)Bearer\s+([A-Za-z0-9._~+/-]{16,}=*)"),
     ]
 });
@@ -286,6 +286,8 @@ pub fn finding_paths(findings: &[SensitiveFinding]) -> Vec<String> {
 pub fn redact_sensitive_text(text: &str, placeholder: &str) -> (String, usize) {
     static DIFF_TARGET: LazyLock<Regex> = LazyLock::new(|| regex(r#"^diff --git (?:"?a/.*?"?) "?b/(.+?)"?$"#));
     static INDENT: LazyLock<Regex> = LazyLock::new(|| regex(r"^[+\- ]?\s*"));
+    // A line of a key's body, bare or in a string of code.
+    static KEY_BODY: LazyLock<Regex> = LazyLock::new(|| regex(r#"^(?:\s*[0-9]+ \| )?[+\- ]*["'`]?([A-Za-z0-9+/=]{4,})(?:\\n)?["'`]?[\s,;+\\]*$"#));
     // After the ranges git repeats an earlier line of the file, whatever it holds.
     static HUNK_HEADING: LazyLock<Regex> = LazyLock::new(|| regex(r"^(@@+ [-+0-9, ]+ @@+)(.*)$"));
     // `12 | ` in front of each line, as the assistant's read tools show a file.
@@ -340,6 +342,21 @@ pub fn redact_sensitive_text(text: &str, placeholder: &str) -> (String, usize) {
             if !last_was_placeholder {
                 out.push(format!("{marker}{placeholder}"));
             }
+            last_was_placeholder = true;
+            continue;
+        }
+        // Text that starts inside a key (the context lines of a diff) has only
+        // its end: the body is what comes right before.
+        if PRIVATE_KEY_FOOTER.is_match(line) && !PRIVATE_KEY_HEADER.is_match(line) {
+            let is_body = |line: &String| {
+                KEY_BODY.captures(line).is_some_and(|c| c[1].contains(|c: char| c.is_ascii_uppercase() || c == '='))
+            };
+            while out.last().is_some_and(is_body) {
+                out.pop();
+                redacted += 1;
+            }
+            redacted += 1;
+            out.push(format!("{marker}{placeholder}"));
             last_was_placeholder = true;
             continue;
         }

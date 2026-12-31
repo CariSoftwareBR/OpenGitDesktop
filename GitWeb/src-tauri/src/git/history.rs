@@ -91,11 +91,14 @@ pub struct SwitchBranchResult {
     pub blocking_files: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_path: Option<String>,
+    /// The last of the commits that were on no branch, and now are on none still.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub left_behind: Option<String>,
 }
 
 impl SwitchBranchResult {
     fn switched() -> Self {
-        SwitchBranchResult { switched: true, blocking_files: None, worktree_path: None }
+        SwitchBranchResult { switched: true, blocking_files: None, worktree_path: None, left_behind: None }
     }
 }
 
@@ -987,13 +990,17 @@ pub async fn create_branch(name: &str, cwd: &Path, checkout: bool, from: Option<
     if let Some(from) = from {
         assert_not_option(from, msg!("git.optionLabel.sourceBranch"))?;
     }
-    let mut args = if checkout { vec!["checkout", "-b", name] } else { vec!["branch", name] };
+    let _turn = super::lock(cwd).await;
+    if checkout {
+        super::ops::assert_no_operation(cwd).await?;
+    }
+    let mut args = if checkout { vec!["checkout", KEEP_IGNORED, "-b", name] } else { vec!["branch", name] };
     if let Some(from) = from {
         // From origin/main git would make that the new branch's upstream, and
         // its push would be refused (or land on main).
         args.extend(["--no-track", from]);
     }
-    check(super::run(&args, cwd, GitOptions::default()).await?, &args)?;
+    check(super::exec(&args, cwd, GitOptions::default()).await?, &args)?;
     Ok(())
 }
 
@@ -1025,29 +1032,42 @@ pub async fn checkout_remote_branch(remote_branch: &str, cwd: &Path) -> AppResul
     let short_taken = short != remote_branch && ref_exists(cwd, &format!("refs/heads/{short}")).await?;
     if short_taken && remote_name != "origin" {
         if ref_exists(cwd, &format!("refs/heads/{remote_branch}")).await? {
-            return run_checkout(&["checkout", remote_branch], cwd).await;
+            return run_checkout(&["checkout", KEEP_IGNORED, remote_branch], cwd).await;
         }
         // The start point is the full remote-tracking ref, so a local name equal
         // to `upstream/main` is not read as the remote ref itself.
         let start = format!("refs/remotes/{remote_branch}");
-        return run_checkout(&["checkout", "-b", remote_branch, "--track", &start], cwd).await;
+        return run_checkout(&["checkout", KEEP_IGNORED, "-b", remote_branch, "--track", &start], cwd).await;
     }
-    run_checkout(&["checkout", "--track", remote_branch], cwd).await
+    run_checkout(&["checkout", KEEP_IGNORED, "--track", remote_branch], cwd).await
 }
+
+/// Without it git replaces an ignored file (a .env) that the other branch
+/// tracks, and what it had is nowhere else.
+const KEEP_IGNORED: &str = "--no-overwrite-ignore";
 
 /// A checkout blocked by local changes comes back as data, not an error, so the
 /// UI can offer to stash them. LC_ALL=C keeps git's message in English, which
 /// is what parse_checkout_blockers reads; any other failure is an error.
 async fn run_checkout(args: &[&str], cwd: &Path) -> AppResult<SwitchBranchResult> {
-    let result = super::run(args, cwd, GitOptions::env(c_locale())).await?;
+    // Git's warning when commits made on no branch are left; it lists them, the last one first.
+    static LEFT_BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Warning: you are leaving [^:]+:\s+([0-9a-f]+) ").unwrap());
+    let _turn = super::lock(cwd).await;
+    super::ops::assert_no_operation(cwd).await?;
+    let result = super::exec(args, cwd, GitOptions::env(c_locale())).await?;
     if result.ok() {
-        return Ok(SwitchBranchResult::switched());
+        let left_behind = LEFT_BEHIND.captures(&result.stderr).map(|found| found[1].to_string());
+        return Ok(SwitchBranchResult { left_behind, ..SwitchBranchResult::switched() });
     }
     if let Some(files) = parse_checkout_blockers(&result.stderr) {
-        return Ok(SwitchBranchResult { switched: false, blocking_files: Some(files), worktree_path: None });
+        // The offer to stash them would not help: a stash leaves ignored files where they are.
+        if let Some(path) = super::ops::first_ignored_file(cwd, &files).await? {
+            bail!(msg!("git.ignoredWouldOverwrite", path));
+        }
+        return Ok(SwitchBranchResult { switched: false, blocking_files: Some(files), worktree_path: None, left_behind: None });
     }
     if let Some(conflict) = parse_worktree_conflict(&result.stderr) {
-        return Ok(SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(paths::normalize(&conflict.path)) });
+        return Ok(SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(paths::normalize(&conflict.path)), left_behind: None });
     }
     check(result, args)?;
     Ok(SwitchBranchResult::switched())
@@ -1066,8 +1086,22 @@ pub async fn delete_branch(name: &str, cwd: &Path, force: bool) -> AppResult<()>
 pub async fn rename_branch(old_name: &str, new_name: &str, cwd: &Path) -> AppResult<()> {
     assert_not_option(old_name, msg!("git.optionLabel.branchName"))?;
     assert_not_option(new_name, msg!("git.optionLabel.newBranchName"))?;
-    let args = ["branch", "-m", old_name, new_name];
-    check(super::run(&args, cwd, GitOptions::default()).await?, &args)?;
+    let _turn = super::lock(cwd).await;
+    // Changing only the case, git finds the old name's file where the disk
+    // ignores case and says the new one exists: forced, unless it really does.
+    let only_case = old_name != new_name && old_name.to_lowercase() == new_name.to_lowercase();
+    let names = super::read(&["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], cwd).await?.stdout;
+    let force = only_case && !names.lines().any(|name| name == new_name);
+    let args = ["branch", if force { "-M" } else { "-m" }, old_name, new_name];
+    check(super::exec(&args, cwd, GitOptions::default()).await?, &args)?;
+    // The remote branch keeps the old name, and git refuses to push to a name
+    // that differs (push.default=simple): without the upstream, the UI offers
+    // to publish the new one.
+    let target = ["for-each-ref", "--format=%(upstream:remoteref)%00%(push)", &format!("refs/heads/{new_name}")];
+    if super::read(&target, cwd).await?.stdout.trim_end() == format!("refs/heads/{old_name}\0") {
+        let args = ["branch", "--unset-upstream", new_name];
+        check(super::exec(&args, cwd, GitOptions::default()).await?, &args)?;
+    }
     Ok(())
 }
 
@@ -1079,12 +1113,19 @@ pub async fn delete_remote_branch(ctx: &Ctx, name: &str, cwd: &Path, expected_ti
     assert_not_option(name, msg!("git.optionLabel.branchName"))?;
     let env = super::sync::origin_auth_env(ctx, cwd).await?;
     let lease = expected_tip.filter(|tip| !tip.is_empty()).map(|tip| format!("--force-with-lease=refs/heads/{name}:{tip}"));
+    // In full: with the branch already gone there, the short name would delete a tag called the same.
+    let remote_ref = format!("refs/heads/{name}");
     let mut args = vec!["push"];
     args.extend(lease.as_deref());
-    args.extend(["origin", "--delete", name]);
-    let result = super::run(&args, cwd, GitOptions::env(env)).await?;
+    args.extend(["origin", "--delete", &remote_ref]);
+    let result = super::run(&args, cwd, GitOptions::env(env.clone())).await?;
+    // A missing branch breaks the lease just like a moved one: 2 is "no such ref there".
+    let gone = !result.ok()
+        && (GONE.is_match(&result.stderr)
+            || result.stderr.contains("(stale info)")
+                && super::read_with(&["ls-remote", "--exit-code", "origin", &remote_ref], cwd, GitOptions::env(env)).await?.exit_code == Some(2));
     // Already gone there (GitHub deletes merged branches): only the stale origin/<name> is left.
-    if !result.ok() && GONE.is_match(&result.stderr) {
+    if gone {
         super::run(&["branch", "-d", "-r", &format!("origin/{name}")], cwd, GitOptions::default()).await?;
         return Ok(());
     }
@@ -1097,7 +1138,7 @@ pub async fn switch_branch(name: &str, cwd: &Path) -> AppResult<SwitchBranchResu
     // The trailing -- makes git take the name as a branch only: without it, a
     // name that is also a file or folder restores that path from the index
     // (dropping its uncommitted edits) and exits 0 without switching.
-    run_checkout(&["checkout", name, "--"], cwd).await
+    run_checkout(&["checkout", KEEP_IGNORED, name, "--"], cwd).await
 }
 
 // --- Log, commits and history search -----------------------------------------
@@ -1118,7 +1159,7 @@ async fn commits_mentioning(cwd: &Path, terms: &[String], wanted: i64) -> AppRes
     loop {
         let mut args = vec!["log".to_string(), "-n".into(), window.to_string()];
         args.extend(grep.iter().cloned());
-        args.extend([pretty.clone(), "HEAD".into()]);
+        args.extend([pretty.clone(), "HEAD".into(), "--".into()]);
         let result = super::read(&args, cwd).await?;
         if !result.ok() {
             return Ok((Vec::new(), Some(result)));
@@ -1336,7 +1377,7 @@ async fn get_unpublished_hashes(cwd: &Path) -> AppResult<Option<HashSet<String>>
     if !remotes.ok() || remotes.stdout.trim().is_empty() {
         return Ok(None);
     }
-    let result = super::read(&["rev-list", "HEAD", "--branches", "--not", "--remotes"], cwd).await?;
+    let result = super::read(&["rev-list", "HEAD", "--branches", "--not", "--remotes", "--"], cwd).await?;
     if !result.ok() {
         return Ok(None);
     }
@@ -1349,16 +1390,17 @@ async fn get_unpublished_hashes(cwd: &Path) -> AppResult<Option<HashSet<String>>
 /// shows where branches split and meet. `--date-order` keeps parents below all
 /// of their children, which the lane layout relies on. The stash is
 /// deliberately not a source: its internal commits are not history. A file
-/// filter always follows the current branch only.
+/// filter always follows the current branch only. The closing `--`: without it,
+/// a folder named `head` makes HEAD ambiguous on Windows and macOS.
 pub async fn get_graph_log(cwd: &Path, limit: i64, path: Option<&str>, all_branches: bool) -> AppResult<Vec<GraphCommit>> {
     let pretty = format!("--pretty=format:{}{RS}", log_format(&["%P", "%D"]));
     let mut args: Vec<String> = ["log", "--date-order", "--decorate=full", &pretty, "-n", &limit.to_string()].map(String::from).into();
     if let Some(path) = path.map(str::trim).filter(|path| !path.is_empty()) {
         args.extend(["HEAD".to_string(), "--".into(), literal_path(path)]);
     } else if all_branches {
-        args.extend(["--branches", "--remotes", "--tags", "HEAD"].map(String::from));
+        args.extend(["--branches", "--remotes", "--tags", "HEAD", "--"].map(String::from));
     } else {
-        args.push("HEAD".into());
+        args.extend(["HEAD".to_string(), "--".into()]);
     }
     let (result, unpublished) = tokio::join!(super::read(&args, cwd), get_unpublished_hashes(cwd));
     let (result, unpublished) = (result?, unpublished?);
@@ -1430,8 +1472,8 @@ pub async fn get_commit_range(cwd: &Path, head: &str, base: Option<&str>, limit:
         assert_not_option(base, msg!("git.labels.ref"))?;
     }
     let range: Vec<String> = match base {
-        Some(base) => vec![format!("{base}..{head}")],
-        None => [head, "--not", "--remotes"].map(String::from).into(),
+        Some(base) => vec![format!("{base}..{head}"), "--".into()],
+        None => [head, "--not", "--remotes", "--"].map(String::from).into(),
     };
     let count_args: Vec<String> = ["rev-list".to_string(), "--count".into()].into_iter().chain(range.iter().cloned()).collect();
     let log_args: Vec<String> = ["log".to_string(), format!("--pretty=format:{}{RS}", log_format(&[])), "-n".into(), limit.to_string()]
@@ -1636,7 +1678,7 @@ pub async fn get_local_rebase_info(cwd: &Path) -> AppResult<LocalRebaseInfo> {
         return Ok(info);
     }
 
-    let merges = super::read(&["rev-list", "--merges", "-n", "1", "HEAD", "--not", "--remotes"], cwd).await?;
+    let merges = super::read(&["rev-list", "--merges", "-n", "1", "HEAD", "--not", "--remotes", "--"], cwd).await?;
     if !merges.stdout.trim().is_empty() {
         info.blocked = Some(LocalRebaseBlock::Merges);
         return Ok(info);
@@ -1847,9 +1889,17 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
         "git:createBranch" => {
             json(create_branch(&text(0)?, &cwd_arg(args, 1)?, flag(2)?, optional(3)?.as_deref()).await?)
         }
-        "git:switchBranch" => json(switch_branch(&text(0)?, &cwd_arg(args, 1)?).await?),
+        "git:switchBranch" => {
+            let (name, cwd) = (text(0)?, cwd_arg(args, 1)?);
+            super::sync::prepare_checkout(ctx, &cwd, &name).await?;
+            json(switch_branch(&name, &cwd).await?)
+        }
         "git:remoteBranches" => json(get_remote_branches(&cwd_arg(args, 0)?).await?),
-        "git:checkoutRemoteBranch" => json(checkout_remote_branch(&text(0)?, &cwd_arg(args, 1)?).await?),
+        "git:checkoutRemoteBranch" => {
+            let (name, cwd) = (text(0)?, cwd_arg(args, 1)?);
+            super::sync::prepare_checkout(ctx, &cwd, &name).await?;
+            json(checkout_remote_branch(&name, &cwd).await?)
+        }
         "git:deleteBranch" => json(delete_branch(&text(0)?, &cwd_arg(args, 1)?, flag(2)?).await?),
         "git:renameBranch" => json(rename_branch(&text(0)?, &text(1)?, &cwd_arg(args, 2)?).await?),
         "git:deleteRemoteBranch" => {
@@ -1984,6 +2034,34 @@ mod tests {
         commit_file(&repo.0, "a.txt", "one\ntwo\n", "second");
         git(&repo.0, &["push", "-q", "-u", "origin", "main"]);
         History { repo, _remote: remote }
+    }
+
+    #[tokio::test]
+    async fn says_which_commits_made_on_no_branch_were_left() {
+        let dir = repo("left-behind");
+        let cwd = &dir.0;
+        // Turned off by many, it takes git's suggestion out of the message.
+        git(cwd, &["config", "advice.detachedHead", "false"]);
+        commit_file(cwd, "a.txt", "a\n", "base");
+        git(cwd, &["checkout", "-q", "--detach"]);
+        assert_eq!(switch_branch("main", cwd).await.unwrap(), SwitchBranchResult::switched());
+        git(cwd, &["checkout", "-q", "--detach"]);
+        commit_file(cwd, "b.txt", "b\n", "on no branch");
+        let made = git(cwd, &["rev-parse", "HEAD"]);
+        let left = switch_branch("main", cwd).await.unwrap();
+        assert!(left.switched && left.left_behind.is_some_and(|hash| made.starts_with(&hash)));
+    }
+
+    #[tokio::test]
+    async fn renames_a_branch_changing_only_its_case() {
+        let dir = repo("rename-case");
+        let cwd = &dir.0;
+        commit_file(cwd, "a.txt", "a\n", "base");
+        git(cwd, &["branch", "Foo"]);
+        rename_branch("Foo", "foo", cwd).await.unwrap();
+        assert_eq!(git(cwd, &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]), "foo\nmain");
+        git(cwd, &["branch", "bar"]);
+        assert!(rename_branch("foo", "bar", cwd).await.is_err());
     }
 
     #[tokio::test]
@@ -2455,7 +2533,7 @@ mod tests {
     }
 
     fn in_worktree(path: &Path) -> SwitchBranchResult {
-        SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(normalized(path)) }
+        SwitchBranchResult { switched: false, blocking_files: None, worktree_path: Some(normalized(path)), left_behind: None }
     }
 
     #[tokio::test]
@@ -2747,6 +2825,44 @@ mod tests {
         assert_eq!(git(&p.repo.0, &["branch", "-r", "--list", "origin/squashed"]), "");
     }
 
+    #[tokio::test]
+    async fn deleting_a_remote_branch_never_touches_the_tag_of_the_same_name() {
+        let p = pushed();
+        let (ctx, _) = Ctx::for_test(p.other.0.join("user-data"));
+        git(&p.repo.0, &["tag", "squashed"]);
+        git(&p.repo.0, &["push", "-q", "origin", "refs/tags/squashed"]);
+        let tip = git(&p.repo.0, &["rev-parse", "refs/remotes/origin/squashed"]);
+        let on_origin = || git(&p.remote.0, &["for-each-ref", "--format=%(refname)"]);
+        delete_remote_branch(&ctx, "squashed", &p.repo.0, Some(&tip)).await.unwrap();
+        assert_eq!(on_origin(), "refs/tags/squashed");
+        // GitHub had deleted it already, with and without a known tip.
+        for expected in [Some(tip.as_str()), None] {
+            git(&p.repo.0, &["update-ref", "refs/remotes/origin/squashed", &tip]);
+            delete_remote_branch(&ctx, "squashed", &p.repo.0, expected).await.unwrap();
+            assert_eq!(on_origin(), "refs/tags/squashed");
+            assert_eq!(git(&p.repo.0, &["for-each-ref", "refs/remotes/origin/squashed"]), "");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_renamed_published_branch_is_ready_to_be_published_again() {
+        let p = pushed();
+        let cwd = &p.repo.0;
+        let upstream = |branch: &str| git(cwd, &["for-each-ref", "--format=%(upstream)", &format!("refs/heads/{branch}")]);
+        git(cwd, &["branch", "-q", "--set-upstream-to=origin/squashed", "squashed"]);
+        rename_branch("squashed", "renamed", cwd).await.unwrap();
+        assert_eq!(upstream("renamed"), "");
+        // One that already followed another name keeps following it.
+        git(cwd, &["branch", "-q", "--track", "topic", "origin/squashed"]);
+        rename_branch("topic", "topic2", cwd).await.unwrap();
+        assert_eq!(upstream("topic2"), "refs/remotes/origin/squashed");
+        // So does one git can still push there.
+        git(cwd, &["config", "push.default", "upstream"]);
+        git(cwd, &["branch", "-q", "--track", "squashed", "origin/squashed"]);
+        rename_branch("squashed", "mine", cwd).await.unwrap();
+        assert_eq!(upstream("mine"), "refs/remotes/origin/squashed");
+    }
+
     // --- The helpers ported with them ---
 
     #[test]
@@ -2766,7 +2882,7 @@ mod tests {
     #[test]
     fn serializes_switch_results_and_commit_details_as_the_ui_reads_them() {
         assert_eq!(serde_json::to_value(SwitchBranchResult::switched()).unwrap(), serde_json::json!({ "switched": true }));
-        let blocked = SwitchBranchResult { switched: false, blocking_files: Some(strings(&["a"])), worktree_path: None };
+        let blocked = SwitchBranchResult { switched: false, blocking_files: Some(strings(&["a"])), worktree_path: None, left_behind: None };
         assert_eq!(serde_json::to_value(blocked).unwrap(), serde_json::json!({ "switched": false, "blockingFiles": ["a"] }));
         let (commit, _) = split_commit(&["h", "s", "n", "e", "d", "sum", " body \n"].join("\x1f"));
         let details = serde_json::to_value(CommitDetails { commit, parents: strings(&["p"]) }).unwrap();

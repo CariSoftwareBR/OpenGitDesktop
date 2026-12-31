@@ -328,6 +328,24 @@ const DIRECT: &str = "/repos/o/r/collaborators?affiliation=direct&per_page=100";
 const INVITATIONS: &str = "/repos/o/r/invitations?per_page=100";
 
 #[tokio::test]
+async fn commit_authors_are_the_accounts_behind_each_email_once() {
+    let commit = |email: &str, author: Value| json!({ "commit": { "author": { "name": "x", "email": email } }, "author": author });
+    let ana = json!({ "login": "ana", "avatar_url": "https://a/ana" });
+    let api = api(routes(vec![(
+        "/repos/o/r/commits?per_page=100",
+        one(ok(json!([
+            commit("Ana@Example.com", ana.clone()),
+            commit("ana@example.com", ana.clone()),
+            commit("nobody@example.com", Value::Null),
+            commit("empty@example.com", json!({})),
+            json!({ "commit": { "author": null }, "author": ana }),
+        ]))),
+    )]));
+    let authors = people::get_commit_authors(&api.gh, "o", "r").await.unwrap();
+    assert_eq!(to_json(authors), json!([{ "email": "ana@example.com", "login": "ana", "avatarUrl": "https://a/ana" }]));
+}
+
+#[tokio::test]
 async fn search_users_returns_people_with_their_names_and_leaves_out_what_is_not_a_user() {
     let api = api(routes(vec![(
         "/graphql",
@@ -909,6 +927,18 @@ async fn ci_failures_past_the_first_few_are_not_detailed_and_a_timed_out_step_is
     assert_eq!(report.failures[0].failed_steps, ["Test"]);
     // The log was looked for and is gone.
     assert_eq!(report.failures[0].log_error, Some(to_json(msg!("github.ciLogGone"))));
+}
+
+#[tokio::test]
+async fn an_annotation_without_a_message_or_level_does_not_hide_the_others() {
+    let run = with(check_run(1, "failure"), json!({ "output": { "annotations_count": 3 } }));
+    let annotation = |level: Value, message: Value| json!({ "path": "a.ts", "start_line": 3, "annotation_level": level, "title": null, "message": message });
+    let api = api(issue_routes(vec![
+        ("/repos/acme/site/commits/main/check-runs", json!({ "total_count": 1, "check_runs": [run] })),
+        ("/repos/acme/site/check-runs/1/annotations", json!([annotation(json!("failure"), json!("broken")), annotation(json!("failure"), Value::Null), annotation(Value::Null, json!("?"))])),
+    ]));
+    let report = actions::get_ci_failures(&api.gh, "acme", "site", "main").await.unwrap();
+    assert_eq!(report.failures[0].annotations, ["a.ts:3 broken", "a.ts:3 "]);
 }
 
 // --- pullRequestStatus.test.ts ---

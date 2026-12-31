@@ -36,6 +36,7 @@ function RebasePlannerDialog(): JSX.Element | null {
   const open = useRepoStore((s) => s.rebasePlannerOpen)
   const setOpen = useRepoStore((s) => s.setRebasePlannerOpen)
   const repoPath = useRepoStore((s) => s.currentRepoPath)
+  const error = useRepoStore((s) => s.error)
   const setError = useRepoStore((s) => s.setError)
   const runLocalRebase = useRepoStore((s) => s.runLocalRebase)
   const t = useT().graph
@@ -47,6 +48,7 @@ function RebasePlannerDialog(): JSX.Element | null {
   const [rows, setRows] = useState<Row[]>([])
   const [applying, setApplying] = useState(false)
   const [done, setDone] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
 
@@ -61,6 +63,7 @@ function RebasePlannerDialog(): JSX.Element | null {
     // oxlint-disable-next-line react/set-state-in-effect -- drops the previous plan while the new one loads over IPC
     setInfo(null)
     setDone(null)
+    setFailed(false)
     window.api.git.localRebaseInfo(repoPath).then((result) => {
       if (cancelled) return
       setInfo(result)
@@ -76,6 +79,12 @@ function RebasePlannerDialog(): JSX.Element | null {
       cancelled = true
     }
   }, [open, repoPath, setError, setOpen])
+
+  useEffect(() => {
+    if (!open || !done) return
+    const timer = window.setTimeout(() => setOpen(false), 1400)
+    return () => window.clearTimeout(timer)
+  }, [open, done, setOpen])
 
   const steps: RebaseStep[] = useMemo(
     () =>
@@ -130,12 +139,8 @@ function RebasePlannerDialog(): JSX.Element | null {
     setApplying(true)
     const count = await runLocalRebase(validation.steps, info.head)
     setApplying(false)
-    if (count !== null) {
-      setDone(t.applied(count))
-      window.setTimeout(() => setOpen(false), 1400)
-    } else {
-      setOpen(false)
-    }
+    setFailed(count === null)
+    if (count !== null) setDone(t.applied(count))
   }
 
   return createPortal(
@@ -291,8 +296,8 @@ function RebasePlannerDialog(): JSX.Element | null {
           <p className="min-w-0 flex-1 text-caption" role="status">
             {done ? (
               <span className="text-success-green">{done}</span>
-            ) : problemText ? (
-              <span className="text-danger-red">{problemText}</span>
+            ) : problemText || (failed && error) ? (
+              <span className="text-danger-red [overflow-wrap:anywhere]">{problemText ?? error}</span>
             ) : info && !info.blocked ? (
               <span className="text-secondary-text">{unchanged ? t.unchanged : t.resultSummary(info.commits.length, keptCount)}</span>
             ) : null}

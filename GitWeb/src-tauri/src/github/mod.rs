@@ -63,6 +63,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
         "github:searchRepositories" => json(repos::search_repositories(&gh()?, &text(1)?, &text(2)?, args.get(3)?).await?)?,
 
         "github:getRepositoryCollaborators" => json(people::get_repository_collaborators(&gh()?, &text(1)?, &text(2)?).await?)?,
+        "github:getCommitAuthors" => json(people::get_commit_authors(&gh()?, &text(1)?, &text(2)?).await?)?,
         "github:searchUsers" => json(people::search_users(&gh()?, &text(1)?).await?)?,
         "github:getUser" => json(people::get_user(&gh()?, &text(1)?).await?)?,
         "github:addCollaborator" => {

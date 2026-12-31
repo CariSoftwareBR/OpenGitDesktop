@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
@@ -15,12 +15,18 @@ import {
   Users
 } from 'lucide-react'
 import { useRepoStore } from '../store/repoStore'
-import type { BranchOverview, CommitSummary, RepoChurn, TagInfo } from '../../../shared/git'
-import { BranchList, ChurnChart, ContributionCalendar, Hotspots, RecentCommits } from '../components/RepoInsights'
+import type { BranchOverview, CommitSummary, CommitSummaryWithStats, RepoChurn, TagInfo } from '../../../shared/git'
+import { BranchList, ChurnChart, ContributionCalendar, Hotspots, RECENT_COMMITS, RecentCommits } from '../components/RepoInsights'
+import AuthorBadge from '../components/AuthorBadge'
+import CountUp from '../components/CountUp'
 import EmptyState from '../components/EmptyState'
+import LanguageDna, { filesPerBase } from '../components/LanguageDna'
 import SegmentThumb from '../components/SegmentThumb'
 import type { Messages } from '../../../shared/i18n'
 import { useFormatters, useT } from '../lib/i18n'
+import { useAuthorPhotos } from '../lib/useAuthorPhotos'
+import { useElementWidth } from '../lib/useElementWidth'
+import { useSeen } from '../lib/useSeen'
 
 type DashboardMessages = Messages['dashboard']
 
@@ -210,9 +216,8 @@ interface Contributor {
 
 interface LanguageShare {
   name: string
-  files: number
-  share: number
-  /** CSS colour reference — a categorical slot, or the neutral "other". */
+  paths: string[]
+  /** CSS variable — a categorical slot, or the neutral "other". */
   color: string
 }
 
@@ -302,28 +307,28 @@ function computeStats(
 }
 
 function computeLanguages(files: string[]): LanguageShare[] {
-  const counts = new Map<string, number>()
+  const byLanguage = new Map<string, string[]>()
   for (const file of files) {
     const base = file.split('/').pop() ?? file
     const dot = base.lastIndexOf('.')
     const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : ''
     const lang = LANGUAGES[ext] ?? OTHER
-    counts.set(lang, (counts.get(lang) ?? 0) + 1)
+    const paths = byLanguage.get(lang)
+    if (paths) paths.push(file)
+    else byLanguage.set(lang, [file])
   }
-  const total = files.length || 1
-  const named = [...counts.entries()].filter(([name]) => name !== OTHER).sort((a, b) => b[1] - a[1])
+  const named = [...byLanguage.entries()].filter(([name]) => name !== OTHER).sort((a, b) => b[1].length - a[1].length)
   const top = named.slice(0, MAX_LANGUAGE_SLOTS)
-  const rest = named.slice(MAX_LANGUAGE_SLOTS).reduce((sum, [, n]) => sum + n, 0) + (counts.get(OTHER) ?? 0)
+  const rest = [...named.slice(MAX_LANGUAGE_SLOTS).flatMap(([, paths]) => paths), ...(byLanguage.get(OTHER) ?? [])]
 
   // The language set only changes when files do, never with the period filter,
   // so rank-ordered slots stay attached to the same language while viewing.
-  const shares: LanguageShare[] = top.map(([name, n], i) => ({
+  const shares: LanguageShare[] = top.map(([name, paths], i) => ({
     name,
-    files: n,
-    share: n / total,
-    color: `var(--viz-${i + 1})`
+    paths,
+    color: `--viz-${i + 1}`
   }))
-  if (rest > 0) shares.push({ name: OTHER, files: rest, share: rest / total, color: 'var(--viz-other)' })
+  if (rest.length > 0) shares.push({ name: OTHER, paths: rest, color: '--viz-other' })
   return shares
 }
 
@@ -342,12 +347,6 @@ function niceMax(value: number): number {
 function percent(share: number): string {
   if (share > 0 && share < 0.01) return '<1%'
   return `${Math.round(share * 100)}%`
-}
-
-function initials(name: string): string {
-  const parts = name.replace(/[<>@].*$/, '').trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  return ((parts[0][0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase()
 }
 
 // Monotone cubic interpolation (Fritsch–Carlson): smooth, but never dips below
@@ -388,20 +387,6 @@ function monotonePath(points: [number, number][]): string {
   return d
 }
 
-function useElementWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
-  const ref = useRef<T | null>(null)
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    setWidth(el.clientWidth)
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  return [ref, width]
-}
-
 // ---------------------------------------------------------------------------
 // Pieces
 // ---------------------------------------------------------------------------
@@ -429,9 +414,12 @@ function Card({
   children: React.ReactNode
   className?: string
 }): JSX.Element {
+  const [ref, seen] = useSeen<HTMLElement>()
   return (
     <section
-      className={`rise-in flex min-w-0 flex-col rounded-lg border border-default-border bg-obsidian-panel p-5 shadow-[var(--shadow-raised)] ${className}`}
+      ref={ref}
+      data-seen={seen || undefined}
+      className={`viz-stage rise-in flex min-w-0 flex-col rounded-lg border border-default-border bg-obsidian-panel p-5 shadow-[var(--shadow-raised)] ${className}`}
     >
       <header className="mb-4">
         <h2 className="text-body font-semibold text-primary-text">{title}</h2>
@@ -471,9 +459,10 @@ function ActivityChart({ bins }: { bins: Bin[] }): JSX.Element {
   const t = useT().dashboard
   const fmt = useFormatters()
   const gradientId = useId()
+  const reachedId = useId()
   const [active, setActive] = useState<number | null>(null)
-  const height = 232
-  const pad = { top: 22, right: 14, bottom: 28, left: 34 }
+  const height = 288
+  const pad = { top: 28, right: 14, bottom: 28, left: 34 }
   const innerW = Math.max(0, width - pad.left - pad.right)
   const innerH = height - pad.top - pad.bottom
   const max = niceMax(Math.max(0, ...bins.map((b) => b.count)))
@@ -523,9 +512,13 @@ function ActivityChart({ bins }: { bins: Bin[] }): JSX.Element {
         >
           <defs>
             <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="var(--viz-1)" stopOpacity="0.24" />
+              <stop offset="0%" stopColor="var(--viz-1)" stopOpacity="0.42" />
               <stop offset="100%" stopColor="var(--viz-1)" stopOpacity="0" />
             </linearGradient>
+            {/* What lies before the pointer stays lit; the rest steps back. */}
+            <clipPath id={reachedId}>
+              <rect x={0} y={0} width={active === null ? width : x(active)} height={height} />
+            </clipPath>
           </defs>
 
           {ticks.map((tick) => (
@@ -547,21 +540,29 @@ function ActivityChart({ bins }: { bins: Bin[] }): JSX.Element {
             ) : null
           )}
 
-          <path d={area} fill={`url(#${gradientId})`} className="animate-[viz-fade_700ms_ease-out_both]" />
-          <path
-            d={line}
-            fill="none"
-            stroke="var(--viz-1)"
-            strokeWidth={2}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            pathLength={1}
-            strokeDasharray="1"
-            className="animate-[viz-draw_1100ms_cubic-bezier(0.16,1,0.3,1)_both]"
-          />
+          {active !== null && <path d={line} fill="none" stroke="var(--viz-1)" strokeWidth={2} strokeLinejoin="round" opacity={0.3} />}
+          <g clipPath={`url(#${reachedId})`}>
+            <path d={area} fill={`url(#${gradientId})`} className="activity-area" />
+            {['activity-glow', ''].map((glow) => (
+              <path
+                key={glow}
+                d={line}
+                fill="none"
+                stroke="var(--viz-1)"
+                strokeWidth={2}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                pathLength={1}
+                strokeDasharray="1"
+                className={`activity-line ${glow}`}
+              />
+            ))}
+          </g>
+          {/* The light that draws the line, riding its tip. */}
+          <circle r={5} className="activity-spark" style={{ offsetPath: `path('${line}')` }} aria-hidden />
 
           {bins[peakIndex]?.count > 0 && active === null && (
-            <g className="animate-[viz-fade_400ms_ease-out_900ms_both]">
+            <g className="animate-[viz-fade_400ms_ease-out_1500ms_both]">
               <circle cx={x(peakIndex)} cy={y(bins[peakIndex].count)} r={4} fill="var(--viz-1)" stroke="var(--color-obsidian-panel)" strokeWidth={2} />
               <text
                 x={x(peakIndex)}
@@ -578,6 +579,7 @@ function ActivityChart({ bins }: { bins: Bin[] }): JSX.Element {
 
           {active !== null && bins[active] && (
             <g>
+              <circle cx={x(active)} cy={y(bins[active].count)} r={12} fill="var(--viz-1)" opacity={0.22} />
               <line x1={x(active)} x2={x(active)} y1={pad.top} y2={baseY} stroke="var(--viz-axis)" />
               <circle cx={x(active)} cy={y(bins[active].count)} r={5} fill="var(--viz-1)" stroke="var(--color-obsidian-panel)" strokeWidth={2} />
             </g>
@@ -617,18 +619,26 @@ function Heatmap({ grid, max }: { grid: number[][]; max: number }): JSX.Element 
   const fmt = useFormatters()
   const level = (count: number): number => (count === 0 || max === 0 ? 0 : Math.min(5, Math.max(1, Math.ceil((count / max) * 5))))
   const fill = (lvl: number): string => (lvl === 0 ? 'var(--color-coal-raised)' : `var(--viz-seq-${lvl})`)
+  // The cells light up in a ring that spreads from the busiest hour.
+  const busiest = Math.max(0, HEATMAP_ROWS.findIndex((day) => max > 0 && grid[day].includes(max)))
+  const busiestHour = Math.max(0, grid[HEATMAP_ROWS[busiest]].indexOf(max))
 
   return (
     <div ref={wrapRef} className="relative">
       <div className="grid grid-cols-[28px_repeat(24,minmax(0,1fr))] gap-[3px]" onPointerLeave={() => setHover(null)}>
-        {HEATMAP_ROWS.map((day) => (
+        {HEATMAP_ROWS.map((day, row) => (
           <div key={day} className="contents">
             <span className="flex items-center text-meta text-tertiary-text">{t.weekdays[day]}</span>
             {grid[day].map((count, hour) => (
               <span
                 key={hour}
-                className="aspect-square min-h-3 rounded-[3px] transition-[transform,outline-color] duration-150 hover:scale-125 hover:outline hover:outline-2 hover:outline-offset-1 hover:outline-[var(--viz-axis)]"
-                style={{ backgroundColor: fill(level(count)) }}
+                className="heat-cell aspect-square min-h-3 rounded-[3px] transition-[transform,opacity] duration-150 hover:scale-125 hover:outline hover:outline-2 hover:outline-offset-1 hover:outline-[var(--viz-axis)]"
+                style={{
+                  backgroundColor: fill(level(count)),
+                  animationDelay: `${Math.round(Math.hypot(row - busiest, hour - busiestHour) * 42)}ms`,
+                  // Its own day and its own hour stay lit, for reading across.
+                  opacity: hover === null || hover.day === day || hover.hour === hour ? 1 : 0.35
+                }}
                 onPointerEnter={(e) => {
                   const cell = e.currentTarget.getBoundingClientRect()
                   const box = wrapRef.current?.getBoundingClientRect()
@@ -681,7 +691,7 @@ function Heatmap({ grid, max }: { grid: number[][]; max: number }): JSX.Element 
   )
 }
 
-function Contributors({ people, total }: { people: Contributor[]; total: number }): JSX.Element {
+function Contributors({ people, total, photoOf }: { people: Contributor[]; total: number; photoOf: (email: string) => string | undefined }): JSX.Element {
   const max = Math.max(1, ...people.map((p) => p.count))
   const t = useT().dashboard
   const fmt = useFormatters()
@@ -692,13 +702,7 @@ function Contributors({ people, total }: { people: Contributor[]; total: number 
     <ol className="flex flex-col gap-3.5">
       {people.map((person, i) => (
         <li key={person.key} className="flex items-center gap-3" title={t.personCommits(person.name, person.count)}>
-          <span
-            className="flex size-8 shrink-0 items-center justify-center rounded-full text-meta font-semibold shadow-[var(--shadow-raised)]"
-            style={{ backgroundColor: `var(--viz-${(i % 8) + 1})`, color: `var(--viz-${(i % 8) + 1}-ink)` }}
-            aria-hidden
-          >
-            {initials(person.name)}
-          </span>
+          <AuthorBadge name={person.name} slot={i} photo={photoOf(person.key)} />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate text-body text-primary-text">{person.name}</span>
@@ -720,49 +724,22 @@ function Contributors({ people, total }: { people: Contributor[]; total: number 
 }
 
 function Languages({ shares, fileCount }: { shares: LanguageShare[]; fileCount: number }): JSX.Element {
-  const [hover, setHover] = useState<number | null>(null)
   const t = useT().dashboard
   const fmt = useFormatters()
-  const displayName = (name: string): string => (name === OTHER ? t.other : name === IMAGES ? t.images : name)
+  const items = useMemo(
+    () => shares.map((s) => ({ key: s.name, name: s.name === OTHER ? t.other : s.name === IMAGES ? t.images : s.name, paths: s.paths, color: s.color })),
+    [shares, t]
+  )
   if (shares.length === 0) return <p className="text-caption text-tertiary-text">{t.noTrackedFiles}</p>
   return (
     // `relative` anchors the sr-only summary; without it the absolutely
     // positioned text escapes the scroll container and stretches the window.
-    <div className="relative flex flex-col gap-5">
-      <div className="flex h-3.5 w-full gap-[2px] overflow-hidden rounded-full" onPointerLeave={() => setHover(null)}>
-        {shares.map((s, i) => (
-          <span
-            key={s.name}
-            className="h-full min-w-[3px] origin-left transition-opacity duration-150 animate-[viz-grow-x_900ms_cubic-bezier(0.16,1,0.3,1)_both]"
-            style={{
-              width: `${s.share * 100}%`,
-              backgroundColor: s.color,
-              opacity: hover === null || hover === i ? 1 : 0.35,
-              animationDelay: `${i * 60}ms`
-            }}
-            onPointerEnter={() => setHover(i)}
-          />
-        ))}
-      </div>
-      <ul className="grid grid-cols-2 gap-x-6 gap-y-3 @[640px]:grid-cols-4">
-        {shares.map((s, i) => (
-          <li
-            key={s.name}
-            className={`flex min-w-0 items-start gap-2.5 transition-opacity duration-150 ${hover === null || hover === i ? '' : 'opacity-50'}`}
-            onPointerEnter={() => setHover(i)}
-            onPointerLeave={() => setHover(null)}
-          >
-            <span className="mt-1 size-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: s.color }} aria-hidden />
-            <span className="min-w-0">
-              <span className="block truncate text-body text-primary-text">{displayName(s.name)}</span>
-              <span className="text-caption text-tertiary-text">
-                <span className="font-semibold text-secondary-text">{percent(s.share)}</span> · {fmt.number(s.files)}{' '}
-                {t.fileCount(s.files)}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div className="relative">
+      <LanguageDna
+        items={items}
+        percent={percent}
+        detail={(files) => `${fmt.number(files)} ${t.fileCount(files)}`}
+      />
       <p className="sr-only">{t.totalFiles(fileCount)}</p>
     </div>
   )
@@ -776,16 +753,19 @@ function StatItem({
 }: {
   icon: typeof Users
   label: string
-  value: string
+  value: number
   detail?: string
 }): JSX.Element {
+  const fmt = useFormatters()
   return (
     <div className="flex min-w-0 flex-col gap-1 p-5">
       <span className="flex items-center gap-1.5 text-caption text-secondary-text">
         <Icon size={14} className="shrink-0 text-tertiary-text" aria-hidden />
         {label}
       </span>
-      <span className="text-headline font-semibold text-primary-text">{value}</span>
+      <span className="text-[30px] font-semibold leading-tight tracking-[-0.02em] text-primary-text">
+        <CountUp value={value} format={fmt.number} />
+      </span>
       {detail && <span className="truncate text-caption text-tertiary-text">{detail}</span>}
     </div>
   )
@@ -890,6 +870,24 @@ function DashboardView(): JSX.Element {
     }
   }, [currentRepoPath, period, churnKey, data])
 
+  // The cached page and the fresh one that replaces it mostly agree: what follows is asked again only for a new commit.
+  const latest = data?.commits[0]?.hash
+  const photoOf = useAuthorPhotos(latest)
+
+  // How much each recent commit changed: apart, like the churn, so the page never waits for it.
+  const [sizes, setSizes] = useState<CommitSummaryWithStats[]>([])
+  useEffect(() => {
+    if (!currentRepoPath || !latest) return
+    let alive = true
+    window.api.git
+      .logWithStats(currentRepoPath, RECENT_COMMITS)
+      .then((result) => alive && setSizes(result))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [currentRepoPath, latest])
+
   // The latest tag reachable from HEAD, and how many commits came after it.
   const release = useMemo(() => {
     if (!data || data.tags.length === 0) return null
@@ -986,13 +984,15 @@ function DashboardView(): JSX.Element {
         {stats && data && data.commits.length > 0 && (
           <div className={`flex flex-col gap-5 transition-opacity duration-200 ${loading ? 'opacity-60' : ''}`}>
             {/* Activity: the hero number and its trend live in one card. */}
-            <section className="rise-in grid min-w-0 grid-cols-1 overflow-hidden rounded-lg border border-default-border bg-obsidian-panel shadow-[var(--shadow-raised)] @[820px]:grid-cols-[260px_minmax(0,1fr)]">
+            <section className="lit-pane rise-in grid grid-cols-1 overflow-hidden @[820px]:grid-cols-[260px_minmax(0,1fr)]">
               <div className="flex flex-col gap-4 border-b border-default-border p-6 @[820px]:border-b-0 @[820px]:border-r">
                 <div>
                   <p className="text-body font-semibold text-primary-text">{t.commits}</p>
                   <p className="text-caption text-tertiary-text">{period === 'all' ? t.allHistory : t.lastPeriod(periodInfo.label)}</p>
                 </div>
-                <p className="text-[56px] font-semibold leading-none tracking-[-0.03em] text-primary-text">{fmt.number(stats.total)}</p>
+                <p className="text-[76px] font-semibold leading-none tracking-[-0.04em] text-primary-text">
+                  <CountUp value={stats.total} format={fmt.number} />
+                </p>
                 <Delta current={stats.total} previous={stats.previous} comparison={periodInfo.comparison} />
                 <dl className="mt-auto flex flex-col gap-2.5 border-t border-default-border pt-4 text-caption">
                   <div className="flex justify-between gap-3">
@@ -1026,25 +1026,25 @@ function DashboardView(): JSX.Element {
               <StatItem
                 icon={Users}
                 label={t.contributors}
-                value={fmt.number(stats.contributorCount)}
+                value={stats.contributorCount}
                 detail={period === 'all' ? t.inAllHistory : t.inLastPeriod(periodInfo.label)}
               />
               <StatItem
                 icon={CalendarDays}
                 label={t.activeDays}
-                value={fmt.number(stats.activeDays)}
+                value={stats.activeDays}
                 detail={period === 'all' ? t.inAllHistory : t.inLastPeriod(periodInfo.label)}
               />
               <StatItem
                 icon={GitBranch}
                 label={t.localBranches}
-                value={fmt.number(branches.length)}
+                value={branches.length}
                 detail={status?.branch ? t.currentBranch(status.branch) : undefined}
               />
               <StatItem
                 icon={pending > 0 ? FilePen : Archive}
                 label={t.pendingChanges}
-                value={fmt.number(pending)}
+                value={pending}
                 detail={`${fmt.number(stashCount)} ${t.stashesSaved(stashCount)}`}
               />
             </section>
@@ -1083,7 +1083,7 @@ function DashboardView(): JSX.Element {
                 <Heatmap key={period} grid={stats.heatmap} max={stats.heatmapMax} />
               </Card>
               <Card title={t.topContributors} subtitle={t.commitsInPeriod(fmt.number(stats.total))} className="[animation-delay:160ms]">
-                <Contributors key={period} people={stats.contributors} total={stats.total} />
+                <Contributors key={period} people={stats.contributors} total={stats.total} photoOf={photoOf} />
               </Card>
             </div>
 
@@ -1092,11 +1092,11 @@ function DashboardView(): JSX.Element {
                 <BranchList branches={data.branches} now={now} />
               </Card>
               <Card title={t.recentTitle} subtitle={t.recentHint} className="[animation-delay:190ms]">
-                <RecentCommits commits={data.commits} now={now} onOpen={openInHistory} />
+                <RecentCommits commits={data.commits} sizes={sizes} tags={data.tags} photoOf={photoOf} now={now} onOpen={openInHistory} />
               </Card>
             </div>
 
-            <Card title={t.languages} subtitle={t.languagesHint(fmt.number(data.files.length))} className="@container [animation-delay:200ms]">
+            <Card title={t.languages} subtitle={t.languagesHint(fmt.number(data.files.length), filesPerBase(data.files.length))} className="@container [animation-delay:200ms]">
               <Languages shares={languages} fileCount={data.files.length} />
             </Card>
 
