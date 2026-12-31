@@ -33,6 +33,7 @@ const ptBR = {
   historyBlocked:
     'O histórico local tem arquivos sensíveis, e publicar envia todos os commits, inclusive esses. Desfaça os commits que os trazem antes de publicar.',
   historyWarn: 'O histórico local tem possíveis arquivos sensíveis. Publicar envia todos os commits, inclusive esses.',
+  historyUnchecked: (reason: string) => `Não foi possível verificar se o histórico tem arquivos sensíveis: ${reason} Publicar envia todos os commits.`,
   acknowledge: 'Entendo, publicar mesmo assim',
   doneTitle: 'Publicado no GitHub',
   doneLead: (fullName: string, branch: string) => `${fullName} foi criado e a branch ${branch} foi enviada.`,
@@ -83,6 +84,7 @@ const en: M = {
   historyBlocked:
     'The local history has sensitive files, and publishing pushes every commit, including those. Undo the commits that carry them before publishing.',
   historyWarn: 'The local history has possible sensitive files. Publishing pushes every commit, including those.',
+  historyUnchecked: (reason) => `The history could not be checked for sensitive files: ${reason} Publishing sends every commit.`,
   acknowledge: 'I understand, publish anyway',
   doneTitle: 'Published to GitHub',
   doneLead: (fullName, branch) => `${fullName} was created and the ${branch} branch was pushed.`,
@@ -131,6 +133,7 @@ const es: M = {
   historyBlocked:
     'El historial local tiene archivos sensibles, y publicar envía todos los commits, incluidos esos. Deshaz los commits que los traen antes de publicar.',
   historyWarn: 'El historial local tiene posibles archivos sensibles. Publicar envía todos los commits, incluidos esos.',
+  historyUnchecked: (reason) => `No se pudo verificar si el historial tiene archivos sensibles: ${reason} Publicar envía todos los commits.`,
   acknowledge: 'Entiendo, publicar igualmente',
   doneTitle: 'Publicado en GitHub',
   doneLead: (fullName, branch) => `${fullName} se creó y se envió la rama ${branch}.`,

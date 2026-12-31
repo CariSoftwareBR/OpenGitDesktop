@@ -323,11 +323,7 @@ mod tests {
         let dir = TempDir::new("git-queue-link");
         let real = PathBuf::from(dir.dir("real"));
         let link = dir.0.join("link");
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        // A junction: unlike a symlink, it needs no privilege on Windows.
-        #[cfg(windows)]
-        assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args([&link, &real]).output().unwrap().status.success());
+        crate::testing::link_dir(&real, &link);
 
         let held = lock(&real).await;
         assert!(tokio::time::timeout(Duration::from_millis(200), lock(&link)).await.is_err());

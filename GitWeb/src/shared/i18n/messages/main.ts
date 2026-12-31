@@ -46,7 +46,7 @@ const ptBR = {
     branchNotIntegrated: (branch: string, ahead: number, base: string) =>
       `"${branch}" tem ${ahead} commit(s) que não estão em ${base} — não foi apagada.`,
     deleteBranchFailed: (branch: string) => `Falha ao apagar "${branch}".`,
-    branchMovedSinceCheck: (branch: string) => `"${branch}" recebeu commits depois da verificação. Tente excluir de novo para ver o estado atual.`,
+    branchMovedSinceCheck: (branch: string) => `"${branch}" não foi apagada: ela não está no commit esperado e pode ter commits que só existem aqui. Confira o histórico dela antes de excluir.`,
     behindDefault: (count: number, branch: string) => `${count} commit(s) atrás de origin/${branch}.`,
     noLocalDefaultToAdvance: (branch: string) =>
       ` Não existe uma branch "${branch}" local para avançar — abra o repositório e faça checkout dela, ou um pull na branch atual.`,
@@ -69,6 +69,9 @@ const ptBR = {
     divergedRebaseFailed: 'A branch local divergiu do remoto e o rebase falhou. Resolva os conflitos e tente de novo.',
     historyRewritten:
       'Você reescreveu commits que já estavam no remoto (desfazer ou alterar o último commit). Para publicar, é preciso forçar o push — ele substitui no remoto os commits que você reescreveu.',
+    noPushTarget: (branch: string) => `O git não sabe para qual branch do remoto enviar "${branch}". Configure o upstream dela e tente de novo.`,
+    leaseRejected:
+      'O remoto recebeu commits novos de outra pessoa desde a última busca, então nada foi sobrescrito. Use "Buscar origin", confira o histórico e integre antes de publicar.',
     patchNotUtf8: 'Este trecho está em um arquivo que não é UTF-8, e aplicá-lo assim corromperia os acentos. Prepare ou descarte o arquivo inteiro.',
     fileNotUtf8: (path: string) => `"${path}" não está em UTF-8: gravá-lo por aqui corromperia os acentos. Edite-o em outro programa ou, em um conflito, escolha um dos lados inteiro.`,
     operationBlocksSync: 'Há uma operação em andamento (merge, rebase, cherry-pick ou revert) e o remoto tem commits novos. Conclua ou aborte a operação antes de sincronizar.',
@@ -279,7 +282,7 @@ const en: MainMessages = {
     branchNotIntegrated: (branch: string, ahead: number, base: string) =>
       `"${branch}" has ${ahead} commit(s) that are not on ${base} — it was not deleted.`,
     deleteBranchFailed: (branch: string) => `Failed to delete "${branch}".`,
-    branchMovedSinceCheck: (branch: string) => `"${branch}" got new commits after the check. Try deleting again to see its current state.`,
+    branchMovedSinceCheck: (branch: string) => `"${branch}" was not deleted: it is not at the expected commit and may have commits that exist only here. Check its history before deleting.`,
     behindDefault: (count, branch) => `${count} commit(s) behind origin/${branch}.`,
     noLocalDefaultToAdvance: (branch) =>
       ` There is no local "${branch}" branch to advance — open the repository and check it out, or pull on the current branch.`,
@@ -303,6 +306,9 @@ const en: MainMessages = {
       'The local branch diverged from the remote and the rebase failed. Resolve the conflicts and try again.',
     historyRewritten:
       'You rewrote commits that were already on the remote (undo or amend the last commit). To publish, you need to force push — it replaces the commits you rewrote on the remote.',
+    noPushTarget: (branch) => `Git does not know which remote branch "${branch}" goes to. Set its upstream and try again.`,
+    leaseRejected:
+      'The remote received new commits from someone else since the last fetch, so nothing was overwritten. Use "Fetch origin", check the history and integrate before publishing.',
     patchNotUtf8: 'This hunk is in a file that is not UTF-8, and applying it would corrupt its accented characters. Stage or discard the whole file instead.',
     fileNotUtf8: (path) => `"${path}" is not UTF-8: writing it from here would corrupt its accented characters. Edit it in another program or, in a conflict, keep one whole side.`,
     operationBlocksSync: 'An operation is in progress (merge, rebase, cherry-pick or revert) and the remote has new commits. Conclude or abort it before syncing.',
@@ -506,7 +512,7 @@ const es: MainMessages = {
     branchNotIntegrated: (branch: string, ahead: number, base: string) =>
       `"${branch}" tiene ${ahead} commit(s) que no están en ${base} — no se borró.`,
     deleteBranchFailed: (branch: string) => `No se pudo borrar "${branch}".`,
-    branchMovedSinceCheck: (branch: string) => `"${branch}" recibió commits después de la verificación. Vuelve a intentar borrarla para ver su estado actual.`,
+    branchMovedSinceCheck: (branch: string) => `"${branch}" no se borró: no está en el commit esperado y puede tener commits que solo existen aquí. Revisa su historial antes de borrarla.`,
     behindDefault: (count, branch) => `${count} commit(s) por detrás de origin/${branch}.`,
     noLocalDefaultToAdvance: (branch) =>
       ` No existe una rama "${branch}" local para avanzar — abre el repositorio y haz checkout de ella, o un pull en la rama actual.`,
@@ -531,6 +537,9 @@ const es: MainMessages = {
       'La rama local divergió del remoto y el rebase falló. Resuelve los conflictos e inténtalo de nuevo.',
     historyRewritten:
       'Reescribiste commits que ya estaban en el remoto (deshacer o modificar el último commit). Para publicar, hay que forzar el push — reemplaza en el remoto los commits que reescribiste.',
+    noPushTarget: (branch) => `Git no sabe a qué rama del remoto enviar "${branch}". Configura su upstream e inténtalo de nuevo.`,
+    leaseRejected:
+      'El remoto recibió commits nuevos de otra persona desde la última búsqueda, así que no se sobrescribió nada. Usa "Obtener origin", revisa el historial e integra antes de publicar.',
     patchNotUtf8: 'Este fragmento está en un archivo que no es UTF-8, y aplicarlo así dañaría los acentos. Prepara o descarta el archivo entero.',
     fileNotUtf8: (path) => `"${path}" no está en UTF-8: guardarlo desde aquí dañaría los acentos. Edítalo en otro programa o, en un conflicto, elige uno de los lados entero.`,
     operationBlocksSync: 'Hay una operación en curso (merge, rebase, cherry-pick o revert) y el remoto tiene commits nuevos. Termínala o abórtala antes de sincronizar.',

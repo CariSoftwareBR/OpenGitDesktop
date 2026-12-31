@@ -24,9 +24,6 @@ const ptBR = {
   revertFailed: 'git revert falhou.',
   noBranchToPublish: 'Nenhuma branch atual para publicar.',
   pullConflicts: 'Pull com conflitos. Resolva os arquivos marcados em Alterações antes de continuar.',
-  leaseRejected:
-    'O remoto recebeu commits novos de outra pessoa desde a última busca, então nada foi sobrescrito. Use "Buscar origin", confira o histórico e integre antes de publicar.',
-
   prNoLongerOpen: (n: number, state: string) => `A pull request #${n} não está mais aberta (estado atual: ${state}).`,
   prHeadMoved: (n: number) =>
     `A pull request #${n} recebeu commits novos desde que foi aberta aqui. Os arquivos foram recarregados: revise-os e tente de novo.`,
@@ -105,9 +102,6 @@ const en: M = {
   revertFailed: 'git revert failed.',
   noBranchToPublish: 'No current branch to publish.',
   pullConflicts: 'Pull has conflicts. Resolve the marked files in Changes before continuing.',
-  leaseRejected:
-    'The remote received new commits from someone else since the last fetch, so nothing was overwritten. Use "Fetch origin", check the history and integrate before publishing.',
-
   prNoLongerOpen: (n, state) => `Pull request #${n} is no longer open (current state: ${state}).`,
   prHeadMoved: (n) =>
     `Pull request #${n} got new commits since it was opened here. The files were reloaded: review them and try again.`,
@@ -183,9 +177,6 @@ const es: M = {
   revertFailed: 'git revert falló.',
   noBranchToPublish: 'No hay una rama actual para publicar.',
   pullConflicts: 'Pull con conflictos. Resuelve los archivos marcados en Cambios antes de continuar.',
-  leaseRejected:
-    'El remoto recibió commits nuevos de otra persona desde la última búsqueda, así que no se sobrescribió nada. Usa "Obtener origin", revisa el historial e integra antes de publicar.',
-
   prNoLongerOpen: (n, state) => `La pull request #${n} ya no está abierta (estado actual: ${state}).`,
   prHeadMoved: (n) =>
     `La pull request #${n} recibió commits nuevos desde que se abrió aquí. Los archivos se recargaron: revísalos e inténtalo de nuevo.`,

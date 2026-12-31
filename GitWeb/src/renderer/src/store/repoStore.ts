@@ -38,7 +38,7 @@ import { useAppSettingsStore } from './appSettingsStore'
 import { getT } from '../lib/i18n'
 import { directPushBlock } from '../lib/branchProtection'
 import { readConflictedFile } from '../lib/conflicts'
-import { displayFolder, isInsidePath, joinPath, pathKey } from '../lib/path'
+import { basename, displayFolder, isInsidePath, joinPath, pathKey } from '../lib/path'
 import { extractHunkPatch, parseFileDiff } from '../../../shared/patch'
 
 export type ViewName = 'changes' | 'history' | 'stash' | 'pullRequests' | 'actions' | 'collaborators' | 'dashboard' | 'messages' | 'settings' | 'about'
@@ -96,7 +96,7 @@ interface RepoState {
    */
   leaveViewGuard: ((leave: () => void) => boolean) | null
   /** Runs `leave` now, or once the view that would lose something agrees. */
-  leaveView: (leave: () => void) => void
+  leaveView: (leave: () => void | Promise<void>) => void
   selectedFile: SelectedFile | null
   diffText: string
   conflictContent: string | null
@@ -157,7 +157,8 @@ interface RepoState {
   /** Keeps one path of a case collision (agents.md / AGENTS.md); `source` picks the content. */
   resolveCaseCollision: (keepPath: string, source: string) => Promise<boolean>
   /** `expected`: the commit an approval card showed; main stages its paths and commits only if nothing moved. */
-  commitChanges: (summary: string, description: string, expected?: CommitTarget, api?: Window['api']) => Promise<void>
+  /** Whether the commit was made: a push after it can still fail, in `error`. */
+  commitChanges: (summary: string, description: string, expected?: CommitTarget, api?: Window['api']) => Promise<boolean>
   /** Creates the repo on GitHub, sets origin and pushes; null (with `error` set) on failure. */
   publishRepository: (input: PublishRepositoryInput, api?: Window['api']) => Promise<PublishRepositoryResult | null>
   /** With `expectedHash`, refuses unless HEAD is still that commit and unpublished. */
@@ -199,7 +200,8 @@ interface RepoState {
   deleteBranch: (name: string, force: boolean) => Promise<boolean>
   /** Deletes a branch the user confirmed after its delete check; false when it failed. */
   /** remoteTip: also delete origin/<name>, only while it is still at that commit; null keeps it. */
-  deleteCheckedBranch: (name: string, expectedTip: string, remoteTip: string | null) => Promise<boolean>
+  /** `merged`: `expectedTip` is the commit a pull request merged; a branch that is only behind it goes too. */
+  deleteCheckedBranch: (name: string, expectedTip: string, remoteTip: string | null, merged?: boolean) => Promise<boolean>
   renameBranch: (oldName: string, newName: string) => Promise<void>
   forcePush: () => Promise<void>
   dismissForcePush: () => void
@@ -321,6 +323,52 @@ let refreshLogSeq = 0
 // own refresh can overlap on the same repo.
 let refreshBranchesSeq = 0
 let refreshStashesSeq = 0
+
+/** Opens `path` once the view on screen lets the user go; false while it still asks. */
+async function leaveAndOpen(get: () => RepoState, path: string): Promise<boolean> {
+  let opening: Promise<void> | undefined
+  get().leaveView(() => (opening = get().openRepository(path)))
+  await opening
+  return opening !== undefined
+}
+
+/**
+ * What an action on `path`, the open repository, may still say once it ends.
+ * After the user opened another one, its result is not about what is on
+ * screen; only a failure is shown, naming the repository it came from.
+ */
+function inOpenRepo(
+  set: (partial: Partial<RepoState>) => void,
+  get: () => RepoState,
+  path: string
+): {
+  left: () => boolean
+  set: (partial: Partial<RepoState>) => void
+  fail: (err: unknown) => void
+  done: () => void
+  hasConflicts: () => Promise<boolean>
+} {
+  const generation = repoOpenGeneration
+  const left = (): boolean => get().currentRepoPath !== path
+  return {
+    left,
+    set: (partial) => {
+      if (!left()) set(partial)
+    },
+    fail: (err) => {
+      const message = describeError(err)
+      set({ error: left() ? `${basename(path)}: ${message}` : message })
+    },
+    // Whatever opened or closed a repository since then clears isBusy itself.
+    done: () => {
+      if (generation === repoOpenGeneration) set({ isBusy: false })
+    },
+    hasConflicts: async () => {
+      const status = left() ? await window.api.git.status(path) : get().status
+      return status?.entries.some(isConflicted) ?? false
+    }
+  }
+}
 
 export const useRepoStore = create<RepoState>((set, get) => ({
   currentRepoPath: null,
@@ -598,12 +646,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
           upstreamError = describeError(err)
         })
       }
-      await get().openRepository(destination)
+      // Still in a view with unsaved work: cloned, and opened if the user lets it go.
+      const opened = await leaveAndOpen(get, destination)
+      if (!opened) set({ isBusy: false })
       // A clone is a full fetch — "never fetched" would be wrong right after it.
-      if (get().currentRepoPath === destination) {
-        set({ lastFetchedAt: Date.now() })
-        if (upstreamError) set({ error: getT().clone.upstreamFailed(upstreamError) })
-      }
+      if (get().currentRepoPath === destination) set({ lastFetchedAt: Date.now() })
+      if (upstreamError && (!opened || get().currentRepoPath === destination)) set({ error: getT().clone.upstreamFailed(upstreamError) })
       return 'ok'
     } catch (err) {
       set({ error: describeError(err), isBusy: false })
@@ -642,7 +690,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       // A background refresh that ran between the rename and now failed on the
       // old path; its "folder is gone" error says nothing about the repository.
       repoOpenGeneration++
-      set({ currentRepoPath: follow(current), error: errorBefore })
+      set({ currentRepoPath: follow(current), error: errorBefore, isBusy: false })
       await window.api.settings.setLastRepositoryPath(follow(current))
       await Promise.all([get().refreshStatus(), get().refreshBranches(), get().refreshLog()])
     }
@@ -760,8 +808,14 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   leaveView: (leave) => {
     // Asked once: from here on the view is free to go.
     const go = (): void => {
+      const { leaveViewGuard, view, currentRepoPath } = get()
       set({ leaveViewGuard: null })
-      leave()
+      // A repository that did not open left the user in the view, still with something to lose.
+      const stayed = (): void => {
+        const now = get()
+        if (now.view === view && now.currentRepoPath === currentRepoPath && !now.leaveViewGuard) set({ leaveViewGuard })
+      }
+      void Promise.resolve(leave()).then(stayed, stayed)
     }
     if (!get().leaveViewGuard?.(go)) go()
   },
@@ -846,40 +900,44 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   stagePaths: async (paths: string[]) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     try {
       await window.api.git.stage(paths, currentRepoPath)
       await get().refreshStatus()
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     }
   },
 
   unstagePaths: async (paths: string[]) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     try {
       await window.api.git.unstage(paths, currentRepoPath)
       await get().refreshStatus()
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     }
   },
 
   discardPaths: async (paths: string[]) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     try {
       await window.api.git.discard(paths, currentRepoPath)
-      set({ selectedFile: null, diffText: '' })
+      here.set({ selectedFile: null, diffText: '' })
       await get().refreshStatus()
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     }
   },
 
   ignorePatterns: async (patterns, paths, shouldStopTracking) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       const result = await window.api.git.addToGitIgnore(currentRepoPath, patterns)
@@ -888,53 +946,57 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         const tracked = await window.api.git.stopTracking(currentRepoPath, paths)
         if (!tracked.success) throw new Error(tracked.message)
       }
-      set({ selectedFile: null, diffText: '' })
+      here.set({ selectedFile: null, diffText: '' })
       await get().refreshStatus()
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   resolveCaseCollision: async (keepPath, source) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.resolveCaseCollision(currentRepoPath, keepPath, source)
-      set({ selectedFile: null, diffText: '' })
+      here.set({ selectedFile: null, diffText: '' })
       await get().refreshStatus()
       return true
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return false
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   publishRepository: async (input, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return null
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       const result = await api.github.publishRepository(currentRepoPath, input)
-      set({ lastFetchedAt: Date.now() })
+      here.set({ lastFetchedAt: Date.now() })
       return result
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return null
     } finally {
       // Also after a failed push: the repository and origin may already exist.
       await Promise.all([get().refreshStatus(), get().refreshBranches(), get().refreshLog()])
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   commitChanges: async (summary: string, description: string, expected?: CommitTarget, api = window.api) => {
     const { currentRepoPath } = get()
-    if (!currentRepoPath) return
+    if (!currentRepoPath) return false
+    let committed = false
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       // Never commit onto a branch that would refuse the push: the commit
@@ -944,13 +1006,13 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       const block = await directPushBlock(expected ? await window.api.git.status(currentRepoPath) : get().status)
       if (block) {
         const { branch, rules } = block
-        set({ error: getT().stores.protectedBranchBlocked(branch, rules.requiresPullRequest, (rules.requiredChecks ?? []).join(', ')) })
-        return
+        here.fail(new Error(getT().stores.protectedBranchBlocked(branch, rules.requiresPullRequest, (rules.requiredChecks ?? []).join(', '))))
+        return false
       }
 
-      const generation = repoOpenGeneration
       await api.git.commit(summary, description, currentRepoPath, expected)
-      set({ selectedFile: null, diffText: '' })
+      committed = true
+      here.set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
 
       if (useAppSettingsStore.getState().settings?.commitAndPush) {
@@ -960,51 +1022,52 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         if (status.branch) {
           try {
             await api.git.push(currentRepoPath, status.branch, !status.upstream)
-            set({ lastFetchedAt: Date.now() })
+            here.set({ lastFetchedAt: Date.now() })
             await Promise.all([get().refreshStatus(), get().refreshBranches()])
           } catch (err) {
-            if (isHistoryRewritten(err)) {
-              if (generation === repoOpenGeneration) set({ forcePushPrompt: { branch: status.branch } })
-            }
-            else set({ error: getT().stores.pushFailedAfterCommit(describeError(err)) })
+            if (isHistoryRewritten(err) && !here.left()) set({ forcePushPrompt: { branch: status.branch } })
+            else here.fail(new Error(getT().stores.pushFailedAfterCommit(describeError(err))))
           }
         }
       }
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
+    return committed
   },
 
   undoLastCommit: async (expectedHash?: string, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       if (expectedHash) await api.git.undoUnpublishedCommit(currentRepoPath, expectedHash)
       else await api.git.resetSoftHead(currentRepoPath)
-      set({ selectedFile: null, diffText: '' })
+      here.set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   amendCommit: async (summary?: string, description?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.commitAmend(currentRepoPath, summary, description)
-      set({ selectedFile: null, diffText: '' })
+      here.set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
@@ -1016,6 +1079,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     // resolve the index against the new diff and stage the wrong hunk.
     if (isHunkBusy) return
     const generation = repoOpenGeneration
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isHunkBusy: true })
     try {
       const stagedDiff = action === 'unstage'
@@ -1048,7 +1112,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         action === 'stage' ? !stillUnstaged && stillStaged : action === 'unstage' ? stillStaged : Boolean(selectedFile?.staged && stillStaged)
       await get().selectFile(path, viewStaged)
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
       set({ isHunkBusy: false })
     }
@@ -1210,7 +1274,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       if (!left()) set({ error: describeError(err) })
       return false
     } finally {
-      set({ isBusy: false })
+      if (!left()) set({ isBusy: false })
     }
   },
 
@@ -1218,16 +1282,18 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     const { switchBlocked, currentRepoPath } = get()
     if (!switchBlocked || !currentRepoPath) return
     const generation = repoOpenGeneration
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ switchBlocked: null, isBusy: true, error: null })
     try {
       // -u: untracked files can block a checkout just like tracked edits.
       await window.api.git.stashPush(currentRepoPath, getT().stores.leftChangesStash(switchBlocked.from))
       if (generation === repoOpenGeneration) set({ selectedFile: null, diffText: '' })
     } catch (err) {
-      set({ error: describeError(err), isBusy: false })
+      here.fail(err)
       return
+    } finally {
+      here.done()
     }
-    set({ isBusy: false })
     if (generation !== repoOpenGeneration) return
     // Should the switch still fail, the changes are already safe in the stash.
     const switched = await get().runCheckout(switchBlocked.target, switchBlocked.remote, { interactive: false })
@@ -1238,13 +1304,14 @@ export const useRepoStore = create<RepoState>((set, get) => ({
 
   openWorktree: async (path) => {
     set({ worktreeBlocked: null })
-    await get().openRepository(path)
+    await leaveAndOpen(get, path)
   },
 
   pruneWorktreesAndSwitch: async (branch, options) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
     const generation = repoOpenGeneration
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ worktreeBlocked: null, isBusy: true, error: null })
     try {
       await window.api.git.pruneWorktrees(currentRepoPath)
@@ -1253,14 +1320,14 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       // on the same dialog.
       const held = (await window.api.git.worktrees(currentRepoPath)).find((w) => w.branch === branch && w.locked)
       if (held) {
-        set({ error: getT().stores.branchInLockedWorktree(branch, displayFolder(held.path)) })
+        here.fail(new Error(getT().stores.branchInLockedWorktree(branch, displayFolder(held.path))))
         return false
       }
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return false
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
     if (generation !== repoOpenGeneration) return false
     return get().switchBranch(branch, options)
@@ -1284,56 +1351,60 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   createBranch: async (name: string, checkout: boolean, from?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.createBranch(name, currentRepoPath, checkout, from)
       await get().refreshBranches()
       if (checkout) await Promise.all([get().refreshStatus(), get().refreshLog()])
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   mergeBranch: async (branchName: string, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       const result = await api.git.merge(branchName, currentRepoPath)
       await Promise.all([get().refreshStatus(), get().refreshLog()])
-      const hasConflicts = get().status?.entries.some(isConflicted)
+      const hasConflicts = await here.hasConflicts()
       if (result.exitCode !== 0 && !hasConflicts) {
         throw new Error(result.stderr.trim() || getT().stores.mergeFailed(branchName))
       }
       if (hasConflicts) {
-        set({ error: getT().stores.mergeConflicts })
+        here.fail(new Error(getT().stores.mergeConflicts))
       }
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   revertCommit: async (hash: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       const result = await window.api.git.revertCommit(hash, currentRepoPath)
       await Promise.all([get().refreshStatus(), get().refreshLog()])
-      const hasConflicts = get().status?.entries.some(isConflicted)
+      const hasConflicts = await here.hasConflicts()
       if (hasConflicts) {
-        set({ view: 'changes', error: getT().stores.revertConflicts })
+        if (!here.left()) get().setView('changes')
+        here.fail(new Error(getT().stores.revertConflicts))
       } else if (result.exitCode !== 0) {
         throw new Error(result.stderr.trim() || getT().stores.revertFailed)
       }
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
@@ -1341,17 +1412,19 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
     const generation = repoOpenGeneration
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       // The merge must see what origin has now, not the last fetch.
       await window.api.git.fetch(currentRepoPath)
-      set({ lastFetchedAt: Date.now() })
+      here.set({ lastFetchedAt: Date.now() })
       await get().refreshBranches()
     } catch (err) {
-      set({ error: describeError(err), isBusy: false })
+      here.fail(err)
       return
+    } finally {
+      here.done()
     }
-    set({ isBusy: false })
     // Another repository opened meanwhile: the merge must not land there.
     if (generation !== repoOpenGeneration) return
     if (get().status?.branch !== head) {
@@ -1365,45 +1438,47 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     await get().mergeBranch(`origin/${base}`)
     if (generation !== repoOpenGeneration) return
     // Conflicts (the usual reason to be here) are resolved in Alterações.
-    set({ view: 'changes' })
+    get().setView('changes')
   },
 
   continueOperation: async (skip = false, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return null
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       const result = await api.git.continueOperation(currentRepoPath, skip)
-      set({ selectedFile: null, diffText: '', conflictContent: null })
+      here.set({ selectedFile: null, diffText: '', conflictContent: null })
       await Promise.all([get().refreshStatus(), get().refreshLog(), get().refreshBranches()])
       return result
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return null
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   abortMerge: async () => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.abortOperation(currentRepoPath)
-      set({ selectedFile: null, diffText: '', conflictContent: null })
+      here.set({ selectedFile: null, diffText: '', conflictContent: null })
       await get().refreshStatus()
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   sync: async () => {
     const { currentRepoPath, status } = get()
     if (!currentRepoPath || !status) return
-    const generation = repoOpenGeneration
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       if (!status.upstream) {
@@ -1415,12 +1490,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       } else if (status.behind > 0) {
         const result = await window.api.git.pull(currentRepoPath)
         await get().refreshStatus()
-        const hasConflicts = get().status?.entries.some(isConflicted)
+        const hasConflicts = await here.hasConflicts()
         if (result.exitCode !== 0 && !hasConflicts) {
           throw new Error(result.stderr.trim() || getT().stores.pullFailed)
         }
         if (hasConflicts) {
-          set({ error: getT().stores.pullConflicts })
+          here.fail(new Error(getT().stores.pullConflicts))
         }
       } else if (status.ahead > 0) {
         await window.api.git.push(currentRepoPath, status.branch ?? '', false)
@@ -1428,15 +1503,13 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         await window.api.git.fetch(currentRepoPath)
       }
       // Every branch above talked to the remote (push fetches first).
-      set({ lastFetchedAt: Date.now() })
+      here.set({ lastFetchedAt: Date.now() })
       await Promise.all([get().refreshStatus(), get().refreshBranches(), get().refreshLog()])
     } catch (err) {
-      if (isHistoryRewritten(err) && status.branch) {
-        if (generation === repoOpenGeneration) set({ forcePushPrompt: { branch: status.branch } })
-      }
-      else set({ error: describeError(err) })
+      if (isHistoryRewritten(err) && status.branch && !here.left()) set({ forcePushPrompt: { branch: status.branch } })
+      else here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
@@ -1445,6 +1518,7 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   deleteBranch: async (name: string, force: boolean) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return true
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.deleteBranch(name, currentRepoPath, force)
@@ -1453,63 +1527,61 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     } catch (err) {
       const message = describeError(err)
       if (!force && /not fully merged/i.test(message)) return false
-      set({ error: message })
+      here.fail(err)
       return true
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
-  deleteCheckedBranch: async (name: string, expectedTip: string, remoteTip: string | null) => {
+  deleteCheckedBranch: async (name: string, expectedTip: string, remoteTip: string | null, merged = false) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       // Local first: its tip guard confirms the branch is still what the dialog checked.
-      await window.api.git.deleteCheckedBranch(currentRepoPath, name, expectedTip)
+      await window.api.git.deleteCheckedBranch(currentRepoPath, name, expectedTip, merged)
       if (remoteTip) await window.api.git.deleteRemoteBranch(name, currentRepoPath, remoteTip)
       return true
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return false
     } finally {
       await get().refreshBranches()
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   renameBranch: async (oldName: string, newName: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.renameBranch(oldName, newName, currentRepoPath)
       await Promise.all([get().refreshStatus(), get().refreshBranches()])
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   forcePush: async () => {
-    const { currentRepoPath } = get()
-    if (!currentRepoPath) return
+    // The branch the dialog named, not whichever is checked out by now.
+    const { currentRepoPath, forcePushPrompt } = get()
+    if (!currentRepoPath || !forcePushPrompt) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null, forcePushPrompt: null })
     try {
-      await window.api.git.forcePush(currentRepoPath)
-      set({ lastFetchedAt: Date.now() })
+      await window.api.git.forcePush(currentRepoPath, forcePushPrompt.branch)
+      here.set({ lastFetchedAt: Date.now() })
       await Promise.all([get().refreshStatus(), get().refreshBranches(), get().refreshLog()])
     } catch (err) {
-      const message = describeError(err)
-      // The lease did its job: someone pushed after our last fetch.
-      set({
-        error: /stale info|rejected/i.test(message)
-          ? getT().stores.leaseRejected
-          : message
-      })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
@@ -1518,69 +1590,74 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   pushStash: async (message: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.stashPush(currentRepoPath, message)
-      set({ selectedFile: null, diffText: '' })
+      here.set({ selectedFile: null, diffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshStashes()])
       return true
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return false
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   applyStash: async (ref: string, hash?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.stashApply(currentRepoPath, ref, hash)
       await get().refreshStatus()
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   popStash: async (ref: string, hash?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.stashPop(currentRepoPath, ref, hash)
       await Promise.all([get().refreshStatus(), get().refreshStashes()])
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   dropStash: async (ref: string, hash?: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.stashDrop(currentRepoPath, ref, hash)
       await get().refreshStashes()
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   resolveConflict: async (path: string, content: string, expected: string) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       if ((await readConflictedFile(currentRepoPath, path)) !== expected) {
-        if (get().selectedFile?.path === path) await get().selectFile(path, false)
+        if (!here.left() && get().selectedFile?.path === path) await get().selectFile(path, false)
         throw new Error(getT().stores.fileChangedSinceDiff)
       }
       await window.api.fs.writeRepoFile(currentRepoPath, path, content)
@@ -1588,26 +1665,27 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       // Status first: clearing the selection while the list still shows the
       // file as conflicted let the auto-select re-open it with its new content.
       await get().refreshStatus()
-      set({ selectedFile: null, conflictContent: null })
+      here.set({ selectedFile: null, conflictContent: null })
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   resolveConflictWithSide: async (path: string, side: ConflictSide) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.resolveConflictWithSide(currentRepoPath, path, side)
       await get().refreshStatus()
-      set({ selectedFile: null, conflictContent: null })
+      here.set({ selectedFile: null, conflictContent: null })
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
@@ -1687,8 +1765,12 @@ export const useRepoStore = create<RepoState>((set, get) => ({
       if (everywhere.some((c) => c.hash === hash)) set({ log: everywhere, logScope: 'all' })
     }
     if (!get().log.some((c) => c.hash === hash)) return false
-    set({ view: 'history', historyFocus: { hash, nonce: ++historyFocusNonce } })
-    await get().selectCommit(hash)
+    let selecting: Promise<void> | undefined
+    get().leaveView(() => {
+      set({ view: 'history', historyFocus: { hash, nonce: ++historyFocusNonce } })
+      selecting = get().selectCommit(hash)
+    })
+    await selecting
     return true
   },
 
@@ -1699,51 +1781,54 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   createTag: async (name, ref, message) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.createTag(currentRepoPath, name, ref, message)
       await get().refreshLog()
       return true
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return false
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   pushTag: async (name) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return false
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       await window.api.git.pushTag(currentRepoPath, name)
       await get().refreshLog()
       return true
     } catch (err) {
-      set({ error: describeError(err) })
+      here.fail(err)
       return false
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 
   runLocalRebase: async (steps, expectedHead, api = window.api) => {
     const { currentRepoPath } = get()
     if (!currentRepoPath) return null
+    const here = inOpenRepo(set, get, currentRepoPath)
     set({ isBusy: true, error: null })
     try {
       const result = await api.git.runLocalRebase(currentRepoPath, steps, expectedHead)
-      selectCommitSeq++
-      set({ selectedCommit: null, commitDiffText: '' })
+      if (!here.left()) selectCommitSeq++
+      here.set({ selectedCommit: null, commitDiffText: '' })
       await Promise.all([get().refreshStatus(), get().refreshLog()])
       return result.commitCount
     } catch (err) {
       await Promise.all([get().refreshStatus(), get().refreshLog()])
-      set({ error: describeError(err) })
+      here.fail(err)
       return null
     } finally {
-      set({ isBusy: false })
+      here.done()
     }
   },
 

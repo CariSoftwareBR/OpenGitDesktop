@@ -13,11 +13,12 @@ use crate::js;
 use crate::error::AppResult;
 use crate::msg;
 
-/// A GitHub login: a user's or organization's name, or an app's "name[bot]".
+/// A GitHub login: a user's or organization's name (with `_` when a company
+/// manages the account), or an app's "name[bot]".
 /// (src/shared/github.ts isGitHubLogin)
 pub fn is_github_login(login: &str) -> bool {
     static BOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\[bot\]$").unwrap());
-    static OWNER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$").unwrap());
+    static OWNER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$").unwrap());
     OWNER.is_match(&BOT.replace(login, ""))
 }
 

@@ -185,6 +185,8 @@ pub struct FileTimelineEntry {
     pub commit: CommitSummary,
     pub additions: u64,
     pub deletions: u64,
+    /// The file's name in this commit: --follow goes past renames.
+    pub path: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -908,24 +910,24 @@ pub async fn get_branches(cwd: &Path) -> AppResult<Vec<BranchInfo>> {
     // %(worktreepath) names the folder each branch is checked out in: this one
     // for the current branch, another worktree's for a branch git will refuse
     // to check out here.
-    let with_worktree = format!("--format=%(HEAD){FS}%(refname:lstrip=2){FS}%(worktreepath)");
+    let with_worktree = format!("--format=%(HEAD){FS}%(refname){FS}%(worktreepath)");
     let mut result = super::read(&["branch", with_worktree.as_str()], cwd).await?;
     // %(worktreepath) needs git 2.23+; older ones still list the branches, just
     // without knowing which are open elsewhere.
     if !result.ok() && result.stderr.contains("worktreepath") {
-        let plain = format!("--format=%(HEAD){FS}%(refname:lstrip=2)");
+        let plain = format!("--format=%(HEAD){FS}%(refname)");
         result = super::read(&["branch", plain.as_str()], cwd).await?;
     }
     let result = check(result, &["branch"])?;
     let rows: Vec<(String, bool, String)> = result
         .stdout
         .split('\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| {
+        .filter_map(|line| {
             let mut fields = line.split(FS);
             let head = fields.next().unwrap_or("");
-            let name = fields.next().unwrap_or("").to_string();
-            (name, head == "*", fields.next().unwrap_or("").to_string())
+            // With HEAD detached git lists it too, as "(HEAD detached at abc123)": not a branch.
+            let name = fields.next().unwrap_or("").strip_prefix("refs/heads/")?.to_string();
+            Some((name, head == "*", fields.next().unwrap_or("").to_string()))
         })
         .collect();
     Ok(blocking(move || {
@@ -1249,10 +1251,40 @@ async fn run_show_with_merge_diff(args: &[&str], cwd: &Path) -> AppResult<GitRes
 
 pub async fn get_commit_files(hash: &str, cwd: &Path) -> AppResult<Vec<CommitFile>> {
     assert_not_option(hash, msg!("git.labels.commitRef"))?;
-    // -z: names come raw (no "a\303\247..." quoting of non-ASCII) and a rename
-    // is three records (status, old, new) instead of one tab-joined line.
     let result = check(run_show_with_merge_diff(&["--name-status", "-z", "--pretty=format:", &format!("{hash}^{{commit}}")], cwd).await?, &["show"])?;
-    let parts: Vec<&str> = result.stdout.split('\0').collect();
+    Ok(parse_name_status(&result.stdout))
+}
+
+/// Asked for by its new name alone, git shows a renamed file as entirely new.
+pub(super) fn is_new_file(diff: &str) -> bool {
+    diff.lines().any(|line| line.starts_with("new file mode "))
+}
+
+/// The renamed file's part of a diff asked for by both its names: a name that
+/// is a folder on the other side brings the files in it along.
+pub(super) fn renamed_part(diff: &str) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            parts.push(String::new());
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push_str(line);
+        }
+    }
+    parts.into_iter().find(|part| part.lines().any(|line| line.starts_with("rename from ")))
+}
+
+/// The name `path` had before being renamed.
+pub(super) fn renamed_from(files: Vec<CommitFile>, path: &str) -> Option<String> {
+    files.into_iter().find(|file| file.path == path && file.status.starts_with('R')).and_then(|file| file.old_path)
+}
+
+/// `--name-status -z`. -z: names come raw (no "a\303\247..." quoting of
+/// non-ASCII) and a rename is three records (status, old, new) instead of one
+/// tab-joined line.
+pub(super) fn parse_name_status(output: &str) -> Vec<CommitFile> {
+    let parts: Vec<&str> = output.split('\0').collect();
     let part = |i: usize| parts.get(i).copied().unwrap_or("").to_string();
     let mut files = Vec::new();
     let mut i = 0;
@@ -1268,7 +1300,7 @@ pub async fn get_commit_files(hash: &str, cwd: &Path) -> AppResult<Vec<CommitFil
             i += 2;
         }
     }
-    Ok(files)
+    files
 }
 
 pub async fn get_commit_patch(cwd: &Path, reference: &str) -> AppResult<String> {
@@ -1281,9 +1313,16 @@ pub async fn get_commit_diff(hash: &str, path: &str, cwd: &Path) -> AppResult<St
     assert_not_option(hash, msg!("git.labels.commitRef"))?;
     // Same first-parent handling as get_commit_patch/get_commit_files: a plain
     // `git show` on a merge commit prints no diff at all.
-    let path = literal_path(path);
-    let result = run_show_with_merge_diff(&["-U3", "--pretty=format:", hash, "--", &path], cwd).await?;
-    Ok(check(result, &["show"])?.stdout)
+    let literal = literal_path(path);
+    let args = ["-U3", "--pretty=format:", hash, "--", &literal];
+    let diff = check(run_show_with_merge_diff(&args, cwd).await?, &["show"])?.stdout;
+    if !is_new_file(&diff) {
+        return Ok(diff);
+    }
+    let Some(old) = renamed_from(get_commit_files(hash, cwd).await?, path) else { return Ok(diff) };
+    let old = literal_path(&old);
+    let both = check(run_show_with_merge_diff(&[&args[..], &[&old]].concat(), cwd).await?, &["show"])?.stdout;
+    Ok(renamed_part(&both).unwrap_or(diff))
 }
 
 // --- History graph, stats, blame, tags, local reorganization -----------------
@@ -1452,17 +1491,25 @@ pub async fn get_file_timeline(cwd: &Path, relative_path: &str, limit: i64) -> A
     paths::resolve_within_repo(&paths::text(cwd), &path)?;
     let pretty = format!("--pretty=format:{RS}{}{GS}", log_format(&[]));
     let pathspec = literal_path(&path);
-    let args = ["log", "--follow", "-n", &limit.to_string(), &pretty, "--numstat", "--", &pathspec];
+    let args = ["-c", "core.quotePath=false", "log", "--follow", "-n", &limit.to_string(), &pretty, "--raw", "--numstat", "--", &pathspec];
     let result = super::read(&args, cwd).await?;
     if !result.ok() && NO_HISTORY.is_match(&result.stderr) {
         return Ok(Vec::new());
     }
     let result = check(result, &["log", "--follow"])?;
+    // Newest first: before the commit that renamed it, the file had the old name.
+    let mut name = path;
     Ok(parse_stat_records(&result.stdout)
         .into_iter()
         .map(|(commit, stat)| {
             let stats = sum_numstat(&stat);
-            FileTimelineEntry { commit, additions: stats.additions, deletions: stats.deletions }
+            // --raw: ":<modes> <blobs> R100\told\tnew", or a single path when it is not a rename.
+            let raw: Vec<&str> = stat.lines().find(|line| line.starts_with(':')).map(|line| line.split('\t').skip(1).collect()).unwrap_or_default();
+            // Quoted by git (a quote, a backslash or a tab in it): the name known so far is the real one.
+            let plain = |path: Option<&&str>, known: &str| path.filter(|path| !path.starts_with('"')).map_or_else(|| known.to_string(), |path| path.to_string());
+            let here = plain(raw.last(), &name);
+            name = plain(raw.first(), &here);
+            FileTimelineEntry { commit, additions: stats.additions, deletions: stats.deletions, path: here }
         })
         .collect())
 }
@@ -1998,6 +2045,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_file_timeline_names_the_file_as_it_was_before_a_rename() {
+        let dir = crate::testing::repo("timeline-rename");
+        let lines: String = (1..=20).map(|n| format!("{n}\n")).collect();
+        crate::testing::commit_file(&dir.0, "histórico.txt", &lines, "one");
+        crate::testing::git(&dir.0, &["mv", "histórico.txt", "new.txt"]);
+        crate::testing::git(&dir.0, &["commit", "-q", "-m", "rename"]);
+        crate::testing::commit_file(&dir.0, "new.txt", &format!("{lines}21\n"), "three");
+        let timeline = get_file_timeline(&dir.0, "new.txt", 200).await.unwrap();
+        assert_eq!(timeline.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["new.txt", "new.txt", "histórico.txt"]);
+        for entry in &timeline {
+            assert!(get_file_blame(&dir.0, &entry.path, Some(&entry.commit.hash)).await.is_ok(), "{}", entry.commit.summary);
+        }
+    }
+
+    #[tokio::test]
     async fn reports_stats_ranges_containing_refs_blame_and_the_file_timeline() {
         let h = history();
         let repo = &h.repo.0;
@@ -2025,6 +2087,7 @@ mod tests {
         let timeline = get_file_timeline(repo, "a.txt", 200).await.unwrap();
         assert_eq!(summaries(timeline.iter().map(|e| &e.commit)), ["third", "second", "initial"]);
         assert_eq!((timeline[0].additions, timeline[0].deletions), (2, 1));
+        assert!(timeline.iter().all(|e| e.path == "a.txt"));
     }
 
     #[tokio::test]
@@ -2753,5 +2816,61 @@ mod tests {
         assert_eq!(err, msg!("git.rebaseWouldOverwrite", "config.local").into());
         assert_eq!(fs::read_to_string(repo.join("config.local")).unwrap(), "PRIVATE\n");
         assert_eq!(git(repo, &["symbolic-ref", "--short", "HEAD"]), "main");
+    }
+
+    #[tokio::test]
+    async fn a_detached_head_is_not_listed_as_a_branch() {
+        let dir = repo("detached-branches");
+        commit_file(&dir.0, "a.txt", "a\n", "a");
+        git(&dir.0, &["checkout", "-q", "--detach"]);
+        let names: Vec<(String, bool)> = get_branches(&dir.0).await.unwrap().into_iter().map(|b| (b.name, b.is_current)).collect();
+        assert_eq!(names, [("main".to_string(), false)]);
+    }
+
+    #[tokio::test]
+    async fn a_file_renamed_into_a_folder_of_its_own_name_shows_only_its_own_lines() {
+        let dir = repo("rename-into-folder");
+        let body: String = (1..=30).map(|n| format!("{n}\n")).collect();
+        commit_file(&dir.0, "config", &body, "a");
+        git(&dir.0, &["mv", "config", "moved"]);
+        fs::create_dir(dir.0.join("config")).unwrap();
+        git(&dir.0, &["mv", "moved", "config/index.txt"]);
+        fs::write(dir.0.join("config/index.txt"), body.replace("\n5\n", "\nfive\n")).unwrap();
+        fs::write(dir.0.join("config/other.txt"), "other\n").unwrap();
+        git(&dir.0, &["add", "-A"]);
+        let own = |diff: String| {
+            assert!(diff.contains("rename from config\n") && diff.contains("+five"), "{diff}");
+            assert!(!diff.contains("other"), "{diff}");
+        };
+        own(super::super::repo::get_diff("config/index.txt", &dir.0, true).await.unwrap());
+        git(&dir.0, &["commit", "-qm", "rename"]);
+        own(get_commit_diff("HEAD", "config/index.txt", &dir.0).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_file_timeline_keeps_the_real_name_git_quotes() {
+        let dir = repo("timeline-quoted");
+        commit_file(&dir.0, "a.txt", "1\n", "a");
+        fs::write(dir.0.join("a.txt"), "something else\n").unwrap();
+        let blob = git(&dir.0, &["hash-object", "-w", "a.txt"]);
+        // Into the index only: Windows allows no such name on disk.
+        git(&dir.0, &["-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", &format!("100644,{blob},we\"ird.txt")]);
+        git(&dir.0, &["commit", "-qm", "quoted"]);
+        let timeline = get_file_timeline(&dir.0, "we\"ird.txt", 10).await.unwrap();
+        assert_eq!(timeline.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["we\"ird.txt"]);
+    }
+
+    #[tokio::test]
+    async fn a_renamed_file_shows_only_the_lines_that_changed() {
+        let dir = repo("rename-diff");
+        let body: String = (1..=30).map(|n| format!("{n}\n")).collect();
+        commit_file(&dir.0, "old.txt", &body, "a");
+        git(&dir.0, &["mv", "old.txt", "new.txt"]);
+        fs::write(dir.0.join("new.txt"), body.replace("\n5\n", "\nfive\n")).unwrap();
+        git(&dir.0, &["add", "-A"]);
+        let changed = |diff: &str| diff.lines().filter(|l| (l.starts_with('+') || l.starts_with('-')) && !l.starts_with("+++") && !l.starts_with("---")).map(String::from).collect::<Vec<_>>();
+        assert_eq!(changed(&super::super::repo::get_diff("new.txt", &dir.0, true).await.unwrap()), ["-5", "+five"]);
+        git(&dir.0, &["commit", "-qm", "rename"]);
+        assert_eq!(changed(&get_commit_diff("HEAD", "new.txt", &dir.0).await.unwrap()), ["-5", "+five"]);
     }
 }

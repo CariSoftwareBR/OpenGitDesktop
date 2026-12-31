@@ -17,6 +17,7 @@ use crate::ctx::Ctx;
 use crate::error::{AppError, AppResult};
 use crate::ipc::{blocking, json, Args};
 use crate::{bail, msg};
+use super::history::{is_new_file, parse_name_status, renamed_from, renamed_part};
 use super::ops::assert_worktree_paths_within_repo;
 use crate::paths;
 use crate::sensitive::{finding_paths, scan_for_sensitive, ExtraFile, SensitiveFinding};
@@ -320,6 +321,11 @@ pub fn group_case_collisions(entries: &[IndexEntry]) -> Vec<Vec<IndexEntry>> {
     groups
 }
 
+async fn index_path(cwd: &Path) -> AppResult<PathBuf> {
+    let asked = ["rev-parse", "--git-path", "index"];
+    Ok(cwd.join(read_checked(&asked, cwd, &asked[..2]).await?.trim()))
+}
+
 type CaseGroups = Vec<Vec<IndexEntry>>;
 
 /// The colliding groups in the index. Status is polled every few seconds, so
@@ -327,7 +333,12 @@ type CaseGroups = Vec<Vec<IndexEntry>>;
 async fn case_collision_groups(cwd: &Path) -> AppResult<CaseGroups> {
     static CACHE: LazyLock<Mutex<HashMap<String, (String, CaseGroups)>>> = LazyLock::new(Default::default);
     let key = queue_key(cwd);
-    let stamp = tokio::fs::metadata(cwd.join(".git").join("index")).await.ok().map(|info| {
+    let index = match tokio::fs::metadata(cwd.join(".git").join("index")).await {
+        Ok(info) => Ok(info),
+        // A linked worktree keeps its index elsewhere, and its .git is a file.
+        Err(_) => tokio::fs::metadata(index_path(cwd).await?).await,
+    };
+    let stamp = index.ok().map(|info| {
         let modified = info.modified().ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok()).map_or(0, |at| at.as_nanos());
         format!("{modified}:{}", info.len())
     });
@@ -608,8 +619,21 @@ async fn read_checked(args: &[&str], cwd: &Path, label: &[&str]) -> AppResult<St
 
 pub async fn get_diff(path: &str, cwd: &Path, staged: bool) -> AppResult<String> {
     let literal = literal_path(path);
-    let args: Vec<&str> = if staged { vec!["diff", "--cached", "--no-ext-diff", "-U3", "--", &literal] } else { vec!["diff", "--no-ext-diff", "-U3", "--", &literal] };
-    read_checked(&args, cwd, &args).await
+    let mut args = vec!["diff", "--no-ext-diff", "-U3"];
+    if staged {
+        args.push("--cached");
+    }
+    args.extend(["--", &literal]);
+    let diff = read_checked(&args, cwd, &args).await?;
+    if !staged || !is_new_file(&diff) {
+        return Ok(diff);
+    }
+    let renames = read_checked(&["diff", "--cached", "--name-status", "-z", "--diff-filter=R"], cwd, &["diff", "--cached"]).await?;
+    let Some(old) = renamed_from(parse_name_status(&renames), path) else { return Ok(diff) };
+    let old = literal_path(&old);
+    args.push(&old);
+    let both = read_checked(&args, cwd, &args).await?;
+    Ok(renamed_part(&both).unwrap_or(diff))
 }
 
 pub async fn get_staged_diff_all(cwd: &Path) -> AppResult<String> {
@@ -644,9 +668,8 @@ impl CommitIndex {
         let index_file = dir.join("index");
         let env = HashMap::from([("GIT_INDEX_FILE".to_string(), index_file.to_string_lossy().into_owned())]);
         let built = async {
-            let index_path = check(read(&["rev-parse", "--git-path", "index"], cwd).await?, &["rev-parse", "--git-path"])?;
             // No index file yet (nothing was ever staged): the copy starts empty too.
-            match tokio::fs::copy(cwd.join(index_path.stdout.trim()), &index_file).await {
+            match tokio::fs::copy(index_path(cwd).await?, &index_file).await {
                 Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
                 _ => {}
             }
@@ -2020,5 +2043,16 @@ mod tests {
         assert_eq!(repository_root(&sub).await.unwrap(), Some(paths::text(&dir.0)));
         assert_eq!(repository_root(&dir.0).await.unwrap(), Some(paths::text(&dir.0)));
         assert_eq!(repository_root(&TempDir::new("repo-root-none").0).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn finds_the_index_of_a_linked_worktree() {
+        let dir = repo("worktree-index");
+        commit_file(&dir.0, "a.txt", "a\n", "a");
+        assert!(index_path(&dir.0).await.unwrap().is_file());
+        let side = dir.0.join("side");
+        git(&dir.0, &["worktree", "add", "-q", side.to_str().unwrap()]);
+        assert!(side.join(".git").is_file());
+        assert!(index_path(&side).await.unwrap().is_file());
     }
 }

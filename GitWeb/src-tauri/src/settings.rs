@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use crate::app_data::{read_json, update_json};
+use crate::app_data::{load_json, read_json, update_json};
 use crate::ctx::Ctx;
 use crate::error::AppResult;
 use crate::identity::sanitize_profiles;
@@ -139,7 +139,13 @@ pub fn normalize_settings(stored: Value) -> Map<String, Value> {
 }
 
 pub fn get_settings(dir: &Path) -> Map<String, Value> {
-    normalize_settings(read_json(&dir.join(FILE_NAME)).unwrap_or_else(default_app_settings))
+    load_settings(dir).unwrap_or_else(|_| normalize_settings(default_app_settings()))
+}
+
+/// For a rule that must not be skipped because the file could not be read or
+/// is not valid JSON.
+pub fn load_settings(dir: &Path) -> AppResult<Map<String, Value>> {
+    Ok(normalize_settings(load_json(&dir.join(FILE_NAME))?.unwrap_or_else(default_app_settings)))
 }
 
 /// Read, merge and write under one lock, so opening a repository
@@ -156,6 +162,11 @@ pub fn set_app_settings(dir: &Path, partial: Map<String, Value>) -> AppResult<Ma
 }
 
 pub fn set_last_repository_path(dir: &Path, path: Option<String>) -> AppResult<()> {
+    // Nobody asked for this write: a file the user broke by hand waits for
+    // them to fix it, instead of giving way to the defaults.
+    if load_settings(dir).is_err() {
+        return Ok(());
+    }
     set_app_settings(dir, Map::from_iter([("lastRepositoryPath".to_string(), json!(path))]))?;
     Ok(())
 }
@@ -164,7 +175,7 @@ pub fn set_last_repository_path(dir: &Path, path: Option<String>) -> AppResult<(
 /// no AI settings and no repositories. Runs before anything writes
 /// settings.json, or every install would look like an old one.
 pub fn mark_fresh_install(dir: &Path) -> AppResult<()> {
-    if read_json(&dir.join(FILE_NAME)).is_some() || read_json(&dir.join(AI_FILE_NAME)).is_some() {
+    if dir.join(FILE_NAME).exists() || dir.join(AI_FILE_NAME).exists() {
         return Ok(());
     }
     if !crate::recent_repos::list(dir).repos.is_empty() {
@@ -179,7 +190,7 @@ pub fn mark_fresh_install(dir: &Path) -> AppResult<()> {
 /// moving to the OS language. Once settings.json has `language` this does
 /// nothing.
 pub fn migrate_legacy_ai_language(dir: &Path) -> AppResult<()> {
-    let app = read_json(&dir.join(FILE_NAME)).unwrap_or_else(|| json!({}));
+    let app = load_json(&dir.join(FILE_NAME))?.unwrap_or_else(|| json!({}));
     if app.get("language").is_some_and(is_language_preference) {
         return Ok(());
     }
@@ -345,8 +356,14 @@ pub fn normalize_ai_settings(stored: Value) -> Map<String, Value> {
     out
 }
 
-pub fn get_ai_settings(dir: &Path) -> Map<String, Value> {
-    normalize_ai_settings(read_json(&dir.join(AI_FILE_NAME)).unwrap_or_else(ai_defaults))
+/// An error when the file could not be read: the UI saves these settings
+/// whole, and defaults shown in their place would be written over them.
+pub fn get_ai_settings(dir: &Path) -> AppResult<Map<String, Value>> {
+    let stored = match load_json(&dir.join(AI_FILE_NAME)) {
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidData => None,
+        stored => stored?,
+    };
+    Ok(normalize_ai_settings(stored.unwrap_or_else(ai_defaults)))
 }
 
 pub fn set_ai_settings(dir: &Path, settings: Value) -> AppResult<()> {
@@ -366,7 +383,7 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
             let partial: Map<String, Value> = args.get(0)?;
             json(blocking(move || set_app_settings(&dir, partial)).await?)?
         }
-        "ai:getSettings" => json(blocking(move || get_ai_settings(&dir)).await)?,
+        "ai:getSettings" => json(blocking(move || get_ai_settings(&dir)).await?)?,
         "ai:setSettings" => {
             let settings: Value = args.get(0)?;
             json(blocking(move || set_ai_settings(&dir, settings)).await?)?
@@ -464,9 +481,32 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_file_broken_by_hand_waits_for_the_user() {
+        let dir = TempDir::new("settings-broken");
+        let broken = r#"{"language":"es","aiProtectedBranches":["main"],}"#;
+        std::fs::write(dir.0.join(FILE_NAME), broken).unwrap();
+        assert!(load_settings(&dir.0).is_err());
+        assert!(migrate_legacy_ai_language(&dir.0).is_err());
+        set_last_repository_path(&dir.0, Some("C:/r".into())).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.0.join(FILE_NAME)).unwrap(), broken);
+        assert_eq!(get_settings(&dir.0)["language"], json!("system"));
+    }
+
+    #[test]
+    fn ai_settings_that_cannot_be_read_are_not_shown_as_the_defaults() {
+        let dir = TempDir::new("ai-settings-unread");
+        std::fs::write(dir.0.join(AI_FILE_NAME), "{,}").unwrap();
+        assert_eq!(get_ai_settings(&dir.0).unwrap()["activeProvider"], json!("openai"));
+        // A folder in its place: there, and not readable.
+        std::fs::remove_file(dir.0.join(AI_FILE_NAME)).unwrap();
+        std::fs::create_dir(dir.0.join(AI_FILE_NAME)).unwrap();
+        assert!(get_ai_settings(&dir.0).is_err());
+    }
+
+    #[test]
     fn ai_settings_fill_in_and_repair() {
         let dir = TempDir::new("ai-settings");
-        assert_eq!(get_ai_settings(&dir.0)["providers"]["claude"]["model"], json!("claude-sonnet-5"));
+        assert_eq!(get_ai_settings(&dir.0).unwrap()["providers"]["claude"]["model"], json!("claude-sonnet-5"));
         std::fs::write(
             dir.0.join(AI_FILE_NAME),
             r#"{"activeProvider":"codex","keyProvider":"codex","reasoningEffort":"max","maxDiffChars":10.4,
@@ -474,7 +514,7 @@ mod tests {
                 "providers":{"ollama":{"model":"qwen","apiBaseUrl":""}},"language":"en"}"#,
         )
         .unwrap();
-        let ai = get_ai_settings(&dir.0);
+        let ai = get_ai_settings(&dir.0).unwrap();
         assert_eq!(ai["activeProvider"], json!("codex"));
         assert_eq!(ai["keyProvider"], json!("openai"));
         assert_eq!(ai["reasoningEffort"], json!("xhigh"));

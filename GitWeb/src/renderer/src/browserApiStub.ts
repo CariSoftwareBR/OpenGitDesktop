@@ -605,7 +605,7 @@ function installBrowserApiStub(): void {
         { name: 'v0.1.0', kind: 'tag' as const }
       ],
       fileBlame: async (_cwd: string, path: string) => demoBlame(path),
-      fileTimeline: async () => demoGraph.slice(0, 7).map((c, i) => ({ ...c, additions: 20 - i * 2, deletions: i })),
+      fileTimeline: async () => demoGraph.slice(0, 7).map((c, i) => ({ ...c, path: 'README.md', additions: 20 - i * 2, deletions: i })),
       listTags: async () => [
         { name: 'v0.1.0', target: demoGraph[6].hash, shortTarget: demoGraph[6].shortHash, date: demoGraph[6].date, annotated: true, message: 'v0.1.0' }
       ],

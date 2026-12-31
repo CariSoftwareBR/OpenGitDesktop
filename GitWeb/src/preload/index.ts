@@ -245,7 +245,7 @@ const createApi = (invoke: Invoke) => ({
     pull: (cwd: string): Promise<GitResult> => invoke('git:pull', cwd),
     push: (cwd: string, branch: string, setUpstream: boolean): Promise<void> =>
       invoke('git:push', cwd, branch, setUpstream),
-    forcePush: (cwd: string): Promise<void> => invoke('git:forcePush', cwd),
+    forcePush: (cwd: string, branch: string): Promise<void> => invoke('git:forcePush', cwd, branch),
     stashPatch: (cwd: string, ref: string): Promise<string> => invoke('git:stashPatch', cwd, ref),
     revertCommit: (hash: string, cwd: string): Promise<GitResult> => invoke('git:revertCommit', hash, cwd),
     remoteBranches: (cwd: string): Promise<string[]> => invoke('git:remoteBranches', cwd),
@@ -258,8 +258,8 @@ const createApi = (invoke: Invoke) => ({
     deleteBranch: (name: string, cwd: string, force: boolean): Promise<void> =>
       invoke('git:deleteBranch', name, cwd, force),
     branchDeleteCheck: (cwd: string, name: string): Promise<BranchDeleteCheck> => invoke('git:branchDeleteCheck', cwd, name),
-    deleteCheckedBranch: (cwd: string, name: string, expectedTip: string): Promise<void> =>
-      invoke('git:deleteCheckedBranch', cwd, name, expectedTip),
+    deleteCheckedBranch: (cwd: string, name: string, expectedTip: string, merged: boolean): Promise<void> =>
+      invoke('git:deleteCheckedBranch', cwd, name, expectedTip, merged),
     renameBranch: (oldName: string, newName: string, cwd: string): Promise<void> =>
       invoke('git:renameBranch', oldName, newName, cwd),
     deleteRemoteBranch: (name: string, cwd: string, expectedTip?: string): Promise<void> =>

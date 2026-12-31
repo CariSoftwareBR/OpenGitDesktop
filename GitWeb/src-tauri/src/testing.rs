@@ -31,6 +31,14 @@ impl TempDir {
 
 static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// `link`, a folder link to `real`. On Windows a junction: unlike a symlink, it needs no privilege.
+pub fn link_dir(real: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(real, link).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args([link, real]).output().unwrap().status.success());
+}
+
 /// canonicalize without Windows' `\\?\` prefix, which git does not print.
 fn dunce_canonical(path: &std::path::Path) -> PathBuf {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());

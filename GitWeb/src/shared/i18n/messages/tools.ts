@@ -424,6 +424,8 @@ const ptBR = {
     `A branch "${branch}" não está aberta em nenhum worktree. Use list_worktrees para ver as pastas, ou switch_branch para trocar de branch aqui.`,
   worktreeAlreadyOpen: (folder: string) => `O worktree ${folder} já é a pasta aberta no app.`,
   worktreeFolderGone: (folder: string) => `A pasta do worktree ${folder} foi apagada. Use prune_worktrees para liberar a branch dele.`,
+  unsavedWorkflow:
+    'Há um workflow com alterações não salvas na aba Actions, e esta ação sairia de lá. Peça ao usuário para salvá-lo ou descartá-lo antes.',
   openWorktreeFailed: (folder: string) => `Não foi possível abrir o worktree ${folder}.`,
   openedWorktree: (folder: string, branch: string) =>
     `Worktree aberto: ${folder} (branch "${branch}"). As próximas ferramentas agem nessa pasta.`,
@@ -1149,6 +1151,8 @@ const en: M = {
     `The branch "${branch}" is not checked out in any worktree. Use list_worktrees to see the folders, or switch_branch to switch here.`,
   worktreeAlreadyOpen: (folder) => `The worktree ${folder} is already the folder open in the app.`,
   worktreeFolderGone: (folder) => `The worktree folder ${folder} was deleted. Use prune_worktrees to free its branch.`,
+  unsavedWorkflow:
+    'There is a workflow with unsaved changes in the Actions tab, and this action would leave it. Ask the user to save or discard it first.',
   openWorktreeFailed: (folder) => `Could not open the worktree ${folder}.`,
   openedWorktree: (folder, branch) => `Opened worktree ${folder} (branch "${branch}"). The next tools act on that folder.`,
   noWorktreesToPrune: 'No worktree has a deleted folder: nothing to prune.',
@@ -1866,6 +1870,8 @@ const es: M = {
     `La rama "${branch}" no está abierta en ningún worktree. Usa list_worktrees para ver las carpetas, o switch_branch para cambiar aquí.`,
   worktreeAlreadyOpen: (folder) => `El worktree ${folder} ya es la carpeta abierta en la app.`,
   worktreeFolderGone: (folder) => `La carpeta del worktree ${folder} se eliminó. Usa prune_worktrees para liberar su rama.`,
+  unsavedWorkflow:
+    'Hay un workflow con cambios sin guardar en la pestaña Actions, y esta acción saldría de ahí. Pide al usuario que lo guarde o lo descarte antes.',
   openWorktreeFailed: (folder) => `No se pudo abrir el worktree ${folder}.`,
   openedWorktree: (folder, branch) => `Worktree abierto: ${folder} (rama "${branch}"). Las próximas herramientas actúan en esa carpeta.`,
   noWorktreesToPrune: 'Ningún worktree tiene la carpeta eliminada: no hay nada que limpiar.',

@@ -2,6 +2,7 @@
 //! can be merged, the rules of its base branch, its files and conversation,
 //! and the writes (create, comment, review, merge, close).
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -116,7 +117,19 @@ pub async fn list_pull_requests(gh: &GitHub, owner: &str, repo: &str, state: Opt
     // Newest first, page after page: the open ones are all there unless a
     // repository has more than MAX_PULL_REQUEST_PAGES pages of them; closed
     // ones are history, and only its newest part is listed.
-    let (prs, _) = gh.get_pages::<ApiPullRequest>(&path, &token, MAX_PULL_REQUEST_PAGES).await?;
+    let (mut prs, mut more) = gh.get_pages::<ApiPullRequest>(&path, &token, 1).await?;
+    // A few at a time: one after another, ten pages took over ten seconds.
+    let mut rest = 2..=MAX_PULL_REQUEST_PAGES;
+    while more {
+        let wave: Vec<String> = rest.by_ref().take(3).map(|page| format!("{path}&page={page}")).collect();
+        if wave.is_empty() {
+            break;
+        }
+        for (page, next) in futures_util::future::try_join_all(wave.iter().map(|page| gh.get_pages::<ApiPullRequest>(page, &token, 1))).await? {
+            more = next;
+            prs.extend(page);
+        }
+    }
     Ok(prs.into_iter().map(to_pull_request).collect())
 }
 
@@ -255,12 +268,31 @@ pub(super) struct ApiCheckRun {
     pub html_url: Option<String>,
     pub started_at: Option<String>,
     pub head_sha: Option<String>,
+    check_suite: Option<ApiCheckSuite>,
     #[serde(rename = "app")]
     app: Option<ApiApp>,
     pub output: Option<ApiCheckOutput>,
 }
 
+#[derive(Clone, Deserialize, Default)]
+#[serde(default)]
+struct ApiCheckSuite {
+    id: u64,
+}
+
+/// A workflow's run on a commit, and the suite holding its jobs' check runs.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ApiSuiteWorkflow {
+    check_suite_id: u64,
+    workflow_id: u64,
+}
+
 impl ApiCheckRun {
+    fn suite(&self) -> u64 {
+        self.check_suite.as_ref().map_or(0, |suite| suite.id)
+    }
+
     pub fn is_actions(&self) -> bool {
         self.app.as_ref().and_then(|app| app.slug.as_deref()) == Some("github-actions")
     }
@@ -292,14 +324,24 @@ pub(super) async fn read_combined_status(gh: &GitHub, base: &str, reference: &st
     parse(Value::Object(gh.get_counted_object(format!("{base}/commits/{reference}/status"), "statuses", token, MAX_STATUS_PAGES).await?))
 }
 
-/// One run per check name. A workflow triggered by both push and
-/// pull_request leaves one run per event on the same commit, under the same
+/// One run per check name of each workflow. A workflow triggered by both push
+/// and pull_request leaves one run per event on the same commit, under the same
 /// name; the newest is the one that counts. A run not started yet (null) is
-/// newer than any started one.
-pub(super) fn latest_check_runs(runs: &[ApiCheckRun]) -> Vec<ApiCheckRun> {
+/// newer than any started one. Two workflows may both have a "build": GitHub is
+/// asked which workflow each came from only then, and unanswered they count as one.
+pub(super) async fn latest_check_runs(gh: &GitHub, base: &str, token: &str, runs: &[ApiCheckRun]) -> Vec<ApiCheckRun> {
+    let mut workflows: HashMap<u64, u64> = HashMap::new();
+    let repeated = |run: &&ApiCheckRun| run.is_actions() && runs.iter().any(|other| other.name == run.name && other.suite() != run.suite());
+    if let Some(sha) = runs.iter().find(repeated).and_then(|run| run.head_sha.as_deref()) {
+        let path = format!("{base}/actions/runs?head_sha={}", js::encode_uri_component(sha));
+        if let Ok((found, _)) = gh.get_counted::<ApiSuiteWorkflow>(path, "workflow_runs", token, 1).await {
+            workflows.extend(found.iter().map(|run| (run.check_suite_id, run.workflow_id)));
+        }
+    }
+    let workflow = |run: &ApiCheckRun| workflows.get(&run.suite());
     let mut newest: Vec<ApiCheckRun> = Vec::new();
     for run in runs {
-        match newest.iter_mut().find(|kept| kept.name == run.name) {
+        match newest.iter_mut().find(|kept| kept.name == run.name && workflow(kept) == workflow(run)) {
             None => newest.push(run.clone()),
             Some(kept) => {
                 let newer = match (&kept.started_at, &run.started_at) {
@@ -522,7 +564,7 @@ pub async fn get_pull_request_status(gh: &GitHub, owner: &str, repo: &str, numbe
     let mut check_errors = Vec::new();
     match runs {
         Ok(runs) => {
-            checks.extend(latest_check_runs(&runs.check_runs).into_iter().map(|r| PullRequestCheck { name: r.name, status: r.status, conclusion: r.conclusion, url: r.html_url }));
+            checks.extend(latest_check_runs(gh, &base, &token, &runs.check_runs).await.into_iter().map(|r| PullRequestCheck { name: r.name, status: r.status, conclusion: r.conclusion, url: r.html_url }));
             if runs.total_count > runs.check_runs.len() as u64 {
                 check_errors.push(serde_json::to_value(msg!("github.checkRunsTruncated", runs.check_runs.len(), runs.total_count))?);
             }
@@ -634,7 +676,8 @@ pub async fn list_pull_request_comments(gh: &GitHub, owner: &str, repo: &str, nu
     #[serde(default)]
     struct ApiReviewComment {
         id: u64,
-        user: ApiLogin,
+        /// Null when the author's account was deleted.
+        user: Option<ApiLogin>,
         body: String,
         created_at: String,
         path: String,
@@ -648,7 +691,7 @@ pub async fn list_pull_request_comments(gh: &GitHub, owner: &str, repo: &str, nu
     )?;
     let inline = review_comments.into_iter().map(|c| PullRequestComment {
         id: c.id,
-        author_login: c.user.login,
+        author_login: c.user.map(|user| user.login).unwrap_or_default(),
         body: match c.line {
             Some(line) => format!("`{}:{line}`\n\n{}", c.path, c.body),
             None => format!("`{}`\n\n{}", c.path, c.body),

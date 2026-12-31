@@ -154,7 +154,8 @@ export interface ForkTarget {
   name: string
 }
 
-const GITHUB_OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
+// "_": accounts managed by a company (name_company).
+const GITHUB_OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})$/
 const GITHUB_REPO = /^[\w.-]{1,100}$/
 
 /** A GitHub login: a user's or organization's name, or an app's "name[bot]". */
