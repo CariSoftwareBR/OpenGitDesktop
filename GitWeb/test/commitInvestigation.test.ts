@@ -29,6 +29,7 @@ const investigate = (answers: (object | Error)[]): Promise<string | null> => {
 
 it.each([
   ['the check of a finding failed', [{ content: finding }, new Error('429')]],
+  ['the check of a finding came back unreadable', [{ content: finding }, { content: 'Yes, it is a real bug' }]],
   ['the answer was cut', [{ content: finding.slice(0, 60), truncated: true }]],
   ['the answer was not the JSON asked for', [{ content: 'There is a serious bug on line 1' }]]
 ])('does not say a commit has no errors when %s', async (_name, answers) => {

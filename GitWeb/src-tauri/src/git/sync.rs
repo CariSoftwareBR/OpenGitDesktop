@@ -513,8 +513,14 @@ async fn fetch_lfs_before_pull(cwd: &Path, env: &HashMap<String, String>) -> App
     download_lfs(cwd, env, "@{upstream}").await
 }
 
+/// Before a switch to `target`. A saved login that cannot be read counts as
+/// none: the switch itself needs no login.
+pub async fn prepare_checkout(ctx: &Ctx, cwd: &Path, target: &str) -> AppResult<()> {
+    fetch_lfs_before_checkout(cwd, &origin_auth_env(ctx, cwd).await.unwrap_or_default(), target).await
+}
+
 /// The same for a switch to `target`, which has no login of its own either.
-pub async fn fetch_lfs_before_checkout(cwd: &Path, env: &HashMap<String, String>, target: &str) -> AppResult<()> {
+async fn fetch_lfs_before_checkout(cwd: &Path, env: &HashMap<String, String>, target: &str) -> AppResult<()> {
     assert_not_option(target, msg!("git.optionLabel.branchName"))?;
     // Most repositories have no LFS files, and this is far quicker than asking git-lfs.
     if !downloads_lfs(cwd, env).await? || !read(&["grep", "-q", "-e", "filter=lfs", target, "--", "*.gitattributes"], cwd).await?.ok() {
@@ -1596,8 +1602,13 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
     // In full: a tag with the branch's name would make the short one ambiguous.
     let local_ref = format!("refs/heads/{branch}");
     // Named, because a bare push also sends what remote.<name>.push or
-    // push.default=matching add. Without a target, git explains why itself.
+    // push.default=matching add. Without a target, git explains why itself; a
+    // mirror takes no names, sending everything is what it is for.
     let target = if set_upstream || branch.is_empty() { None } else { push_target(cwd, branch).await? };
+    let target = match target {
+        Some(target) if is_mirror(cwd, &target.remote).await? => None,
+        target => target,
+    };
     let refspec = target.as_ref().map(|target| target.refspec(branch));
     let args = match (&target, &refspec) {
         _ if set_upstream => vec!["push", "-u", "origin", &local_ref],
@@ -1619,6 +1630,11 @@ pub async fn push_branch(ctx: &Ctx, cwd: &Path, branch: &str, set_upstream: bool
     }
     check(result, &args)?;
     Ok(())
+}
+
+async fn is_mirror(cwd: &Path, remote: &str) -> AppResult<bool> {
+    let mirror = read(&["config", "--type=bool", "--get", &format!("remote.{remote}.mirror")], cwd).await?;
+    Ok(mirror.stdout.trim() == "true")
 }
 
 /// Where a push sends a branch.
@@ -2686,6 +2702,31 @@ mod tests {
             }
             assert_eq!(git(&r.local, &["status", "--porcelain"]), "");
         }
+    }
+
+    #[tokio::test]
+    async fn a_saved_login_that_cannot_be_read_does_not_stop_a_switch() {
+        let r = remotes();
+        let ctx = test_ctx(&r.root);
+        crate::app_data::write_json(&ctx.user_data.join("secrets.json"), &json!({ "GitWeb/GitHub/github.com": "not a secret" })).unwrap();
+        git(&r.local, &["remote", "set-url", "origin", "https://github.com/me/r.git"]);
+        assert!(origin_auth_env(&ctx, &r.local).await.is_err());
+        git(&r.local, &["branch", "-q", "topic"]);
+        git(&r.local, &["branch", "-q", "-r", "-D", "origin/main"]);
+        git(&r.local, &["update-ref", "refs/remotes/origin/feat", "HEAD"]);
+        for (channel, name, expected) in [("git:switchBranch", "topic", "topic"), ("git:checkoutRemoteBranch", "origin/feat", "feat")] {
+            super::super::history::route(&ctx, channel, &Args(&[json!(name), json!(s(&r.local))])).await.unwrap();
+            assert_eq!(git(&r.local, &["branch", "--show-current"]), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn push_to_a_mirror_still_works() {
+        let r = remotes();
+        git(&r.local, &["config", "remote.origin.mirror", "true"]);
+        commit_file(&r.local, "m.txt", "m\n", "mine");
+        push_branch(&test_ctx(&r.root), &r.local, "main", false).await.unwrap();
+        assert_eq!(subjects(&r.remote, "main"), "mine,base");
     }
 
     #[tokio::test]

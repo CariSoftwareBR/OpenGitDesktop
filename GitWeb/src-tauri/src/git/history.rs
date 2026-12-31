@@ -1866,13 +1866,13 @@ pub async fn route(ctx: &Ctx, channel: &str, args: &Args<'_>) -> AppResult<Optio
         }
         "git:switchBranch" => {
             let (name, cwd) = (text(0)?, cwd_arg(args, 1)?);
-            super::sync::fetch_lfs_before_checkout(&cwd, &super::sync::origin_auth_env(ctx, &cwd).await?, &name).await?;
+            super::sync::prepare_checkout(ctx, &cwd, &name).await?;
             json(switch_branch(&name, &cwd).await?)
         }
         "git:remoteBranches" => json(get_remote_branches(&cwd_arg(args, 0)?).await?),
         "git:checkoutRemoteBranch" => {
             let (name, cwd) = (text(0)?, cwd_arg(args, 1)?);
-            super::sync::fetch_lfs_before_checkout(&cwd, &super::sync::origin_auth_env(ctx, &cwd).await?, &name).await?;
+            super::sync::prepare_checkout(ctx, &cwd, &name).await?;
             json(checkout_remote_branch(&name, &cwd).await?)
         }
         "git:deleteBranch" => json(delete_branch(&text(0)?, &cwd_arg(args, 1)?, flag(2)?).await?),

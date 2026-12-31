@@ -17,6 +17,7 @@ it('renders a file with more lines than a call takes arguments', () => {
   const id = blocks.flatMap((b) => (b.type === 'conflict' ? [b.id] : []))[0]
   expect(renderResolved(blocks, new Map([[id, 'ours']])).split('\n').length).toBeGreaterThan(300_000)
   expect(renderResolvedWithChoices(blocks, new Map([[id, 'theirs']]))).toContain('\ny')
+  expect(renderResolvedWithChoices(blocks, new Map([[id, { text: Array(300_000).fill('z') }]]))).toContain('\nz')
 })
 
 const CONFIG_CONFLICT = [

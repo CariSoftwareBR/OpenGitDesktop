@@ -226,6 +226,12 @@ describe('read_file', () => {
     const read = async (start_line: string): Promise<string> => String(await executeToolCall({ id: 'c', name: 'read_file', arguments: { path: 'c.yml', start_line } }))
     expect(await read('4')).toContain(edge('BEGIN'))
     expect(await read('6')).not.toContain('body')
+    // Named in code, with no key there: the lines after it can still be read on their own.
+    Object.assign(api.git, { readFileForAgent: vi.fn(async () => `if (text.includes('${edge('BEGIN')}')) return\nnext()\nlast()`) })
+    expect(await read('3')).not.toContain('BEGIN')
+    // The backend's own rule: a type with digits, and none of the words alone.
+    Object.assign(api.git, { readFileForAgent: vi.fn(async () => [edge('BEGIN').replace('RSA', 'X25519'), 'body', edge('END').replace('RSA', 'X25519')].join('\n')) })
+    expect(await read('2')).toContain('BEGIN')
   })
 })
 

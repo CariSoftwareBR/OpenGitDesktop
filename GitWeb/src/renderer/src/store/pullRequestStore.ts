@@ -47,7 +47,7 @@ interface PullRequestStoreState {
   detectRemote: () => Promise<void>
   /** After a publish: the open repository may have just got its remote. */
   detectNewRemote: () => Promise<void>
-  /** Asks again for a session that could not be read; does nothing for someone signed out. */
+  /** Asks again, quietly, for a session that could not be read; does nothing for someone signed out. */
   retrySession: () => Promise<void>
   /**
    * The current branch changed (or the session just became available): show
@@ -253,7 +253,17 @@ export const usePullRequestStore = create<PullRequestStoreState>((set, get) => (
   },
 
   retrySession: async () => {
-    if (sessionUnread && !get().user && !get().isBusy) await get().detectRemote()
+    const { remote, user: signedIn } = get()
+    if (!sessionUnread || !remote || signedIn) return
+    const generation = detectRemoteGeneration
+    sessionUnread = false
+    try {
+      const user = await window.api.github.getSession(remote.host)
+      if (user && generation === detectRemoteGeneration) get().loginSuccess(user)
+    } catch {
+      // Told once, when the repository opened: not again at each focus of the window.
+      if (generation === detectRemoteGeneration) sessionUnread = true
+    }
   },
 
   syncWithBranch: async (branch) => {

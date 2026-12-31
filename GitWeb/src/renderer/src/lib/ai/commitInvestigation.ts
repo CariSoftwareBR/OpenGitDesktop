@@ -314,13 +314,9 @@ function parseFindings(content: string): WorkerFinding[] | null {
   }
 }
 
-function parseVerdict(content: string): 'confirm' | 'reject' {
-  try {
-    const parsed = JSON.parse(extractJsonObject(content)) as { verdict?: unknown }
-    return parsed.verdict === 'confirm' ? 'confirm' : 'reject'
-  } catch {
-    return 'reject'
-  }
+/** Throws when the answer cannot be read, which refutes nothing. */
+function isConfirmed(content: string): boolean {
+  return (JSON.parse(extractJsonObject(content)) as { verdict?: unknown }).verdict === 'confirm'
 }
 
 function workerMessages(
@@ -513,7 +509,7 @@ export async function investigateCommitWithWorkers(input: CommitInvestigationInp
         [],
         requestId
       )
-      return parseVerdict(wholeContent(response)) === 'confirm'
+      return isConfirmed(wholeContent(response))
     } catch {
       // Dropped because nobody checked it, not because it was refuted.
       const report = reports.find((r) => r.path === path)

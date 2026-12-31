@@ -2995,12 +2995,14 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       const total = allLines.length
       const asked = Math.max(1, Number(a.start_line) || 1)
       // A private key is masked from its first line on: a range starting inside one starts there instead.
+      const keyEnds = (line: string): boolean => /-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(line)
       let keyLine = 0
       allLines.slice(0, asked - 1).forEach((line, index) => {
-        if (/-----BEGIN [A-Z ]*PRIVATE KEY/.test(line)) keyLine = index + 1
-        if (/-----END [A-Z ]*PRIVATE KEY/.test(line)) keyLine = 0
+        if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(line)) keyLine = index + 1
+        if (keyEnds(line)) keyLine = 0
       })
-      const start = keyLine || asked
+      // With no end after it, it is code that names the header, not a key.
+      const start = keyLine && allLines.slice(asked - 1).some(keyEnds) ? keyLine : asked
       const end = Math.min(total, Number(a.end_line) || total)
       if (start > total) throw new Error(t.fileTooShort(a.path, total))
       // Otherwise slice() returns nothing and the model gets an empty code

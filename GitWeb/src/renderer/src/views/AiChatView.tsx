@@ -194,7 +194,7 @@ export function ToolCallCard({ messageId, uiCall }: { messageId: string; uiCall:
             <div className="min-w-0 overflow-x-auto rounded-md border border-default-border bg-midnight-base px-2.5 py-2 text-body text-primary-text">
               {/* As written, not rendered: a comment or a link's address in Markdown would go out unseen. */}
               <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {/^```\w*\n([\s\S]*)\n```$/.exec(group.field.value)?.[1] ?? group.field.value}
+                {/^```(?:sh)?\n([\s\S]*)\n```$/.exec(group.field.value)?.[1] ?? group.field.value}
               </pre>
             </div>
           </div>

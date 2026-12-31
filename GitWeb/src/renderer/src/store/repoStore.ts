@@ -363,8 +363,10 @@ async function leaveAndOpen(get: () => RepoState, path: string): Promise<boolean
  * alone, for the resolver holds choices made over the text it read.
  */
 async function refreshOpenDiff(set: (partial: Partial<RepoState>) => void, get: () => RepoState): Promise<void> {
-  const { currentRepoPath, selectedFile, status, view, isHunkBusy } = get()
+  const { currentRepoPath, selectedFile, status, view, isHunkBusy, diffText: shown } = get()
   if (!currentRepoPath || !selectedFile || selectedFile.conflicted || view !== 'changes' || isHunkBusy) return
+  // Megabytes read at every poll, to say the same.
+  if (shown === getT().stores.diffTooLarge) return
   const { path, staged } = selectedFile
   const entry = status?.entries.find((e) => e.path === path)
   // Gone from its side of the list: the view picks another file by itself.

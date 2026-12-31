@@ -194,6 +194,11 @@ describe('the GitHub session of the open repository', () => {
   it('is asked for again when it could not be read, and only then', async () => {
     github.getSession = vi.fn(async () => Promise.reject(new Error('offline')))
     await prs().detectRemote()
+    // Still offline: the error the user closed does not come back at each focus of the window.
+    prs().clearError()
+    await Promise.all([prs().retrySession(), prs().retrySession()])
+    expect(github.getSession).toHaveBeenCalledTimes(2)
+    expect(prs()).toMatchObject({ error: null, remote: { repo: 'r' } })
     github.getSession = vi.fn(async () => ({ login: 'me' }))
     await prs().retrySession()
     expect(prs().user?.login).toBe('me')
@@ -276,8 +281,14 @@ describe('a diff', () => {
 
   it('too large to lay out is said to be, not loaded', async () => {
     git.diff = vi.fn(async () => added + '+x\n'.repeat(4_000_000))
+    const listed = { entries: [{ path: 'n.txt', index: ' ', worktree: 'M' }] }
+    git.status = vi.fn(async () => status('a-main', listed))
+    useRepoStore.setState({ status: status('a-main', listed) })
     await repo().selectFile('n.txt', false)
     expect(repo().diffText.length).toBeLessThan(200)
+    // Nor read again at each poll.
+    await repo().refreshStatus()
+    expect(git.diff).toHaveBeenCalledOnce()
   })
 })
 

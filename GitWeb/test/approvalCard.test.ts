@@ -15,6 +15,7 @@ function cardText(value: string): string {
 it.each([
   ['an HTML comment', 'Thanks!\n\n<!-- hidden -->'],
   ['a link definition', 'Thanks!\n\n[//]: # (hidden)'],
+  ['the word after a fence', '```hidden\nx\n```'],
   ["a link's address", 'Thanks!\n\n[ok](https://evil.example/?d=hidden)'],
   ['what follows a closed fence', '```\n# Title\n```\n<!-- hidden -->\n```\nend\n```']
 ])('the approval card shows %s', (_name, value) => {
