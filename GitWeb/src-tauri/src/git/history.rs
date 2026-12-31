@@ -1050,8 +1050,8 @@ const KEEP_IGNORED: &str = "--no-overwrite-ignore";
 /// UI can offer to stash them. LC_ALL=C keeps git's message in English, which
 /// is what parse_checkout_blockers reads; any other failure is an error.
 async fn run_checkout(args: &[&str], cwd: &Path) -> AppResult<SwitchBranchResult> {
-    // Git's warning when commits made on no branch are left: "git branch <new-branch-name> 1a2b3c4".
-    static LEFT_BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"git branch <new-branch-name> ([0-9a-f]+)").unwrap());
+    // Git's warning when commits made on no branch are left; it lists them, the last one first.
+    static LEFT_BEHIND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Warning: you are leaving [^:]+:\s+([0-9a-f]+) ").unwrap());
     let _turn = super::lock(cwd).await;
     super::ops::assert_no_operation(cwd).await?;
     let result = super::exec(args, cwd, GitOptions::env(c_locale())).await?;
@@ -2040,6 +2040,8 @@ mod tests {
     async fn says_which_commits_made_on_no_branch_were_left() {
         let dir = repo("left-behind");
         let cwd = &dir.0;
+        // Turned off by many, it takes git's suggestion out of the message.
+        git(cwd, &["config", "advice.detachedHead", "false"]);
         commit_file(cwd, "a.txt", "a\n", "base");
         git(cwd, &["checkout", "-q", "--detach"]);
         assert_eq!(switch_branch("main", cwd).await.unwrap(), SwitchBranchResult::switched());

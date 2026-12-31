@@ -1433,7 +1433,7 @@ mod tests {
         let cwd = &dir.0;
         commit_file(cwd, "a.txt", "a\n", "one");
         commit_file(cwd, "b.txt", "b\n", "two");
-        git(cwd, &["-c", "sequence.editor=sed -i s/^pick/edit/", "rebase", "-q", "-i", "HEAD~1"]);
+        git(cwd, &["-c", "sequence.editor=sed -i.bak s/^pick/edit/", "rebase", "-q", "-i", "HEAD~1"]);
         assert_eq!(get_operation_in_progress(cwd).await.unwrap(), Some("rebase"));
         crate::git::repo::reset_soft_head(cwd).await.unwrap();
         assert_eq!(git(cwd, &["log", "-1", "--format=%s"]), "one");
