@@ -625,7 +625,16 @@ function NewPullRequestWizard({
     setPrepareError(null)
     // Every step acts on the open repository: another one opened meanwhile ends it here.
     const left = (): boolean => useRepoStore.getState().currentRepoPath !== currentRepoPath
+    // Commit and push act on whatever is checked out: a branch switched here or
+    // in a terminal since fase 1 would get this PR's changes instead.
+    const onHead = async (): Promise<void> => {
+      await useRepoStore.getState().refreshStatus()
+      const branch = useRepoStore.getState().status?.branch ?? ''
+      if (!left() && branch !== head) throw new Error(t.wizardBranchChanged(head, branch || 'HEAD'))
+    }
     try {
+      await onHead()
+      if (left()) return
       // Each step reports failure only through repoStore.error, so clear it
       // before every step — otherwise an unrelated earlier error blocks the wizard.
       const currentStatus = useRepoStore.getState().status
@@ -636,6 +645,8 @@ function NewPullRequestWizard({
         const stageErr = useRepoStore.getState().error
         if (stageErr) throw new Error(stageErr)
 
+        await onHead()
+        if (left()) return
         useRepoStore.setState({ error: null })
         await commitChanges(title.trim() || t.defaultCommitMessage, body.trim())
         if (left()) return
@@ -643,6 +654,8 @@ function NewPullRequestWizard({
         if (commitErr) throw new Error(commitErr)
       }
 
+      await onHead()
+      if (left()) return
       useRepoStore.setState({ error: null })
       await syncBranch()
       if (left()) return
@@ -1264,16 +1277,24 @@ function PullRequestDetail(): JSX.Element | null {
   const user = usePullRequestStore((s) => s.user)
   const integrateBaseIntoBranch = useRepoStore((s) => s.integrateBaseIntoBranch)
   const repoBusy = useRepoStore((s) => s.isBusy)
-  /** What is being written, by pull request: the field is open on the ones that have an entry. */
-  const [drafts, setDrafts] = useState<Partial<Record<number, string>>>({})
+  const drafts = usePullRequestStore((s) => s.drafts)
+  const setDraft = usePullRequestStore((s) => s.setDraft)
+  const unsentReview = usePullRequestStore((s) => s.unsentReview)
+  const unsentLineComment = usePullRequestStore((s) => s.unsentLineComment)
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const composeButtonRef = useRef<HTMLButtonElement>(null)
   const threadRef = useRef<HTMLDivElement>(null)
   const [mergeMethod, setMergeMethod] = useState<'merge' | 'squash' | 'rebase'>('merge')
   const [confirmAction, setConfirmAction] = useState<null | 'merge' | 'close' | 'approve' | 'changes'>(null)
-  /** What was typed in a review that was not published, offered again on the same PR. */
-  const [unsentReview, setUnsentReview] = useState<{ number: number; body: string } | null>(null)
   const [lineComment, setLineComment] = useState<{ line: number; path: string } | null>(null)
+  // The PR on screen follows the current branch: a dialog opened on the
+  // previous one closes with it, or it would act on this one.
+  const [dialogsOf, setDialogsOf] = useState(detail?.pr.number)
+  if (dialogsOf !== detail?.pr.number) {
+    setDialogsOf(detail?.pr.number)
+    setConfirmAction(null)
+    setLineComment(null)
+  }
   const narrow = useMediaQuery(NARROW_LAYOUT_QUERY)
   const tAll = useT()
   const t = tAll.pullRequests
@@ -1442,12 +1463,12 @@ function PullRequestDetail(): JSX.Element | null {
   const comment = drafts[number]
 
   function openComposer(): void {
-    setDrafts((all) => ({ ...all, [number]: '' }))
+    setDraft(number, '')
     requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   function closeComposer(): void {
-    setDrafts((all) => ({ ...all, [number]: undefined }))
+    setDraft(number, undefined)
     // Back to the button, unless the user is already somewhere else.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body || document.activeElement?.closest('.pr-composer')) composeButtonRef.current?.focus()
@@ -1457,6 +1478,8 @@ function PullRequestDetail(): JSX.Element | null {
   async function handleComment(): Promise<void> {
     // Ctrl+Enter reaches here even while the first one is still going out.
     if (isBusy || !comment?.trim() || !(await addComment(comment.trim()))) return
+    // Typed on, or another repository's draft for the same number: not what was published.
+    if (usePullRequestStore.getState().drafts[number] !== comment) return
     closeComposer()
     requestAnimationFrame(() => threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight }))
   }
@@ -1765,7 +1788,7 @@ function PullRequestDetail(): JSX.Element | null {
               placeholder={t.commentPlaceholder}
               aria-label={t.commentAria}
               value={comment ?? ''}
-              onChange={(e) => setDrafts((all) => ({ ...all, [number]: e.target.value }))}
+              onChange={(e) => setDraft(number, e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void handleComment()
                 // Only an empty field: Escape never throws text away.
@@ -1828,7 +1851,7 @@ function PullRequestDetail(): JSX.Element | null {
         onCancel={() => setConfirmAction(null)}
         onConfirm={(body) => {
           setConfirmAction(null)
-          void submitReview('REQUEST_CHANGES', body).then((published) => setUnsentReview(published ? null : { number, body }))
+          void submitReview('REQUEST_CHANGES', body)
         }}
       />
       <PromptDialog
@@ -1837,6 +1860,11 @@ function PullRequestDetail(): JSX.Element | null {
         message={lineComment ? `${lineComment.path}:${lineComment.line}` : undefined}
         label={t.commentLabel}
         placeholder={t.lineCommentPlaceholder}
+        initialValue={
+          unsentLineComment?.number === number && unsentLineComment.path === lineComment?.path && unsentLineComment.line === lineComment.line
+            ? unsentLineComment.body
+            : ''
+        }
         confirmLabel={t.publishOnGithub}
         onCancel={() => setLineComment(null)}
         onConfirm={(body) => {

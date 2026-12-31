@@ -52,6 +52,7 @@ import type { ToolCallRequest } from '../../../../shared/aiChat'
 import { getFmt, getT } from '../i18n'
 import { parseRebasePlan, validateRebasePlan, type RebasePlanProblem } from '../../../../shared/gitParsing'
 import type { RebaseStep } from '../../../../shared/git'
+import { withLineEndings } from '../lineEndings'
 import type { ToolOutput, ToolVisual } from './toolVisuals'
 
 /** Visual gate tier for the approval card — drives border/button severity. */
@@ -496,6 +497,11 @@ function errorText(err: unknown): string {
 function numberLines(lines: string[], first = 1): string {
   const width = String(first + lines.length - 1).length
   return lines.map((line, i) => `${String(first + i).padStart(width)} | ${line}`).join('\n')
+}
+
+/** The app would ask the user before leaving the editor, with the model waiting: it asks instead. */
+function refuseOverUnsavedWorkflow(): void {
+  if (useWorkflowDraftStore.getState().draft?.dirty) throw new Error(getT().tools.unsavedWorkflow)
 }
 
 /** The workflow open in the Actions editor; refuses when none is. */
@@ -2597,7 +2603,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'edit_workflow_draft': {
-      const content = String(a.content).replace(/\r\n/g, '\n')
+      const content = withLineEndings(String(a.content), false)
       const text = content.endsWith('\n') ? content : `${content}\n`
       const outcome = useWorkflowDraftStore.getState().setByGitin(text)
       if (outcome === 'closed') throw new Error(t.workflowDraftClosed)
@@ -2793,6 +2799,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
       let upstreamUrl = a.upstream_url
       let upstreamBranch = a.upstream_branch
       let forkName = a.fork_name
+      if (a.destination) refuseOverUnsavedWorkflow()
       if (!cloneFrom) {
         const fork = await window.assistantApi.github.forkRepository('github.com', a.owner, a.name, {
           organization: a.organization || undefined,
@@ -2911,6 +2918,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'clone_repository': {
+      refuseOverUnsavedWorkflow()
       const outcome = await repo.cloneRepository(a.url, a.destination)
       if (outcome === 'cancelled') throw new Error(t.cloneCancelled)
       if (outcome === 'failed') throw new Error(useRepoStore.getState().error ?? t.cloneFailed)
@@ -3065,6 +3073,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'open_worktree': {
+      refuseOverUnsavedWorkflow()
       await repo.openWorktree(a.path)
       const opened = useRepoStore.getState()
       if (!opened.currentRepoPath || pathKey(opened.currentRepoPath) !== pathKey(a.path)) {
@@ -3226,6 +3235,7 @@ export async function executeToolCall(call: ToolCallRequest): Promise<string | T
     }
 
     case 'show_in_history': {
+      refuseOverUnsavedWorkflow()
       const g = getT().graphTools
       const repoPath = await requireCurrentRepo()
       const details = await window.assistantApi.git.commitDetails(repoPath, a.ref)

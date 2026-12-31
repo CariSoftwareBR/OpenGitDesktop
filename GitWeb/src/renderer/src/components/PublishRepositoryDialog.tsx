@@ -57,6 +57,7 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
   const [isPrivate, setIsPrivate] = useState(true)
   const [findings, setFindings] = useState<SensitiveFinding[] | null>(null)
   const [scanPartial, setScanPartial] = useState(false)
+  const [scanFailed, setScanFailed] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -75,17 +76,28 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
     setResult(null)
     setFindings(null)
     setScanPartial(false)
+    setScanFailed(null)
     void loadCurrentUser(HOST)
-    if (checkMode) {
-      void window.api.git
-        .scanSensitiveHistory(repoPath)
-        .then((scan) => {
-          setFindings(scan.findings)
-          setScanPartial(scan.truncated)
-        })
-        .catch(() => setFindings([]))
-    } else {
+    if (!checkMode) {
       setFindings([])
+      return
+    }
+    // The dialog stays mounted: a slow answer must not speak for the next repository.
+    let alive = true
+    void window.api.git
+      .scanSensitiveHistory(repoPath)
+      .then((scan) => {
+        if (!alive) return
+        setFindings(scan.findings)
+        setScanPartial(scan.truncated)
+      })
+      .catch((err: unknown) => {
+        if (!alive) return
+        setFindings([])
+        setScanFailed(err instanceof Error ? err.message : String(err))
+      })
+    return () => {
+      alive = false
     }
   }, [open, repoPath, checkMode, loadCurrentUser])
 
@@ -114,7 +126,8 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
 
   const trimmedName = sanitizeRepositoryName(name)
   const blocked = checkMode === 'block' && (findings?.length ?? 0) > 0
-  const needsAck = checkMode === 'warn' && (findings?.length ?? 0) > 0
+  // Block mode checks again on publish; here only the user can answer for a check that failed.
+  const needsAck = checkMode === 'warn' && ((findings?.length ?? 0) > 0 || scanFailed !== null)
   const checking = findings === null
   const canPublish = Boolean(user && owner && trimmedName) && !checking && !blocked && (!needsAck || acknowledged) && !publishing
 
@@ -281,7 +294,7 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
                     <Loader2 size={12} className="animate-spin" aria-hidden /> {t.checking}
                   </p>
                 )}
-                {findings && findings.length > 0 && checkMode && (
+                {findings && (findings.length > 0 || needsAck) && checkMode && (
                   <div
                     className={`mt-4 rounded-md border p-3 ${
                       blocked ? 'border-danger-red/30 bg-danger-red-soft' : 'border-warning-amber/25 bg-warning-amber-soft'
@@ -293,9 +306,9 @@ export default function PublishRepositoryDialog({ open, onClose }: { open: boole
                       ) : (
                         <ShieldAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
                       )}
-                      {blocked ? t.historyBlocked : t.historyWarn}
+                      {blocked ? t.historyBlocked : scanFailed !== null ? t.historyUnchecked(scanFailed) : t.historyWarn}
                     </p>
-                    <SensitiveFindingList findings={findings} tone={blocked ? 'danger' : 'warning'} className="mt-2.5 max-h-40" />
+                    {findings.length > 0 && <SensitiveFindingList findings={findings} tone={blocked ? 'danger' : 'warning'} className="mt-2.5 max-h-40" />}
                     {needsAck && (
                       <label className="mt-2.5 flex items-center gap-2 text-caption text-primary-text">
                         <input

@@ -7,6 +7,7 @@ import { useRepoStore } from '../store/repoStore'
 import { isAiConfigured, useAiStore } from '../store/aiStore'
 import { useWorkflowDraftStore } from '../store/workflowDraftStore'
 import { changedLineNumbers } from '../../../shared/patch'
+import { usesCrlf, withLineEndings } from '../lib/lineEndings'
 import { useT } from '../lib/i18n'
 import { WORKFLOW_TEMPLATES, workflowFileName, type WorkflowTemplateId } from '../lib/workflowTemplates'
 import { draftWorkflow } from '../lib/ai/workflowDraft'
@@ -541,10 +542,8 @@ export function WorkflowEditor({
       .readRepoFile(repoPath, path)
       .then((content) => {
         if (!live) return
-        const text = content.replace(/\r\n/g, '\n')
-        // Saved with the ending most of its lines have: a single CRLF in an LF file would otherwise turn every line.
-        const crlfCount = content.length - text.length
-        setCrlf(crlfCount > (text.match(/\n/g)?.length ?? 0) - crlfCount)
+        const text = withLineEndings(content, false)
+        setCrlf(usesCrlf(content))
         updateDraft({ text })
         setOriginal(text)
         setLoaded(true)
@@ -613,7 +612,7 @@ export function WorkflowEditor({
       // or a workflow created since would otherwise be overwritten without a word.
       // Only "no such file" means it is not there; any other read failure is said as itself.
       const onDisk = await window.api.fs.readRepoFile(repoPath, targetPath).then(
-        (content) => content.replace(/\r\n/g, '\n'),
+        (content) => withLineEndings(content, false),
         (err: unknown) => {
           if (/ENOENT/.test(errorText(err))) return null
           throw err
@@ -621,7 +620,7 @@ export function WorkflowEditor({
       )
       const expected = savedPath === targetPath || !isNew ? original : null
       if (onDisk !== expected) throw new Error(onDisk === null ? t.fileGoneOnDisk : isNew && savedPath !== targetPath ? t.fileNameTaken : t.fileChangedOnDisk)
-      await window.api.fs.writeRepoFile(repoPath, targetPath, crlf ? text.replace(/\n/g, '\r\n') : text)
+      await window.api.fs.writeRepoFile(repoPath, targetPath, withLineEndings(text, crlf))
       if (!mounted.current) return
       setOriginal(text)
       setSavedPath(targetPath)

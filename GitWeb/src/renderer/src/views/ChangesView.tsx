@@ -613,7 +613,8 @@ function ChangesView(): JSX.Element {
     return { additions, deletions }
   }, [lineStats])
   const selectedStat = selectedFile ? (selectedFile.staged ? lineStats?.staged : lineStats?.unstaged)?.get(selectedFile.path) : undefined
-  const currentBranch = branches.find((b) => b.isCurrent)?.name ?? status?.branch ?? 'main'
+  const { detachedHead } = useT().tools
+  const currentBranch = branches.find((b) => b.isCurrent)?.name ?? (status ? (status.branch ?? detachedHead) : 'main')
 
   const filteredStaged = useMemo(
     () => staged.filter((e) => e.path.toLowerCase().includes(filter.toLowerCase())),
@@ -743,6 +744,13 @@ function ChangesView(): JSX.Element {
     return bottom > top ? new DOMRect(bounds.left, top, bounds.width, bottom - top) : null
   }
 
+  // Only what was committed: the next message may already be typed.
+  function clearCommitted(): void {
+    const after = useRepoStore.getState()
+    if (after.commitSummary === summary) setSummary('')
+    if (after.commitDescription === description) setDescription('')
+  }
+
   // `skipSensitiveCheck`: the user already saw the warning and chose to commit anyway.
   async function handleCommit(options?: { skipSensitiveCheck?: boolean }): Promise<void> {
     // Ctrl+Enter reaches here too, so the in-flight generation guard lives
@@ -783,12 +791,11 @@ function ChangesView(): JSX.Element {
         setSensitiveFindings(findings)
         return
       }
-      await commitChanges(summary.trim(), description.trim())
-      const after = useRepoStore.getState()
-      if (left() || after.error) return
-      // Only what was committed: the next message may already be typed.
-      if (after.commitSummary === summary) setSummary('')
-      if (after.commitDescription === description) setDescription('')
+      const committed = await commitChanges(summary.trim(), description.trim())
+      if (left() || !committed) return
+      clearCommitted()
+      // The commit is there, but the push after it failed: the banner says so.
+      if (useRepoStore.getState().error) return
       setJustCommitted(true)
       const success = commitAndPush ? t.committedAndPushed(currentBranch) : t.committed(currentBranch)
       setLiveMessage(success)
@@ -825,7 +832,9 @@ function ChangesView(): JSX.Element {
       const diff = await window.api.git.diffStagedAll(currentRepoPath)
       const statusText = staged.map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
       const generated = await generateCommitMessage(settings, apiKey, currentBranch, statusText, diff)
-      if (useRepoStore.getState().currentRepoPath !== currentRepoPath) return
+      const now = useRepoStore.getState()
+      // Another repository, or a message typed meanwhile (the fields unlock when this view is left and reopened).
+      if (now.currentRepoPath !== currentRepoPath || now.commitSummary !== summary || now.commitDescription !== description) return
       setSummary(generated.summary)
       setDescription(generated.description)
       setLiveMessage(t.aiSummaryGenerated)
@@ -1011,6 +1020,8 @@ function ChangesView(): JSX.Element {
     }
     if (action.type === 'amend') {
       await amendCommit(summary.trim() || undefined, description.trim() || undefined)
+      const after = useRepoStore.getState()
+      if (after.currentRepoPath === currentRepoPath && !after.error) clearCommitted()
       setLiveMessage(t.lastCommitAmended)
       return
     }

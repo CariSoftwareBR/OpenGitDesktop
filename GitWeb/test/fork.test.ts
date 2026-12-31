@@ -6,6 +6,7 @@ describe('isGitHubLogin', () => {
     expect(isGitHubLogin('octocat')).toBe(true)
     expect(isGitHubLogin('Cari-Software')).toBe(true)
     expect(isGitHubLogin('dependabot[bot]')).toBe(true)
+    expect(isGitHubLogin('octocat_acme')).toBe(true)
   })
 
   it('refuses what would add a search qualifier or is no login', () => {

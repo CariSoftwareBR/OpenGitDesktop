@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { GitBranch, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Layers2 } from 'lucide-react'
 import Avatar from './Avatar'
 import type { PullRequest } from '../lib/github'
@@ -62,8 +62,11 @@ function PullRequestList({ layout, pullRequests, all, owner, login, selected, br
       </span>
     )
   // Only what is out of the ordinary: a stack, or a base that is not the list's usual one.
-  const bases = all.map((pr) => pr.baseRef)
-  const usualBase = [...bases].sort((a, b) => bases.filter((x) => x === b).length - bases.filter((x) => x === a).length)[0]
+  const usualBase = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const pr of all) counts.set(pr.baseRef, (counts.get(pr.baseRef) ?? 0) + 1)
+    return [...counts].sort(([, a], [, b]) => b - a)[0]?.[0]
+  }, [all])
   const into = (pr: PullRequest): ReactNode => {
     const parent = pullRequestParent(pr, all, owner)
     if (!parent && pr.baseRef === usualBase) return null

@@ -60,3 +60,35 @@ describe('the page on screen', () => {
     }
   })
 })
+
+describe('an answer that arrives after another repository was opened', () => {
+  const open = (repo: string): Promise<void> => {
+    usePullRequestStore.setState({ remote: { host: 'github.com', owner: 'o', repo }, user: { login: 'me' }, error: null, successMessage: null } as never)
+    return useActionsStore.getState().load()
+  }
+
+  it('shows neither its jobs nor its success there, only a failure with its name', async () => {
+    github.listWorkflowRuns.mockResolvedValue({ total: 1, runs: [run(1, 'queued')] })
+    await open('a')
+    let jobs: (value: never[]) => void = () => undefined
+    github.listWorkflowJobs.mockReturnValueOnce(new Promise((resolve) => (jobs = resolve)))
+    useActionsStore.getState().selectRun(1)
+    await open('b')
+    jobs([{ id: 5, name: 'job of a', status: 'queued' }] as never)
+    await Promise.resolve()
+    expect(useActionsStore.getState().jobs).toBeNull()
+
+    for (const fails of [false, true]) {
+      await open('a')
+      let settle: () => void = () => undefined
+      github.dispatchWorkflow.mockReturnValueOnce(new Promise((resolve, reject) => (settle = () => (fails ? reject(new Error('refused')) : resolve(undefined)))))
+      const dispatched = useActionsStore.getState().dispatchWorkflow({ id: 1, name: 'CI' } as never, 'main', {})
+      await open('b')
+      useActionsStore.setState({ mode: 'workflows', isSaving: true })
+      settle()
+      expect(await dispatched).toBe(!fails)
+      expect(useActionsStore.getState()).toMatchObject({ mode: 'workflows', isSaving: false })
+      expect(usePullRequestStore.getState()).toMatchObject({ successMessage: null, error: fails ? 'o/a: refused' : null })
+    }
+  })
+})

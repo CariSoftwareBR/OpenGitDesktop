@@ -281,7 +281,7 @@ function workflowDraftContext(): WorkflowDraftContext | null {
 
 function buildRepoContext(language: AiLanguage): string {
   const repo = useRepoStore.getState()
-  const branch = repo.branches.find((b) => b.isCurrent)?.name ?? repo.status?.branch ?? '?'
+  const branch = repo.branches.find((b) => b.isCurrent)?.name ?? (repo.status ? (repo.status.branch ?? getT().tools.detachedHead) : '?')
   const statusLines = (repo.status?.entries ?? []).map((e) => `${e.index}${e.worktree} ${e.path}`).join('\n')
   const lastCommits = repo.log
     .slice(0, 5)
@@ -432,6 +432,11 @@ let activeTurn = 0
 let activeRequestId: string | null = null
 const activeInvestigationRequestIds = new Set<string>()
 
+function abortActiveRequest(): void {
+  if (activeRequestId) void abortChatRequest(activeRequestId)
+  activeRequestId = null
+}
+
 function abortInvestigationRequests(): void {
   for (const requestId of activeInvestigationRequestIds) void abortChatRequest(requestId)
   activeInvestigationRequestIds.clear()
@@ -516,14 +521,17 @@ export const useAiStore = create<AiState>((set, get) => ({
   loadModels: async () => {
     const { settings, apiKey } = get()
     if (!settings) return
+    const turn = activeTurn
+    const wasBusy = get().isBusy
     set({ isBusy: true, error: null })
     try {
       const models = await listModels(resolveActiveConfig(settings), apiKey)
-      set({ models })
+      if (get().settings?.activeProvider === settings.activeProvider) set({ models })
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) })
     } finally {
-      set({ isBusy: false })
+      // A chat turn, running before or started meanwhile, and an approved action clear their own.
+      if (!wasBusy && turn === activeTurn && !hasRunningCall()) set({ isBusy: false })
     }
   },
 
@@ -665,10 +673,7 @@ export const useAiStore = create<AiState>((set, get) => ({
     const repoPath = useRepoStore.getState().currentRepoPath
     if (!settings || !repoPath || !isAiConfigured(settings, apiKey)) return
 
-    if (activeRequestId) {
-      void abortChatRequest(activeRequestId)
-      activeRequestId = null
-    }
+    abortActiveRequest()
     abortInvestigationRequests()
 
     const turn = ++activeTurn
@@ -883,10 +888,13 @@ export const useAiStore = create<AiState>((set, get) => ({
       .messages.find((m) => m.id === messageId)
       ?.toolCalls?.find((c) => c.call.id === callId)
     if (!uiCall || uiCall.status !== 'failed') return
-    const [fresh] = await buildUiToolCalls([uiCall.call])
+    const [fresh] = await buildUiToolCalls([uiCall.call], useRepoStore.getState().currentRepoPath)
+    // Only over the card that was retried: a second click's answer must not bring back one already approved.
+    const shown = get().messages.find((m) => m.id === messageId)?.toolCalls?.includes(uiCall)
+    if (!shown) return
     set((state) => ({
       messages: state.messages.map((m) =>
-        m.id !== messageId ? m : { ...m, toolCalls: m.toolCalls?.map((c) => (c.call.id === callId ? fresh : c)) }
+        m.id !== messageId ? m : { ...m, toolCalls: m.toolCalls?.map((c) => (c === uiCall ? fresh : c)) }
       )
     }))
     // Read-only lookups never wait for approval.
@@ -906,10 +914,7 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   stopGeneration: () => {
     activeTurn++
-    if (activeRequestId) {
-      void abortChatRequest(activeRequestId)
-      activeRequestId = null
-    }
+    abortActiveRequest()
     abortInvestigationRequests()
     set((state) => ({
       messages: state.messages.map((message) =>
@@ -934,10 +939,7 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   clearChat: () => {
     activeTurn++
-    if (activeRequestId) {
-      void abortChatRequest(activeRequestId)
-      activeRequestId = null
-    }
+    abortActiveRequest()
     abortInvestigationRequests()
     set({
       messages: [],
@@ -1057,6 +1059,8 @@ async function continueIfAllResolved(
     result: c.result ?? noResult
   }))
   const followUp: ChatUiMessage = { id: newId(), role: 'user', content: summary, toolFeedback }
+  // A question asked while this card waited: the new turn answers both.
+  abortActiveRequest()
   const turn = ++activeTurn
   set((state) => ({ messages: [...state.messages, followUp], isBusy: true, phase: 'thinking' }))
   await requestAssistantTurn(get, set, turn)
@@ -1069,11 +1073,13 @@ async function continueIfAllResolved(
 // A tool whose prepare step throws (e.g. missing param, no GitHub remote)
 // is surfaced as an already-failed card instead of a crash, mirroring how
 // AiToolService.PrepareAsync exceptions became tool failures in the C# app.
-async function buildUiToolCalls(calls: ToolCallRequest[]): Promise<UiToolCall[]> {
+// `repoPath`: the repository the request was about. Calls that arrive with
+// another one open would be prepared, and approved, for the wrong one.
+async function buildUiToolCalls(calls: ToolCallRequest[], repoPath: string | null): Promise<UiToolCall[]> {
   return Promise.all(
     calls.map(async (call): Promise<UiToolCall> => {
-      const repoPath = useRepoStore.getState().currentRepoPath
       try {
+        if (useRepoStore.getState().currentRepoPath !== repoPath) throw new Error(getT().stores.actionRepoChanged(repoPath ?? '—'))
         const { preview, resolvedArgs } = await prepareToolCall(call)
         return { call, preview, resolvedArgs, repoPath, status: 'pending' }
       } catch (err) {
@@ -1137,6 +1143,11 @@ function buildApiHistory(messages: ChatUiMessage[], useNative: boolean, language
     }
   }
 
+  // An older card answered after a newer reply: its result went back to its own
+  // place, and a request may not end with the assistant's turn.
+  const last = messages.at(-1)
+  if (useNative && last?.toolFeedback && history.at(-1)?.role === 'assistant') history.push({ role: 'user', content: last.content })
+
   return history
 }
 
@@ -1148,6 +1159,7 @@ async function requestAssistantTurn(
   const { settings, apiKey, messages } = get()
   if (!settings) return
   const activeSettings = settings
+  const repoPath = useRepoStore.getState().currentRepoPath
 
   // The chat uses its own effort, not the saved setting (that one still drives
   // commit messages, explanations and investigations).
@@ -1264,7 +1276,7 @@ async function requestAssistantTurn(
       seenIds.add(id)
       return { ...call, id }
     })
-    const toolCalls = calls.length > 0 ? await buildUiToolCalls(calls) : undefined
+    const toolCalls = calls.length > 0 ? await buildUiToolCalls(calls, repoPath) : undefined
     if (turn !== activeTurn) return
     const assistantMessage: ChatUiMessage = {
       id: newId(),

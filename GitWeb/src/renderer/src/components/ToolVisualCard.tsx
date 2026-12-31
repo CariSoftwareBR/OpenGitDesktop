@@ -332,11 +332,11 @@ function PrStatusCard({ visual }: { visual: Extract<ToolVisual, { kind: 'prStatu
           <p className="text-meta text-tertiary-text">—</p>
         ) : (
           <ul className="flex flex-col gap-0.5">
-            {ordered.slice(0, 10).map((c) => {
+            {ordered.slice(0, 10).map((c, index) => {
               const running = c.status !== 'completed'
               const ok = !running && PASSED.has(c.conclusion ?? '')
               return (
-                <li key={c.name} className="flex min-w-0 items-center gap-1.5 text-caption">
+                <li key={`${c.name}:${index}`} className="flex min-w-0 items-center gap-1.5 text-caption">
                   {running ? (
                     <CircleDashed size={13} className="shrink-0 animate-spin text-warning-amber [animation-duration:2.4s]" aria-hidden />
                   ) : ok ? (

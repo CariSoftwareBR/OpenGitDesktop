@@ -395,7 +395,8 @@ function App(): JSX.Element {
         <div className="relative flex min-h-0 flex-1">
           <main className="view-enter relative min-w-0 flex-1 overflow-hidden">
             <FileInsightPanel />
-            {view === 'changes' && <ChangesView />}
+            {/* Keyed: a commit still running in one repository must not hold the button of the next. */}
+            {view === 'changes' && <ChangesView key={currentRepoPath} />}
             {view === 'history' && <HistoryView />}
             {view === 'stash' && <StashesView />}
             {view === 'pullRequests' && <PullRequestsView />}

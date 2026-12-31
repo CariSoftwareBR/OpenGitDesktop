@@ -62,8 +62,9 @@ function PostMergeActions(): JSX.Element | null {
       // Another repository opened meanwhile: its branch of the same name is not this one.
       if (useRepoStore.getState().currentRepoPath !== path) return
       // Squash and rebase merges leave the local branch "unmerged" as far as
-      // git can tell, although GitHub just merged its content — hence -D.
-      if (useRepoStore.getState().branches.some((b) => b.name === headRef)) await repo.deleteBranch(headRef, true)
+      // git can tell, so only the merged commit says its content is on the base:
+      // a branch with commits past it stays.
+      if (useRepoStore.getState().branches.some((b) => b.name === headRef)) await repo.deleteCheckedBranch(headRef, headSha, null, true)
       if (!useRepoStore.getState().error) setDeleted(true)
       await repo.refreshBranches()
     } finally {
