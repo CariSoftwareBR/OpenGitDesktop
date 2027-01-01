@@ -111,7 +111,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'read_ci_failure',
     description:
-      'Diz por que o CI falhou: lê no GitHub os checks que falharam no último commit de um pull request ou de uma branch e traz, para cada um, o resumo, os erros apontados em arquivos (arquivo:linha) e, no GitHub Actions, os passos que falharam e o trecho do log em volta do erro. Use quando o usuário perguntar por que o CI, o build ou os testes quebraram, ou depois de check_pull_request_status mostrar um check falhando. Com o erro em mãos, leia os arquivos citados com read_file e proponha a correção.',
+      'Diz por que o CI falhou no último commit de um pull request ou de uma branch: para cada check, o resumo, os erros em arquivos (arquivo:linha) e, no GitHub Actions, os passos que falharam e o trecho do log em volta do erro. Use quando o usuário perguntar por que o CI, o build ou os testes quebraram, ou depois de check_pull_request_status mostrar uma falha. Em seguida, leia os arquivos citados com read_file e proponha a correção.',
     parameters: {
       type: 'object',
       properties: {
@@ -124,12 +124,12 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'search_history',
     description:
-      'Procura no histórico da branch atual os commits ligados a um assunto, do mais novo ao mais antigo. Mande só os termos: a ferramenta faz a busca — nas mensagens dos commits e nos commits que mudaram pastas ou arquivos cujo nome bate com os termos (ela mesma acha esses caminhos no repositório). Mande vários termos, incluindo como o código provavelmente chama o assunto: nomes em inglês, de pastas, arquivos e componentes. Ex.: para "assistente de IA" → "ai, assistant, gitin, chat". Use para "qual foi o último commit que mexeu em X?" ou "quando mudaram Y?"; depois, read_commit lê o commit escolhido.',
+      'Procura no histórico da branch atual, do mais novo ao mais antigo, os commits ligados a um assunto: pelas mensagens e pelas pastas ou arquivos cujo nome bate com os termos. Use para "qual foi o último commit que mexeu em X?" ou "quando mudaram Y?"; depois, read_commit lê o commit escolhido.',
     parameters: {
       type: 'object',
       properties: {
-        terms: { type: 'string', description: 'Termos separados por vírgula, ex.: "ai, assistant, gitin".' },
-        limit: { type: 'number', description: 'Quantos commits devolver. Padrão: 15, máximo 50.' }
+        terms: { type: 'string', description: 'Vários termos separados por vírgula, incluindo como o código provavelmente chama o assunto (nomes em inglês, de pastas, arquivos e componentes). Ex.: para "assistente de IA", "ai, assistant, gitin, chat".' },
+        limit: { type: 'number', description: 'Padrão: 15, máximo 50.' }
       },
       required: ['terms']
     }
@@ -137,20 +137,19 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'read_commit',
     description:
-      'Lê os detalhes de um commit do repositório aberto: autor, data, mensagem completa, arquivos alterados e, opcionalmente, o diff. Use esta tool (e não read_pull_request) quando o usuário falar em commit. Se o usuário citar um arquivo específico, chame com include_diff="true" e path=<arquivo> — o diff do commit inteiro é truncado e pode cortar justamente o arquivo pedido. Padrão: o último commit (HEAD).',
+      'Lê um commit do repositório aberto: autor, data, mensagem completa, arquivos e, opcionalmente, o diff. Use esta tool (e não read_pull_request) quando o usuário falar em commit. Se ele citar um arquivo, chame com include_diff="true" e path: o diff do commit inteiro é truncado e pode cortar justamente esse arquivo.',
     parameters: {
       type: 'object',
       properties: {
-        ref: { type: 'string', description: 'Commit a ler: hash, HEAD, HEAD~1, tag ou branch. Padrão: HEAD.' },
+        ref: { type: 'string', description: 'Hash, HEAD, HEAD~1, tag ou branch. Padrão: HEAD, o último commit.' },
         path: {
           type: 'string',
-          description:
-            'Limita o diff (e a lista de arquivos) a um único arquivo do commit. Aceita o caminho relativo à raiz do repositório ou apenas o nome do arquivo. Use sempre que o usuário citar um arquivo específico.'
+          description: 'Limita os arquivos e o diff a um só: caminho relativo à raiz ou apenas o nome do arquivo.'
         },
-        include_files: { type: 'string', description: 'Se deve incluir a lista de arquivos alterados. Padrão: true.', enum: ['true', 'false'] },
+        include_files: { type: 'string', description: '"true" (padrão) ou "false": a lista de arquivos alterados.', enum: ['true', 'false'] },
         include_diff: {
           type: 'string',
-          description: 'Se deve incluir o diff do commit (ou apenas do arquivo em "path"), necessário para avaliar o código de verdade. Padrão: false.',
+          description: '"true" ou "false" (padrão): o diff, necessário para avaliar o código de verdade.',
           enum: ['true', 'false']
         }
       },
@@ -288,18 +287,17 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'fix_case_collision',
     description:
-      'Resolve caminhos rastreados que só mudam nas maiúsculas/minúsculas (ex.: agents.md e AGENTS.md). No Windows e no macOS eles são o mesmo arquivo no disco, então o Git sempre mostra um deles como alterado, e git restore/descartar só passa a alteração para o outro — nesse caso NUNCA sugira restore nem descartar. Esta tool deixa um único caminho no Git, com o conteúdo escolhido, e põe o resultado no stage; as outras versões continuam no último commit. O contexto do repositório lista esses casos com as linhas de cada versão. Prefira o conteúdo que contém o das outras versões; se não estiver claro, pergunte. Depois, ofereça commit.',
+      'Resolve caminhos rastreados que só mudam nas maiúsculas/minúsculas (ex.: agents.md e AGENTS.md), listados no contexto do repositório. No Windows e no macOS eles são um arquivo só: restore/descartar apenas passa a alteração de um para o outro, então NUNCA os sugira nesse caso. Deixa um único caminho no Git, com o conteúdo escolhido, e põe no stage; as outras versões continuam no último commit. Prefira o conteúdo que contém o das outras versões; na dúvida, pergunte. Depois, ofereça commit.',
     parameters: {
       type: 'object',
       properties: {
         keep_path: {
           type: 'string',
-          description: 'O caminho que fica, exatamente como listado (as maiúsculas importam), ex.: "front/AGENTS.md".'
+          description: 'O caminho que fica, exatamente como listado (as maiúsculas importam).'
         },
         content_from: {
           type: 'string',
-          description:
-            'De onde vem o conteúdo: o caminho de uma das versões listadas, ou "disk" para manter o arquivo do disco como está. Opcional: sem ele, usa as alterações do disco se houver, senão a versão mais longa.'
+          description: 'O caminho da versão de onde vem o conteúdo, ou "disk" para o arquivo do disco como está. Sem ele: as alterações do disco, se houver; senão, a versão mais longa.'
         }
       },
       required: ['keep_path']
@@ -308,20 +306,18 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'resolve_conflict',
     description:
-      'Propõe uma resolução de conflito de merge para um arquivo (a IA decide cada bloco marcado com <<<<<<<) para aprovação do usuário antes de aplicar. Se "path" for omitido e houver só um arquivo em conflito, resolve esse; se houver mais de um, retorna a lista para escolha.',
+      'Propõe a resolução dos conflitos de merge de um arquivo, bloco a bloco; o usuário aprova antes de aplicar. Sem "path", resolve o único arquivo em conflito ou, havendo vários, devolve a lista para escolha.',
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Caminho do arquivo em conflito a resolver (relativo à raiz do repositório). Opcional se houver apenas um arquivo em conflito.' },
+        path: { type: 'string', description: 'Arquivo em conflito, relativo à raiz do repositório.' },
         instructions: {
           type: 'string',
-          description:
-            'Opcional. O que o usuário pediu para este arquivo, nas palavras dele (ex.: "mantenha a porta do lado deles"). A IA que propõe a resolução segue isso.'
+          description: 'O que o usuário pediu para este arquivo, nas palavras dele (ex.: "mantenha a porta do lado deles").'
         },
         keep: {
           type: 'string',
-          description:
-            'Opcional. Mantém um lado inteiro do arquivo em vez de decidir bloco a bloco: "ours" é a versão atual (HEAD), "theirs" a que está entrando. Num rebase, "theirs" é o seu próprio commit sendo reaplicado. Use para arquivo binário, para conflito em que um lado apagou o arquivo (o lado que apagou aceita a exclusão), ou quando o usuário pedir um lado inteiro.',
+          description: 'Mantém um lado inteiro em vez de decidir bloco a bloco: "ours" é a versão atual (HEAD), "theirs" a que está entrando (num rebase, "theirs" é o seu próprio commit sendo reaplicado). Use para arquivo binário, quando um lado apagou o arquivo (escolher esse lado aceita a exclusão) ou se o usuário pedir um lado inteiro.',
           enum: ['ours', 'theirs']
         }
       },
@@ -405,21 +401,20 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'search_github_repositories',
     description:
-      'Procura repositórios públicos em todo o GitHub, não só os do usuário: nome, dono, descrição, estrelas, forks, linguagem e data da última atualização. Use para "quais os maiores/mais usados repositórios de X?" ou para achar um projeto antes de clonar. Precisa de conta do GitHub conectada.',
+      'Procura repositórios públicos em todo o GitHub (não só os do usuário), com estrelas, forks, linguagem e última atualização. Use para "quais os maiores/mais usados repositórios de X?" ou para achar um projeto antes de clonar. Precisa de conta do GitHub conectada.',
     parameters: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
-          description:
-            'A busca, na sintaxe do GitHub: palavras e qualificadores como language:, topic:, stars:>100, user:, org:. Cada palavra precisa aparecer no nome, na descrição ou nos tópicos do repositório, então use o mínimo de palavras: só o assunto, e a tecnologia pelo qualificador language: em vez de escrevê-la (para .NET, "nfe language:C#", não "nfe dotnet", que perde quem não escreve "dotnet"). Se vierem poucos resultados ou faltar um projeto conhecido, tire palavras e busque de novo.'
+          description: 'Busca na sintaxe do GitHub (language:, topic:, stars:>100, user:, org:). Todas as palavras precisam bater, então use o mínimo: só o assunto, com a tecnologia em language: (para .NET, "nfe language:C#", não "nfe dotnet"). Poucos resultados, ou faltou um projeto conhecido: tire palavras e busque de novo.'
         },
         sort: {
           type: 'string',
-          description: 'Ordem: "stars" (os maiores), "forks", "updated" (atualizados mais recentemente) ou "best-match" (relevância, padrão).',
+          description: '"stars" (os maiores), "forks", "updated" (atualizados mais recentemente) ou "best-match" (relevância, padrão).',
           enum: ['best-match', 'stars', 'forks', 'updated']
         },
-        limit: { type: 'string', description: 'Quantos trazer, de 1 a 30. Padrão: 10.' }
+        limit: { type: 'string', description: 'De 1 a 30. Padrão: 10.' }
       },
       required: ['query']
     }
@@ -427,11 +422,11 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'find_github_user',
     description:
-      'Procura contas de pessoas no GitHub pelo login ou pelo nome do perfil e devolve login e nome de cada uma. Com um repositório do GitHub aberto, diz também o acesso de cada uma a ele: dona, colaboradora (com o papel), convite pendente ou sem acesso; e marca a conta do próprio usuário. Só ofereça convidar quem está sem acesso. Para quem já tem acesso, diga isso e o papel; se fizer sentido para o pedido, sugira mudar o papel na tela Colaboradores. Use para confirmar o login certo de alguém antes de add_collaborator, ou quando o usuário pedir para achar uma pessoa no GitHub. Precisa de conta do GitHub conectada.',
+      'Procura contas no GitHub pelo login ou pelo nome do perfil. Com um repositório do GitHub aberto, diz também o acesso de cada uma a ele (dona, colaboradora com o papel, convite pendente ou sem acesso) e marca a do próprio usuário. Só ofereça convidar quem está sem acesso; para quem já tem, diga o papel e, se fizer sentido, sugira mudá-lo na tela Colaboradores. Use para achar uma pessoa ou confirmar o login certo antes de add_collaborator. Precisa de conta do GitHub conectada.',
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'O login (ex.: octocat, @octocat ou o endereço do perfil) ou o nome da pessoa.' }
+        query: { type: 'string', description: 'O login (octocat, @octocat ou o endereço do perfil) ou o nome da pessoa.' }
       },
       required: ['query']
     }
@@ -457,16 +452,16 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'list_issues',
     description:
-      'Lista as issues do repositório aberto no GitHub (sem pull requests), da mais nova para a mais antiga, com estado, labels, responsáveis e comentários. Filtros opcionais por estado, palavras, labels, responsável e autor. Use para "quais issues estão abertas?" ou "tem issue sobre X?".',
+      'Lista as issues do repositório aberto no GitHub (sem pull requests), da mais nova para a mais antiga. Use para "quais issues estão abertas?" ou "tem issue sobre X?".',
     parameters: {
       type: 'object',
       properties: {
         state: { type: 'string', description: '"open" (padrão), "closed" ou "all".', enum: ['open', 'closed', 'all'] },
         terms: {
           type: 'string',
-          description: 'Palavras para achar no título ou na descrição, separadas por vírgula; basta uma aparecer. Ex.: "login, autenticação, auth".'
+          description: 'Palavras do título ou da descrição, separadas por vírgula; basta uma aparecer. Ex.: "login, autenticação, auth".'
         },
-        labels: { type: 'string', description: 'Labels separadas por vírgula; a issue precisa ter todas.' },
+        labels: { type: 'string', description: 'Separadas por vírgula; a issue precisa ter todas.' },
         assignee: { type: 'string', description: 'Login do responsável.' },
         author: { type: 'string', description: 'Login de quem abriu.' }
       },
@@ -627,15 +622,14 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'clone_repository',
     description:
-      'Clona um repositório para este computador e abre ele no app, como a tela "Clonar" faz: vai para a pasta base de clones do usuário (organizada por conta, se ele ativou isso). Use quando o usuário pedir para clonar ou baixar um repositório. Pede aprovação mostrando o endereço e a pasta. Depois disso, as ferramentas passam a agir no repositório clonado.',
+      'Clona um repositório para este computador, na pasta base de clones do usuário, e abre ele no app: as próximas ferramentas passam a agir nele. Pede aprovação mostrando o endereço e a pasta.',
     parameters: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'O repositório: "dono/nome" do GitHub, ou o endereço de clone (HTTPS ou SSH) de qualquer servidor.' },
+        url: { type: 'string', description: '"dono/nome" do GitHub ou o endereço de clone (HTTPS ou SSH) de qualquer servidor.' },
         folder: {
           type: 'string',
-          description:
-            'Pasta base, caminho absoluto, só se o usuário pedir uma pasta específica. Sem ela, usa a pasta base de clones de sempre. O app cria dentro dela a pasta do repositório (e a da conta, se o usuário organiza por conta): o destino exato aparece no cartão e no resultado.'
+          description: 'Pasta base (caminho absoluto), só se o usuário pedir uma. O app cria dentro dela a pasta do repositório (e a da conta, se ele organiza por conta); o destino exato aparece no cartão.'
         }
       },
       required: ['url']
@@ -644,14 +638,14 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'fork_repository',
     description:
-      'Faz um fork de um repositório do github.com na conta do usuário (ou numa organização dele) e clona o fork, com o original como remote "upstream", como a aba Fork da tela Clonar. Se o usuário já tem um fork, clona esse em vez de criar outro. Não faz fork de repositório do próprio usuário. Use quando o usuário quiser contribuir com um projeto em que não pode fazer push. Passa pelo cartão de aprovação.',
+      'Faz um fork de um repositório do github.com na conta do usuário (ou numa organização dele) e clona o fork, com o original como remote "upstream". Se o usuário já tem um fork, clona esse em vez de criar outro. Não faz fork de repositório do próprio usuário. Use para contribuir com um projeto em que ele não pode fazer push. Passa pelo cartão de aprovação.',
     parameters: {
       type: 'object',
       properties: {
-        repo: { type: 'string', description: 'O repositório: "dono/nome" ou o endereço no github.com. Sem ele, o repositório aberto.' },
-        organization: { type: 'string', description: 'Organização onde criar o fork. Sem ela, na conta do usuário.' },
+        repo: { type: 'string', description: '"dono/nome" ou o endereço no github.com. Padrão: o repositório aberto.' },
+        organization: { type: 'string', description: 'Organização onde criar o fork. Padrão: a conta do usuário.' },
         clone: { type: 'string', description: '"false" para só criar o fork, sem clonar. Padrão: "true".' },
-        folder: { type: 'string', description: 'Pasta base do clone, caminho absoluto, só se o usuário pedir uma. Sem ela, a pasta base de clones de sempre.' }
+        folder: { type: 'string', description: 'Pasta base do clone (caminho absoluto), só se o usuário pedir uma.' }
       },
       required: []
     }
@@ -722,12 +716,12 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'delete_merged_branches',
     description:
-      'Apaga branches LOCAIS cujo trabalho já está todo na branch base (mergeadas, ou integradas por squash/rebase). Passe exatamente as branches que o usuário pediu — nunca acrescente outras por conta própria. Se o usuário pedir "todas as que já estão na main", chame list_unmerged_branches antes e passe só as que ela marcou como integradas. A tool recusa a chamada inteira se alguma branch tiver commits fora da base, for a atual, for só remota ou for protegida (main, master e a branch padrão nunca são apagadas). Não apaga nada no remoto.',
+      'Apaga branches LOCAIS cujo trabalho já está todo na branch base (por merge, squash ou rebase); não apaga nada no remoto. Passe exatamente as que o usuário pediu — nunca acrescente outras por conta própria. Para "todas as que já estão na main", chame list_unmerged_branches antes e passe só as que ela marcou como integradas. Recusa a chamada inteira se alguma tiver commits fora da base, for a atual, só remota ou protegida (main, master e a branch padrão nunca são apagadas).',
     parameters: {
       type: 'object',
       properties: {
-        branch_names: { type: 'string', description: 'Branches locais a apagar, separadas por vírgula ou quebra de linha (ex: "feature/a, fix/b").' },
-        base_branch: { type: 'string', description: 'Branch base usada na verificação. Padrão: a branch padrão do remote.' }
+        branch_names: { type: 'string', description: 'Separadas por vírgula ou quebra de linha (ex: "feature/a, fix/b").' },
+        base_branch: { type: 'string', description: 'Branch base da verificação. Padrão: a branch padrão do remote.' }
       },
       required: ['branch_names']
     }
@@ -892,11 +886,11 @@ export const TOOL_CATALOG: ToolDefinition[] = [
   {
     name: 'reorganize_local_commits',
     description:
-      'Reorganiza os commits da branch atual que AINDA NÃO FORAM ENVIADOS: reordenar, juntar (squash/fixup), renomear (reword) ou descartar (drop). O usuário vê o plano visualmente e aprova antes. Commits já publicados nunca entram. O plano deve listar TODOS os commits locais, do mais antigo para o mais novo, um por linha: "pick <hash>", "reword <hash> <nova mensagem>", "squash <hash> [mensagem combinada]", "fixup <hash>" ou "drop <hash>". squash/fixup juntam o commit ao da linha anterior do plano. Use list_commits antes para ver quais commits são locais. Exemplo para juntar 3 commits de WIP: "pick a1b2c3d\\nfixup d4e5f6a\\nfixup 9f8e7d6".',
+      'Reorganiza os commits da branch atual que AINDA NÃO FORAM ENVIADOS: reordena, junta, renomeia ou descarta. Commits já publicados nunca entram; use list_commits antes para ver quais são locais. O usuário vê o plano e aprova antes.',
     parameters: {
       type: 'object',
       properties: {
-        plan: { type: 'string', description: 'O plano, uma linha por commit, do mais antigo para o mais novo.' }
+        plan: { type: 'string', description: 'TODOS os commits locais, do mais antigo para o mais novo, um por linha: "pick <hash>", "reword <hash> <nova mensagem>", "squash <hash> [mensagem combinada]", "fixup <hash>" ou "drop <hash>" (descarta). squash/fixup juntam o commit ao da linha anterior. Ex.: "pick a1b2c3d\nfixup d4e5f6a\nfixup 9f8e7d6".' }
       },
       required: ['plan']
     }
@@ -907,6 +901,31 @@ export const TOOL_CATALOG: ToolDefinition[] = [
 // Human-approval rules and the textual tool-calling fallback protocol.
 // Ported from AiToolService.BuildRulesSection() / BuildSystemPromptSection().
 // ---------------------------------------------------------------------------
+
+// The only tools that work with no repository open; the others refuse to run.
+const NO_REPO_TOOLS = new Set([
+  'get_theme',
+  'set_theme',
+  'read_messages',
+  'mark_messages_read',
+  'answer_invitation',
+  'search_github_repositories',
+  'find_github_user',
+  'check_action_versions',
+  'clone_repository',
+  'fork_repository',
+  'list_all_repos',
+  'list_branches_all_repos',
+  'check_all_repos',
+  'fetch_all',
+  'pull_repo',
+  'pull_all'
+])
+
+/** The tools worth telling the model about: on the home screen, most of the catalog cannot run. */
+export function availableTools(repoOpen: boolean): ToolDefinition[] {
+  return repoOpen ? TOOL_CATALOG : TOOL_CATALOG.filter((tool) => NO_REPO_TOOLS.has(tool.name))
+}
 
 export const TOOL_RULES_SECTION = `You have access to tools that can perform actions on the user's Git repository.
 
