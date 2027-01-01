@@ -45,8 +45,8 @@ import {
   userRequestLabel
 } from '../../../shared/aiPrompts'
 import {
-  TOOL_CATALOG,
   TOOL_RULES_SECTION,
+  availableTools,
   buildTextualToolsPrompt,
   looksLikeToolCall,
   parseTextualToolCall,
@@ -1186,6 +1186,7 @@ async function requestAssistantTurn(
   if (!settings) return
   const activeSettings = settings
   const repoPath = useRepoStore.getState().currentRepoPath
+  const tools = availableTools(repoPath !== null)
 
   // The chat uses its own effort, not the saved setting (that one still drives
   // commit messages, explanations and investigations).
@@ -1210,7 +1211,7 @@ async function requestAssistantTurn(
     return [
       appSystemPrompt(getLocale()),
       language,
-      useNative ? TOOL_RULES_SECTION : buildTextualToolsPrompt(TOOL_CATALOG),
+      useNative ? TOOL_RULES_SECTION : buildTextualToolsPrompt(tools),
       ...(includePrSkills ? PR_SKILLS[getLocale()] : []),
       ...scmSkills,
       fileFacts,
@@ -1230,7 +1231,7 @@ async function requestAssistantTurn(
     const fullHistory: ChatMessage[] = [{ role: 'system', content: buildSystemContent(useNative) }, ...history]
     const requestId = nextRequestId()
     activeRequestId = requestId
-    const outcome = await sendToolAwareChatRequest(config, apiKey, fullHistory, useNative ? TOOL_CATALOG : [], requestId)
+    const outcome = await sendToolAwareChatRequest(config, apiKey, fullHistory, useNative ? tools : [], requestId)
     if (activeRequestId === requestId) activeRequestId = null
 
     if (outcome.ok && outcome.response) {

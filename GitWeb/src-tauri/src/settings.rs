@@ -204,7 +204,7 @@ pub fn migrate_legacy_ai_language(dir: &Path) -> AppResult<()> {
 // Provider and model preferences only: API keys are never written here, they
 // live in the OS-protected secret store (see credentials.rs).
 
-pub const HARNESS_IDS: [&str; 6] = ["claude-code", "codex", "opencode", "cursor", "copilot", "antigravity"];
+pub const HARNESS_IDS: [&str; 7] = ["claude-code", "codex", "opencode", "cursor", "grok", "copilot", "antigravity"];
 pub const DEFAULT_MAX_DIFF_CHARS: i64 = 6000;
 /// Below this a diff is cut to nothing useful.
 pub const MIN_MAX_DIFF_CHARS: i64 = 1000;
@@ -247,6 +247,7 @@ pub fn ai_defaults() -> Value {
             "codex": { "model": "", "apiBaseUrl": "" },
             "opencode": { "model": "", "apiBaseUrl": "" },
             "cursor": { "model": "", "apiBaseUrl": "" },
+            "grok": { "model": "", "apiBaseUrl": "" },
             "copilot": { "model": "", "apiBaseUrl": "" },
             "antigravity": { "model": "", "apiBaseUrl": "" }
         }

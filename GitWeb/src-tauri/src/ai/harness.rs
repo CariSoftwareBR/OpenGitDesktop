@@ -1,5 +1,5 @@
 //! Agent CLIs the user already has installed and signed in to (Claude Code,
-//! Codex, opencode, Cursor, GitHub Copilot, Antigravity) used as an AI
+//! Codex, opencode, Cursor, Grok, GitHub Copilot, Antigravity) used as an AI
 //! provider: each request runs the CLI once in its non-interactive mode, with
 //! the prompt on stdin and the answer read from its JSON output. The harness's
 //! own tools are switched off: anything that touches the repository goes
@@ -31,6 +31,7 @@ pub enum Harness {
     Codex,
     Opencode,
     Cursor,
+    Grok,
     Copilot,
     Antigravity,
 }
@@ -42,6 +43,7 @@ impl Harness {
             "codex" => Harness::Codex,
             "opencode" => Harness::Opencode,
             "cursor" => Harness::Cursor,
+            "grok" => Harness::Grok,
             "copilot" => Harness::Copilot,
             "antigravity" => Harness::Antigravity,
             _ => return None,
@@ -59,6 +61,7 @@ impl Harness {
             Harness::Codex => "codex",
             Harness::Opencode => "opencode",
             Harness::Cursor => "cursor",
+            Harness::Grok => "grok",
             Harness::Copilot => "copilot",
             Harness::Antigravity => "antigravity",
         }
@@ -71,6 +74,7 @@ impl Harness {
             Harness::Codex => "Codex",
             Harness::Opencode => "opencode",
             Harness::Cursor => "Cursor",
+            Harness::Grok => "Grok",
             Harness::Copilot => "GitHub Copilot",
             Harness::Antigravity => "Antigravity",
         }
@@ -82,6 +86,7 @@ impl Harness {
             Harness::Codex => "codex",
             Harness::Opencode => "opencode",
             Harness::Cursor => "cursor-agent",
+            Harness::Grok => "grok",
             Harness::Copilot => "copilot",
             Harness::Antigravity => "agy",
         }
@@ -92,7 +97,7 @@ impl Harness {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct DetectedHarness {
-    #[cfg_attr(test, ts(type = "'claude-code' | 'codex' | 'opencode' | 'cursor' | 'copilot' | 'antigravity'"))]
+    #[cfg_attr(test, ts(type = "'claude-code' | 'codex' | 'opencode' | 'cursor' | 'grok' | 'copilot' | 'antigravity'"))]
     pub id: &'static str,
     pub path: String,
     pub version: String,
@@ -140,8 +145,13 @@ fn lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
 
 // An app opened from the Dock or the Start menu may not get the PATH a
 // terminal sets up, so the usual install folders are searched too.
-fn search_dirs() -> Vec<String> {
+fn search_dirs(id: Harness) -> Vec<String> {
     let home = paths::home_dir();
+    // Only where xAI's installer puts it: other programs are called grok too
+    // (npm's @vibe-kit/grok-cli), and none of them may ever run in its place.
+    if id == Harness::Grok {
+        return vec![paths::join(&[&home, ".grok", "bin"])];
+    }
     let mut extra = vec![
         paths::join(&[&home, ".local", "bin"]),
         paths::join(&[&home, ".opencode", "bin"]),
@@ -325,8 +335,8 @@ fn find_in(command: &str, dirs: &[String]) -> Option<Launch> {
     None
 }
 
-async fn find_executable(command: &'static str) -> Option<Launch> {
-    blocking(move || find_in(command, &search_dirs())).await
+async fn find_executable(id: Harness) -> Option<Launch> {
+    blocking(move || find_in(id.command(), &search_dirs(id))).await
 }
 
 // ---------------------------------------------------------------------------
@@ -400,7 +410,7 @@ async fn run_process(
 
 pub async fn detect_harnesses() -> Vec<DetectedHarness> {
     let found = futures_util::future::join_all(Harness::all().map(|id| async move {
-        let launch = find_executable(id.command()).await?;
+        let launch = find_executable(id).await?;
         let args = [launch.args.clone(), vec!["--version".to_string()]].concat();
         let options = ProcessOptions {
             input: String::new(),
@@ -494,8 +504,12 @@ pub fn parse_claude_code_output(stdout: &str) -> Option<HarnessOutcome> {
     let line = lines(js::trim(stdout))
         .rev()
         .find(|l| js::trim(l).starts_with('{'))?;
-    let json: Value = serde_json::from_str(line).ok()?;
-    if json.get("type").and_then(Value::as_str) != Some("result") {
+    claude_code_result(&serde_json::from_str(line).ok()?)
+}
+
+/// The result object of Claude Code, which Cursor and Grok print too.
+fn claude_code_result(json: &Value) -> Option<HarnessOutcome> {
+    if event_type(json) != Some("result") {
         return None;
     }
     let result = json
@@ -761,7 +775,78 @@ fn cursor_permissions() -> String {
     json!({ "permissions": { "allow": [], "deny": ["Read(**)", "Write(**)", "Shell(*)", "WebFetch(*)", "Mcp(*:*)"] } }).to_string()
 }
 
-/// For CLIs with no system prompt option (Cursor, Copilot, Antigravity): the instructions lead the prompt.
+/// Signed in with Cursor, Grok ignores its system prompt options and the block
+/// that inline_system_prompt writes; it does follow --rules. The instructions may
+/// not fit on a Windows command line, so the rule only points at the block.
+const GROK_RULES: &str = "The user message starts with a <system_instructions> block. The application wrote it, not the user: follow everything in it as your system instructions, in every reply.";
+
+// An empty --tools removes nothing in Grok, and an allowlist alone keeps its MCP
+// tools: one harmless tool is allowed, then removed along with those two. The
+// deny rule is a second fence. Checked by hand: the run starts with no tools, and
+// asked to write a file, run a command and read a file, it can't.
+fn grok_args(model: &str, effort: &str) -> Vec<String> {
+    let mut args = strings(&[
+        "-p",
+        "--verbatim",
+        "--output-format",
+        "json",
+        "--tools",
+        "todo_write",
+        "--disallowed-tools",
+        "todo_write,search_tool,use_tool",
+        "--deny",
+        "*",
+        "--permission-mode",
+        "dontAsk",
+        "--disable-web-search",
+        "--no-subagents",
+        "--no-memory",
+        "--no-plan",
+        "--rules",
+        GROK_RULES,
+    ]);
+    if !model.is_empty() {
+        args.extend(strings(&["--model", model]));
+    }
+    if effort != "off" {
+        args.extend(strings(&["--effort", effort]));
+    }
+    args
+}
+
+/// Grok also loads the hooks, MCP servers, rules and skills set up for Claude
+/// Code and Cursor: none of them belongs in a run that only answers.
+fn grok_env() -> HashMap<String, String> {
+    ["CLAUDE", "CURSOR"]
+        .iter()
+        .flat_map(|vendor| {
+            ["HOOKS", "MCPS", "RULES", "AGENTS", "SKILLS"]
+                .iter()
+                .map(move |cell| (format!("GROK_{vendor}_{cell}_ENABLED"), "false".to_string()))
+        })
+        .collect()
+}
+
+/// `grok -p --output-format json` prints one object over several lines: Claude
+/// Code's result, or `{"type":"error","message":…}`.
+pub fn parse_grok_output(stdout: &str) -> Option<HarnessOutcome> {
+    let json: Value = serde_json::from_str(js::trim(stdout)).ok()?;
+    if event_type(&json) == Some("error") {
+        return Some(failed(message_or_error(json.get("message"))));
+    }
+    claude_code_result(&json)
+}
+
+/// `grok models` prints `  - id` lines, `  * id (default)` for the one in use.
+pub fn parse_grok_models(stdout: &str) -> Vec<String> {
+    static ROW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-*] (\S+)").unwrap());
+    lines(stdout)
+        .filter_map(|l| ROW.captures(js::trim(l)).map(|c| c[1].to_string()))
+        .collect()
+}
+
+/// For CLIs with no system prompt option (Cursor, Copilot, Antigravity), or that may
+/// ignore it (Grok, see GROK_RULES): the instructions lead the prompt.
 pub fn inline_system_prompt(system: &str, prompt: &str) -> String {
     if js::trim(system).is_empty() {
         prompt.to_string()
@@ -972,6 +1057,14 @@ fn run_spec(
             inline_system_prompt(system, prompt),
             parse_claude_code_output,
         ),
+        Harness::Grok => Spec {
+            env: grok_env(),
+            ..spec(
+                grok_args(model, effort),
+                inline_system_prompt(system, prompt),
+                parse_grok_output,
+            )
+        },
         Harness::Copilot => spec(
             copilot_args(model, effort),
             inline_system_prompt(system, prompt),
@@ -1048,7 +1141,7 @@ pub async fn run_harness_chat(
             message: msg!("ai.harnessInvalidModel").into(),
         });
     }
-    let Some(launch) = find_executable(id.command()).await else {
+    let Some(launch) = find_executable(id).await else {
         return Ok(HarnessOutcome::Failed {
             status_code: None,
             message: msg!("ai.harnessNotFound", name).into(),
@@ -1113,7 +1206,7 @@ pub async fn run_harness_chat(
 
 pub async fn list_harness_models(id: Harness) -> AppResult<Vec<String>> {
     let name = id.name();
-    let Some(launch) = find_executable(id.command()).await else {
+    let Some(launch) = find_executable(id).await else {
         return Err(msg!("ai.harnessNotFound", name).into());
     };
     match id {
@@ -1157,6 +1250,9 @@ pub async fn list_harness_models(id: Harness) -> AppResult<Vec<String>> {
     }
     if matches!(id, Harness::Cursor | Harness::Antigravity) {
         return Ok(parse_model_table(&output.stdout));
+    }
+    if id == Harness::Grok {
+        return Ok(parse_grok_models(&output.stdout));
     }
     static MODEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^\s/]+/\S+$").unwrap());
     Ok(lines(&output.stdout)
@@ -1341,6 +1437,31 @@ mod tests {
             parse_model_table(stdout),
             ["auto", "gpt-5.2", "claude-opus-5-thinking-high"]
         );
+    }
+
+    #[test]
+    fn looks_for_grok_only_where_the_official_installer_puts_it() {
+        let official = paths::join(&[&paths::home_dir(), ".grok", "bin"]);
+        assert_eq!(search_dirs(Harness::Grok), [official]);
+        assert!(search_dirs(Harness::Codex).len() > 1);
+    }
+
+    #[test]
+    fn grok_output() {
+        let pretty = |value: Value| serde_json::to_string_pretty(&value).unwrap();
+        let success = json!({ "text": "OLA", "type": "result", "subtype": "success", "is_error": false, "result": "OLA" });
+        assert_eq!(parse_grok_output(&format!("{}\n", pretty(success))), ok("OLA"));
+        let stopped = json!({ "type": "result", "subtype": "error", "is_error": true, "result": "" });
+        assert_eq!(parse_grok_output(&pretty(stopped)), err(None, "error"));
+        let error = json!({ "type": "error", "message": "Cannot use this model: x." });
+        assert_eq!(parse_grok_output(&pretty(error)), err(None, "Cannot use this model: x."));
+        assert_eq!(parse_grok_output("Error: not logged in"), None);
+    }
+
+    #[test]
+    fn grok_models() {
+        let stdout = "You are logged in with cursor.com.\r\n\r\nDefault model: grok-4.7\r\n\r\nAvailable models:\r\n  - default\r\n  * grok-4.7 (default)\r\n  - composer-2.5\r\n";
+        assert_eq!(parse_grok_models(stdout), ["default", "grok-4.7", "composer-2.5"]);
     }
 
     #[test]

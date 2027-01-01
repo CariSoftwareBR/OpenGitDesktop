@@ -54,7 +54,7 @@ assistant:
   providers:
     - { name: "Com chave de API", list: "OpenAI, Claude, OpenRouter ou qualquer serviço compatível com a OpenAI" }
     - { name: "Na sua máquina", list: "Ollama, LM Studio" }
-    - { name: "Sem chave de API", list: "Claude Code, Codex, opencode, Cursor, GitHub Copilot ou Antigravity, se você já tiver um deles instalado" }
+    - { name: "Sem chave de API", list: "Claude Code, Codex, opencode, Cursor, Grok, GitHub Copilot ou Antigravity, se você já tiver um deles instalado" }
 install:
   title: "Instale"
   lead: "Instaladores prontos, nada para compilar. Você só precisa ter o Git no sistema."

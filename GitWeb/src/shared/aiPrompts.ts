@@ -171,9 +171,10 @@ function formatCaseCollisions(language: AiLanguage, collisions: CaseCollision[])
 export function formatRepoContext(language: AiLanguage, repo: RepoContextInput): string {
   if (!repo.repoPath) {
     return pick(language, {
-      'pt-BR': 'Nenhum repositório aberto no momento.',
-      en: 'No repository is currently open.',
-      es: 'No hay ningún repositorio abierto en este momento.'
+      'pt-BR':
+        'Nenhum repositório aberto no momento, então suas ferramentas são só as que funcionam sem um. Com um repositório aberto você também cuida de commits, branches, arquivos, pull requests, issues e colaboradores: se o pedido for desses, diga ao usuário para abrir o repositório primeiro, em vez de dizer que não sabe fazer.',
+      en: 'No repository is currently open, so your tools are only the ones that work without one. With a repository open you also handle commits, branches, files, pull requests, issues and collaborators: if the request is about those, tell the user to open the repository first instead of saying you cannot do it.',
+      es: 'No hay ningún repositorio abierto en este momento, así que tus herramientas son solo las que funcionan sin uno. Con un repositorio abierto también te encargas de commits, ramas, archivos, pull requests, issues y colaboradores: si el pedido es de eso, dile al usuario que abra primero el repositorio, en vez de decir que no sabes hacerlo.'
     })
   }
 

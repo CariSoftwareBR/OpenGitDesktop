@@ -36,6 +36,7 @@ const { proposeFileFix } = await import('../src/renderer/src/lib/ai/proposeFix')
 const { useAppSettingsStore } = await import('../src/renderer/src/store/appSettingsStore')
 const { useRepoStore } = await import('../src/renderer/src/store/repoStore')
 const { useAiStore } = await import('../src/renderer/src/store/aiStore')
+const { TOOL_CATALOG } = await import('../src/shared/aiChat')
 
 const settings = (model: string): object => ({
   activeProvider: 'claude',
@@ -101,6 +102,20 @@ describe('a chat turn', () => {
     await useAiStore.getState().sendMessage('esquece')
     const history = api.ai.sendToolAwareChatRequest.mock.calls[0][2].slice(1)
     expect(history.map((m: { role: string }) => m.role)).toEqual(['user', 'user'])
+  })
+
+  it('offers only the tools that work without a repository while none is open', async () => {
+    const offered = async (): Promise<string[]> => {
+      await useAiStore.getState().sendMessage('oi')
+      return api.ai.sendToolAwareChatRequest.mock.lastCall![3].map((tool: { name: string }) => tool.name)
+    }
+    expect(await offered()).toEqual(TOOL_CATALOG.map((tool) => tool.name))
+    useRepoStore.setState({ currentRepoPath: null, status: null })
+    const withoutRepo = await offered()
+    expect(withoutRepo).toHaveLength(16)
+    expect(withoutRepo).toEqual(expect.arrayContaining(['clone_repository', 'set_theme', 'pull_all']))
+    expect(withoutRepo).not.toContain('create_branch')
+    expect(api.ai.sendToolAwareChatRequest.mock.lastCall![2][0].content).toContain('abrir o repositório primeiro')
   })
 
   it('gives up native tools only when the request passes without them', async () => {
