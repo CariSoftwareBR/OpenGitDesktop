@@ -2042,10 +2042,10 @@
   .start-next {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
     animation: rise-in 420ms var(--ease-out-expo) backwards;
   }
   .start-current {
+    overflow: hidden;
     grid-row: 1 / 3;
     min-height: 316px;
     justify-content: space-between;
@@ -2073,6 +2073,13 @@
   }
   .start-next:hover:not(:disabled) {
     translate: 0 -3px;
+  }
+  /* Covers the strip the card lifts off, or the pointer at its bottom edge would
+     leave it, drop it back and lift it again without end. */
+  .start-next:hover:not(:disabled)::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 -3px;
   }
   .start-next:focus-visible {
     outline: 2px solid var(--color-focus-border);
