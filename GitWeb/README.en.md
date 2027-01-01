@@ -15,7 +15,7 @@ Cross-platform Git client (Windows, macOS, Linux), inspired by GitDesktop — th
 | Packaging | Tauri bundler (NSIS, dmg, AppImage, deb) |
 | Git | Git CLI, run by the Rust side (`src-tauri/src/proc.rs`) |
 | GitHub | REST API (through the Rust HTTP client) + OAuth Device Flow or PAT, both also used to authenticate the `git` CLI |
-| AI | OpenAI, Claude, OpenRouter, Ollama, LM Studio or a local OpenAI-compatible endpoint; with no API key, Claude Code, Codex, opencode, Cursor, GitHub Copilot or Antigravity installed on the machine |
+| AI | OpenAI, Claude, OpenRouter, Ollama, LM Studio or a local OpenAI-compatible endpoint; with no API key, Claude Code, Codex, opencode, Cursor, Grok, GitHub Copilot or Antigravity installed on the machine |
 | Credentials | AES-256-GCM with the key held in the OS vault (Credential Manager on Windows, Keychain on macOS, Secret Service on Linux), encrypted into `secrets.json` in the app-data folder (`src-tauri/src/secrets.rs`) |
 
 ## Requirements
@@ -125,9 +125,9 @@ Signing out deletes the token from this machine, but the OAuth App authorization
 
 Native tool-calling is handled in a unified way: OpenAI-compatible schema for OpenAI/OpenRouter/Ollama/LM Studio/local and the Anthropic Messages API for Claude. For providers that reject `tools`, the app falls back to text: the tools are described in the prompt and the call is read from the answer.
 
-### Local harness (Claude Code, Codex, opencode, Cursor, GitHub Copilot, Antigravity)
+### Local harness (Claude Code, Codex, opencode, Cursor, Grok, GitHub Copilot, Antigravity)
 
-When one of these CLIs is installed and signed in, the app finds it (PATH and the usual install folders, npm shims on Windows included) and lists it as an "(installed)" provider, with no API key or URL. Each request runs the CLI once in its non-interactive mode (`claude -p`, `codex exec`, `opencode run`, `cursor-agent -p`, `copilot`, `agy -p`), with the prompt on stdin and the answer read from the JSON it prints (`GitWeb/src-tauri/src/ai/harness.rs`).
+When one of these CLIs is installed and signed in, the app finds it (PATH and the usual install folders, npm shims on Windows included; Grok only in its official installer's folder) and lists it as an "(installed)" provider, with no API key or URL. Each request runs the CLI once in its non-interactive mode (`claude -p`, `codex exec`, `opencode run`, `cursor-agent -p`, `grok -p`, `copilot`, `agy -p`), with the prompt on stdin and the answer read from the JSON it prints (`GitWeb/src-tauri/src/ai/harness.rs`).
 
 The harness's own tools are switched off: anything that touches the repository still goes through the app's tools and approval cards, always through the textual fallback. With Codex, some models stick to their built-in tools and ignore that protocol; if the chat says the tool is unavailable, pick another model.
 

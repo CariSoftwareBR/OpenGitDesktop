@@ -30,6 +30,7 @@ export const HARNESS_NAMES: Record<HarnessId, string> = {
   codex: 'Codex',
   opencode: 'opencode',
   cursor: 'Cursor',
+  grok: 'Grok',
   copilot: 'GitHub Copilot',
   antigravity: 'Antigravity'
 }

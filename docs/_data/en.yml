@@ -54,7 +54,7 @@ assistant:
   providers:
     - { name: "With an API key", list: "OpenAI, Claude, OpenRouter, or any OpenAI-compatible service" }
     - { name: "On your machine", list: "Ollama, LM Studio" }
-    - { name: "No API key", list: "Claude Code, Codex, opencode, Cursor, GitHub Copilot or Antigravity, if you already have one installed" }
+    - { name: "No API key", list: "Claude Code, Codex, opencode, Cursor, Grok, GitHub Copilot or Antigravity, if you already have one installed" }
 install:
   title: "Install it"
   lead: "Ready-made installers, nothing to compile. All you need is Git on your system."

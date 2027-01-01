@@ -57,6 +57,7 @@ const AI_DEFAULTS: AiSettings = {
     codex: { model: '', apiBaseUrl: '' },
     opencode: { model: '', apiBaseUrl: '' },
     cursor: { model: '', apiBaseUrl: '' },
+    grok: { model: '', apiBaseUrl: '' },
     copilot: { model: '', apiBaseUrl: '' },
     antigravity: { model: '', apiBaseUrl: '' }
   }

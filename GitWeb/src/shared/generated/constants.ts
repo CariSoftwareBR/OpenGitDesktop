@@ -37,6 +37,7 @@ export const HARNESS_IDS: readonly HarnessId[] = [
   "codex",
   "opencode",
   "cursor",
+  "grok",
   "copilot",
   "antigravity"
 ]

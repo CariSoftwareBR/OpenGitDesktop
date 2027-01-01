@@ -3,4 +3,4 @@
 /**
  * A harness found on this machine.
  */
-export type DetectedHarness = { id: 'claude-code' | 'codex' | 'opencode' | 'cursor' | 'copilot' | 'antigravity', path: string, version: string, };
+export type DetectedHarness = { id: 'claude-code' | 'codex' | 'opencode' | 'cursor' | 'grok' | 'copilot' | 'antigravity', path: string, version: string, };
