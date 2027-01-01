@@ -318,13 +318,32 @@ let recentRepoScanGeneration = 0
 function isUpdatable(check: RepoUpdateStatus | undefined): boolean {
   return Boolean(check?.canFastForward && !check.refreshing)
 }
-// A full scan owns the checks while it runs (its `refreshing` results are
-// placeholders for the fetch pass); a quiet refresh never overlaps it or itself.
+/** Has its real answer: neither waiting for the first one nor for the fetch that confirms it. */
+function isSettled(check: RepoUpdateStatus | undefined): boolean {
+  return check !== undefined && check.state !== 'checking' && !check.refreshing
+}
+// A scan owns the rows without an answer while it runs (its `refreshing`
+// results are placeholders for the fetch pass); a quiet refresh of the whole
+// list never overlaps it or itself.
 let recentScanInFlight = false
 let quietRefreshInFlight = false
 
 function sameCheck(a: RepoUpdateStatus | undefined, b: RepoUpdateStatus): boolean {
   return a !== undefined && JSON.stringify(a) === JSON.stringify(b)
+}
+
+/**
+ * Measures a recent repo again with no placeholder on its row, which changes
+ * only if the answer did. A failure keeps the last good answer: it may be a
+ * file lock or a network blip.
+ */
+async function recheckQuietly(set: (partial: Partial<RepoState>) => void, get: () => RepoState, path: string, fetch: boolean): Promise<void> {
+  const before = get().recentRepoChecks[path]
+  const check = await checkRepoUpdate(path, fetch).catch(() => null)
+  const { recentRepoChecks } = get()
+  // Written by someone else meanwhile (a scan, a pull) or removed: that stands.
+  if (!check || recentRepoChecks[path] !== before || sameCheck(before, check)) return
+  set({ recentRepoChecks: { ...recentRepoChecks, [path]: check } })
 }
 
 // Bumped on every open/close so in-flight status/log/diff refreshes for a
@@ -460,25 +479,32 @@ export const useRepoStore = create<RepoState>((set, get) => ({
 
   loadRecentRepos: async () => {
     applyRecentData(set, await window.api.recentRepos.list())
-    void get().scanRecentRepos()
+    // Back on the start screen: what is known stays, and only what changed moves.
+    const returning = get().recentRepos.some((r) => isSettled(get().recentRepoChecks[r.path]))
+    void get()
+      .scanRecentRepos()
+      .then(() => (returning ? get().refreshRecentRepoChecks({ fetch: true }) : undefined))
   },
 
-  // Fire-and-forget background scan — runs a real `git fetch` against every
-  // recent repo (throttled) so the commit counts against origin/<default> are
+  // Fire-and-forget background scan of the repos with no answer yet (the rest
+  // belong to refreshRecentRepoChecks) — runs a real `git fetch` against each
+  // (throttled) so the commit counts against origin/<default> are
   // current, without blocking the recent-repos list from rendering. The fetch
   // only moves remote-tracking refs; no working tree is touched.
   scanRecentRepos: async () => {
-    const generation = ++recentRepoScanGeneration
     // Scanned in the order the cards are actually rendered (folders first, in
     // their own order, then the loose ones) — `recentRepos` alone is the file's
     // order, which stopped matching the screen once folders existed, so results
     // appeared to land at random.
-    const repos = displayOrderedRepos(get()).filter((r) => !r.missing)
-    if (repos.length === 0) return
+    const checks = get().recentRepoChecks
+    const repos = displayOrderedRepos(get()).filter((r) => !r.missing && !isSettled(checks[r.path]))
+    // A scan still running already has all of these: starting over would only make them wait again.
+    if (repos.length === 0 || (recentScanInFlight && repos.every((r) => checks[r.path]))) return
+    const generation = ++recentRepoScanGeneration
 
     set((state) => {
       const checking: Record<string, RepoUpdateStatus> = { ...state.recentRepoChecks }
-      for (const repo of repos) checking[repo.path] = checkingPlaceholder()
+      for (const repo of repos) checking[repo.path] ??= checkingPlaceholder()
       return { recentRepoChecks: checking }
     })
 
@@ -501,7 +527,6 @@ export const useRepoStore = create<RepoState>((set, get) => ({
     const repos = displayOrderedRepos(get()).filter((r) => !r.missing)
     if (repos.length === 0) return
     quietRefreshInFlight = true
-    const generation = recentRepoScanGeneration
     try {
       // No remote: a fetch has nothing to bring, the local check is the answer.
       const fetchable = options?.fetch
@@ -512,21 +537,11 @@ export const useRepoStore = create<RepoState>((set, get) => ({
         async (path) => {
           const current = get().recentRepoChecks[path]
           // A row still waiting on its first real answer belongs to the scan.
-          if (current?.state === 'checking' || current?.refreshing) return
+          if (current && !isSettled(current)) return
           // A failed fetch is only re-judged by another fetch; a local pass
           // would flip the row between "error" and stale counts every tick.
           if (current?.state === 'failed' && !options?.fetch) return
-          const fetch = Boolean(fetchable?.has(path))
-          let check: RepoUpdateStatus
-          try {
-            check = await checkRepoUpdate(path, fetch)
-          } catch {
-            // A transient failure (file lock, network blip) keeps the last good answer.
-            return
-          }
-          if (generation !== recentRepoScanGeneration || recentScanInFlight) return
-          if (sameCheck(get().recentRepoChecks[path], check)) return
-          set((state) => ({ recentRepoChecks: { ...state.recentRepoChecks, [path]: check } }))
+          await recheckQuietly(set, get, path, Boolean(fetchable?.has(path)))
         },
         options?.fetch ? 4 : 6
       )
@@ -747,6 +762,10 @@ export const useRepoStore = create<RepoState>((set, get) => ({
   closeRepository: () => {
     repoOpenGeneration++
     void window.api.settings.setLastRepositoryPath(null)
+    // The one most likely to have changed: its row does not wait for the whole list.
+    // A failed one is only re-judged by a fetch, as in refreshRecentRepoChecks.
+    const { currentRepoPath: left, recentRepoChecks } = get()
+    if (left && isSettled(recentRepoChecks[left]) && recentRepoChecks[left].state !== 'failed') void recheckQuietly(set, get, left, false)
     set({
       // An open still loading would leave the start screen disabled: its
       // finally only clears isBusy for the current generation.
