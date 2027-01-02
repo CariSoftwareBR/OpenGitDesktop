@@ -69,7 +69,43 @@ fn open_externally(app: &AppHandle, url: &Url) {
     }
 }
 
+/// With NVIDIA's driver, WebKit drawing on the graphics card leaves files open
+/// for what it drew and never closes them: at the limit the driver waits
+/// forever and the window freezes. Drawn by the processor, they stop piling up.
+/// A value the user set stays.
+#[cfg(target_os = "linux")]
+fn avoid_nvidia_freeze() {
+    const CPU_RENDERING: &str = "WEBKIT_SKIA_ENABLE_CPU_RENDERING";
+    if std::path::Path::new("/proc/driver/nvidia/version").exists() && std::env::var_os(CPU_RENDERING).is_none() {
+        std::env::set_var(CPU_RENDERING, "1");
+    }
+}
+
+/// Linux starts programs with at most 1024 open files, too close to what a
+/// heavy page takes. WebKit's processes inherit the limit set here.
+#[cfg(target_os = "linux")]
+fn raise_open_files_limit() {
+    const WANTED: libc::rlim_t = 65_536;
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: both calls only read or fill the struct they are given.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 || limit.rlim_cur >= WANTED {
+            return;
+        }
+        limit.rlim_cur = WANTED.min(limit.rlim_max);
+        if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
+            eprintln!("could not raise the open files limit: {}", std::io::Error::last_os_error());
+        }
+    }
+}
+
 pub fn run() {
+    // Before any thread or window: WebKit's processes inherit both.
+    #[cfg(target_os = "linux")]
+    {
+        avoid_nvidia_freeze();
+        raise_open_files_limit();
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
